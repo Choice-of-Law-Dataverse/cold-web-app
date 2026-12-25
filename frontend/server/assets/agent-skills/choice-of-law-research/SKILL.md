@@ -1,15 +1,15 @@
 ---
 name: choice-of-law-research
-description: Research how jurisdictions treat choice of law and party autonomy in international commercial contracts, using the Choice of Law Dataverse (CoLD). Use when a question concerns the law governing a cross-border contract, court decisions on choice of law, or national, regional and international choice of law rules.
+description: Research how jurisdictions treat choice of law and party autonomy in international commercial contracts, using the Choice of Law Dataverse (CoLD). Use when a question concerns the law governing a cross-border contract, court decisions on choice of law, or national, regional, and international choice of law rules.
 ---
 
-# Choice of law research with CoLD
+# Choice of Law Research with CoLD
 
 CoLD is an open database of court decisions, legislation, conventions, arbitral
-materials, literature and jurisdiction reports on choice of law in international
+materials, literature, and jurisdiction reports on choice of law in international
 commercial contracts. Reading it needs no account or API key.
 
-## Choose how to connect
+## Choose How to Connect
 
 - **MCP**: connect to `https://cold.global/mcp` (Streamable HTTP) and use
   `search_cold` and `get_cold_record`.
@@ -18,7 +18,7 @@ commercial contracts. Reading it needs no account or API key.
 - **Pages**: append `.md` to the path of a `https://cold.global` page to read it
   as Markdown, for example `https://cold.global/jurisdiction/CHE.md`.
 
-## Find records
+## Find Records
 
 Search with the legal concept, and pass the jurisdiction as a filter instead of
 adding it to the search words:
@@ -31,7 +31,7 @@ GET https://api.cold.global/api/v1/search/?search_string=party%20autonomy&jurisd
 concluding that something is not covered. If a search returns nothing, try a
 broader or synonymous term, such as "freedom of choice" for "party autonomy".
 
-## Read a record in full
+## Read a Record in Full
 
 Search results are summaries. Before relying on one, fetch the record using the
 `sourceTable` and `coldId` of the result:
@@ -42,7 +42,7 @@ GET https://api.cold.global/api/v1/search/details?table=Court%20Decisions&id=CD-
 
 The response includes related records, such as the provisions a decision applies.
 
-## Answer and cite
+## Answer and Cite
 
 - Separate what the primary source says from CoLD's summary or analysis of it.
 - Name the jurisdiction and the date of each source. Law changes, and a record

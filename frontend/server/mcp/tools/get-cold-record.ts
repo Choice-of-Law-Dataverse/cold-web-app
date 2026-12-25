@@ -7,7 +7,7 @@ import {
 
 export default defineMcpTool({
   name: getColdRecordTool.name,
-  title: "Get a CoLD record",
+  title: "Get a CoLD Record",
   description: getColdRecordTool.description,
   inputSchema: getColdRecordTool.schema.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },

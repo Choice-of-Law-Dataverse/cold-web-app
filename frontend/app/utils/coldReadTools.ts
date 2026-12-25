@@ -47,7 +47,7 @@ const recordSchema = z.strictObject({
     .min(1)
     .max(128)
     .describe(
-      "Complete CoLD identifier, such as CD-CHE-42, 30.2-AoC or DI-CHE-1 Art. 116(2)",
+      "Complete CoLD identifier, such as CD-CHE-42, 30.2-AoC, or DI-CHE-1 Art. 116(2)",
     ),
 });
 
@@ -59,7 +59,7 @@ const recordSchema = z.strictObject({
 export const searchColdTool = {
   name: "search_cold",
   description:
-    "Search the Choice of Law Dataverse for court decisions, legal instruments, literature, arbitral materials and jurisdiction answers. Returns structured records and the total match count.",
+    "Search the Choice of Law Dataverse for court decisions, legal instruments, literature, arbitral materials, and jurisdiction answers. Returns structured records and the total match count.",
   schema: searchSchema,
   request(client: ColdApiClient, input: z.output<typeof searchSchema>) {
     const { query, jurisdiction, theme, page, pageSize } = input;

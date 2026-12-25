@@ -13,7 +13,7 @@ export const MCP_SERVER_INFO = {
   name: "global.cold/choice-of-law",
   version,
   description:
-    "Search and read choice of law rules, court decisions and instruments from CoLD.",
+    "Search and read choice of law rules, court decisions, and instruments from CoLD.",
 };
 
 /**
