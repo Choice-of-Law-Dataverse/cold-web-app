@@ -52,6 +52,16 @@ describe("buildAiCatalog", () => {
     }
   });
 
+  it("lists the MCP Server Card clients discover the server through", () => {
+    expect(catalog.entries).toContainEqual(
+      expect.objectContaining({
+        identifier: "urn:air:cold.global:mcp:choice-of-law",
+        type: "application/mcp-server-card+json",
+        url: "https://cold.global/mcp/server-card",
+      }),
+    );
+  });
+
   it("derives the urn namespace from the configured site, not a constant", () => {
     const other = buildAiCatalog("https://staging.example.org", API);
     expect(other.host.identifier).toBe("did:web:staging.example.org");

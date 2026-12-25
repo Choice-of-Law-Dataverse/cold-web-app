@@ -1,4 +1,5 @@
 import { joinURL } from "ufo";
+import { MCP_SERVER_CARD_PATH, MCP_SERVER_CARD_TYPE } from "./mcpServerCard";
 
 const LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
@@ -73,6 +74,19 @@ export function buildAiCatalog(
 
   if (api) {
     entries.push(
+      {
+        identifier: urn("mcp", "choice-of-law"),
+        displayName: "CoLD MCP server",
+        description:
+          "Model Context Protocol server for searching CoLD and reading its records. No account needed.",
+        type: MCP_SERVER_CARD_TYPE,
+        url: joinURL(site, MCP_SERVER_CARD_PATH),
+        representativeQueries: [
+          "connect to the CoLD MCP server",
+          "search choice of law court decisions from my AI assistant",
+          "read a CoLD record through MCP",
+        ],
+      },
       {
         identifier: urn("api", "cold-api"),
         displayName: "CoLD API",

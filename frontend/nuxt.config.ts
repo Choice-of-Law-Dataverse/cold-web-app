@@ -1,5 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { AI_TRAINING_CRAWLERS } from "./config/aiTrainingCrawlers";
+import { CONTENT_SIGNAL } from "./config/contentSignal";
+import { MCP_PATH, MCP_SERVER_INFO } from "./server/utils/mcpServerCard";
 import { SITEMAP_GROUPS } from "./server/utils/sitemapSources";
 
 const NON_PUBLIC_PATHS = ["/search", "/moderation", "*/new", "*/edit"];
@@ -96,12 +98,6 @@ const ENTITY_SITEMAPS = Object.fromEntries(
     { sources: [`/api/__sitemap__/${group}`] },
   ]),
 );
-
-const CONTENT_SIGNAL = {
-  search: "yes",
-  "ai-input": "yes",
-  "ai-train": "no",
-} as const;
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-01-01",
@@ -216,7 +212,16 @@ export default defineNuxtConfig({
     "@nuxt/scripts",
     "@nuxt/eslint",
     "@auth0/auth0-nuxt",
+    "@nuxtjs/mcp-toolkit",
   ],
+  mcp: {
+    ...MCP_SERVER_INFO,
+    route: MCP_PATH,
+    autoImports: false,
+    browserRedirect: "/learn/technical-documentation",
+    instructions:
+      "Use search_cold to find records, then get_cold_record with the coldId of a result to read it in full. Cite records by their cold.global page and credit the Choice of Law Dataverse (CC BY 4.0). CoLD is a research database, not legal advice.",
+  },
   runtimeConfig: {
     apiBaseUrl: process.env.NUXT_API_BASE_URL,
     apiKey: process.env.NUXT_API_KEY,
