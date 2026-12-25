@@ -3,6 +3,16 @@ import { describe, expect, it } from "vitest";
 const host = process.env.NUXT_E2E_HOST ?? "http://localhost:3000";
 const skills = new URL("/.well-known/agent-skills/", host);
 
+describe("Markdown pages", () => {
+  it("advertises the filtered list of leading cases", async () => {
+    const response = await fetch(new URL("/court-decision?caseRank=10", host));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("link")).toContain(
+      '</court-decision.md?caseRank=10>; rel="alternate"; type="text/markdown"',
+    );
+  });
+});
+
 describe("Agent Skills discovery", () => {
   it.each([
     ["index.json", "application/json"],

@@ -6,8 +6,8 @@ import { toMarkdownPath } from "../utils/markdownPages";
  */
 export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook("render:response", (response, { event }) => {
-    const { pathname } = new URL(event.path, "http://localhost");
-    const markdownPath = toMarkdownPath(pathname);
+    const { pathname, search } = new URL(event.path, "http://localhost");
+    const markdownPath = toMarkdownPath(pathname + search);
     if (!markdownPath) return;
 
     const headers = response.headers ?? {};
