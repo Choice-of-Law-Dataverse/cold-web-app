@@ -10,7 +10,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import openapi
 from app.config import config
 from app.routes import (
-    ai,
     case_analyzer,
     entities,
     feedback,
@@ -93,7 +92,6 @@ app.add_middleware(
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(search.router)
-api_router.include_router(ai.router)
 api_router.include_router(case_analyzer.router)
 api_router.include_router(submarine.router)
 api_router.include_router(landing_page.router)
