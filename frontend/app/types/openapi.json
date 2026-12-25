@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.0"
+    "version": "1.4.1"
   },
   "paths": {
     "/search/": {
@@ -546,63 +546,6 @@
           },
           "500": {
             "description": "Server error while querying specialists."
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/ai/classify_query": {
-      "get": {
-        "tags": ["AI"],
-        "summary": "Classify a free-text user query into a predefined category",
-        "description": "Maps a free-text question to the most relevant predefined CoLD thematic category (e.g. 'Party autonomy (concept)', 'Mandatory rules', 'Renvoi'). Uses an LLM under the hood. The returned string can be fed back into the search endpoint's `themes` filter to retrieve matching records.",
-        "operationId": "classify_query_get_api_v1_ai_classify_query_get",
-        "parameters": [
-          {
-            "name": "query",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Free-text query to classify, e.g. 'How do courts treat party autonomy?'",
-              "title": "Query"
-            },
-            "description": "Free-text query to classify, e.g. 'How do courts treat party autonomy?'"
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "title": "X-Api-Key"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The matched CoLD category as a plain string.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "string",
-                  "title": "Response Classify Query Get Api V1 Ai Classify Query Get"
-                },
-                "example": "Party autonomy (concept)"
-              }
-            }
-          },
-          "502": {
-            "description": "The upstream AI service returned an error or timed out."
           },
           "422": {
             "description": "Validation Error",
@@ -15192,6 +15135,10 @@
           },
           "type": {
             "type": "string"
+          },
+          "input": {},
+          "ctx": {
+            "type": "object"
           }
         },
         "type": "object",
@@ -15212,10 +15159,6 @@
     {
       "name": "Statistics",
       "description": "Aggregate metrics: record counts per entity type, jurisdiction-level answer coverage percentages, and per-table jurisdiction breakdowns."
-    },
-    {
-      "name": "AI",
-      "description": "AI-powered helpers. Currently exposes a query classifier that maps free-text questions to predefined CoLD thematic categories."
     },
     {
       "name": "Case Analyzer",
