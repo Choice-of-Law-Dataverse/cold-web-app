@@ -122,6 +122,12 @@ curl "https://api.cold.global/api/v1/search/full_table?table=Court%20Decisions&l
 
 The full-table endpoint also accepts repeatable `filter=column:value` parameters. The entity-list endpoint uses URL slugs such as `court-decisions`, accepts jurisdiction, theme, and entity-specific filters, and returns at most 250 records per page. Consult the OpenAPI reference before building an integration rather than relying on a copied list of fields.
 
+### Access for AI Assistants
+
+CoLD runs a [Model Context Protocol](https://modelcontextprotocol.io) server at `https://cold.global/mcp`. Add that address to an assistant that supports remote MCP servers over Streamable HTTP; no account or key is needed. It offers two read-only tools: `search_cold` searches the database, and `get_cold_record` returns a record with its related entities.
+
+Every page is also available as Markdown by adding `.md` to its path, for example `https://cold.global/jurisdiction/CHE.md`. The [Agent Skills index](https://cold.global/.well-known/agent-skills/index.json) lists instructions that teach an assistant how to research and cite CoLD.
+
 ## Search
 
 CoLD search uses PostgreSQL full-text search with English-language normalization. Visitors can enter ordinary words without special operators. Common English word endings are normalized, so related forms can match, and common stop words do not dominate the ranking. CoLD IDs are included in the indexed text, which makes an exact identifier such as `CD-CHE-1020` a useful search query.

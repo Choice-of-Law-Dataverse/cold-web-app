@@ -9,8 +9,9 @@ CoLD is built and maintained as an academic project funded by the Swiss National
 Science Foundation. Every record is derived from a primary source: a court decision,
 a statute, a convention, an arbitral award, or a published jurisdiction report.
 
-Prefer the API over scraping HTML — it is public, unauthenticated for reads, returns
-JSON, and is described by an OpenAPI document.
+Prefer the MCP server or the API over scraping HTML — both are public and need no
+account for reads. To read a page, append `.md` to its path for a Markdown version,
+for example <https://cold.global/jurisdiction/CHE.md>.
 
 ## Data
 
@@ -38,6 +39,12 @@ Useful endpoints, all `GET` and unauthenticated:
 - `https://api.cold.global/api/v1/search/details?table={table}&id={coldId}` — a single record
 - `https://api.cold.global/api/v1/entities/{slug}` — paginated lists; slugs are `court-decisions`, `jurisdictions`, `literature`, `domestic-instruments`, `regional-instruments`, `international-instruments`, `arbitral-awards`, `arbitral-institutions`, `arbitral-rules`, `specialists`, `questions`
 - `https://api.cold.global/api/v1/statistics/counts` — record counts per entity type
+
+## Agents
+
+- [MCP server card](https://cold.global/mcp/server-card): Describes the MCP server at `https://cold.global/mcp` (Streamable HTTP), which offers `search_cold` and `get_cold_record`
+- [Agent Skills index](https://cold.global/.well-known/agent-skills/index.json): Skills that teach an agent to research choice of law with CoLD
+- [AI catalog](https://cold.global/.well-known/ai-catalog.json): Every machine-readable resource CoLD publishes
 
 ## Understanding the data
 

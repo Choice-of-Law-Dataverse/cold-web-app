@@ -1,0 +1,96 @@
+import type { Client } from "openapi-fetch";
+import { z } from "zod";
+import { entityRegistry } from "@/config/entityRegistry";
+import type { paths } from "@/types/api-schema";
+
+type ColdApiClient = Pick<Client<paths>, "GET">;
+
+const searchSchema = z.strictObject({
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .describe("Search words, such as party autonomy or public policy"),
+  jurisdiction: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("Jurisdiction name, such as Switzerland"),
+  theme: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("Choice of law theme to filter by"),
+  page: z
+    .number()
+    .int()
+    .min(1)
+    .default(1)
+    .describe("Result page, starting at 1"),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(10)
+    .describe("Maximum records per page"),
+});
+
+const recordSchema = z.strictObject({
+  entityPath: z
+    .enum(Object.keys(entityRegistry) as [string, ...string[]])
+    .describe("Entity section for the record"),
+  coldId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .describe(
+      "Complete CoLD identifier, such as CD-CHE-42, 30.2-AoC, or DI-CHE-1 Art. 116(2)",
+    ),
+});
+
+/**
+ * Read-only CoLD tools offered both in the browser through WebMCP and to remote
+ * clients through the MCP server, so the two never describe or query the
+ * database differently.
+ */
+export const searchColdTool = {
+  name: "search_cold",
+  description:
+    "Search the Choice of Law Dataverse for court decisions, legal instruments, literature, arbitral materials, and jurisdiction answers. Returns structured records and the total match count.",
+  schema: searchSchema,
+  request(client: ColdApiClient, input: z.output<typeof searchSchema>) {
+    const { query, jurisdiction, theme, page, pageSize } = input;
+    return client.GET("/search/", {
+      params: {
+        query: {
+          search_string: query,
+          jurisdictions: jurisdiction ? [jurisdiction] : undefined,
+          themes: theme ? [theme] : undefined,
+          page,
+          page_size: pageSize,
+        },
+      },
+    });
+  },
+};
+
+export const getColdRecordTool = {
+  name: "get_cold_record",
+  description:
+    "Retrieve a CoLD record and its related entities as structured data. Use an entity section and a CoLD identifier found in search results.",
+  schema: recordSchema,
+  request(client: ColdApiClient, input: z.output<typeof recordSchema>) {
+    const { entityPath, coldId } = input;
+    const configuredTable = entityRegistry[entityPath]!.table;
+    const table =
+      configuredTable === "Answers" && !coldId.includes("_")
+        ? "Questions"
+        : configuredTable;
+    return client.GET("/search/details", {
+      params: { query: { table, id: coldId } },
+    });
+  },
+};
