@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 const host = process.env.NUXT_E2E_HOST ?? "http://localhost:3000";
@@ -53,6 +54,34 @@ describe("Markdown pages", () => {
 });
 
 describe("Agent Skills discovery", () => {
+  it("serves the exact bytes advertised by the index at immutable URLs", async () => {
+    const response = await fetch(new URL("index.json", skills));
+    const index = await response.json();
+    expect(index.skills.length).toBeGreaterThan(0);
+    for (const skill of index.skills) {
+      const url = new URL(skill.url, skills);
+      const file = await fetch(url);
+      expect(file.status).toBe(200);
+      expect(file.headers.get("cache-control")).toContain("immutable");
+      const hash = createHash("sha256")
+        .update(new Uint8Array(await file.arrayBuffer()))
+        .digest("hex");
+      expect(skill.digest).toBe(`sha256:${hash}`);
+      expect(url.pathname).toContain(`/versions/${hash}/`);
+      const head = await fetch(url, { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-type")).toContain("text/markdown");
+    }
+  });
+
+  it("does not substitute the latest skill for an unknown version", async () => {
+    const url = new URL(
+      `versions/${"0".repeat(64)}/choice-of-law-research/SKILL.md`,
+      skills,
+    );
+    expect((await fetch(url)).status).toBe(404);
+  });
+
   it.each([
     ["index.json", "application/json"],
     ["choice-of-law-research/SKILL.md", "text/markdown"],

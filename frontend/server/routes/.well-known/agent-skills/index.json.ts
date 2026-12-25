@@ -1,5 +1,5 @@
 import {
-  AGENT_SKILL_NAMES,
+  AGENT_SKILLS,
   buildAgentSkillsIndex,
 } from "../../../utils/agentSkills";
 import { loadAgentSkill } from "../../../utils/agentSkillStorage";
@@ -7,9 +7,9 @@ import { loadAgentSkill } from "../../../utils/agentSkillStorage";
 export default defineEventHandler(async (event) => {
   assertMethod(event, "GET", true);
   const skills = await Promise.all(
-    AGENT_SKILL_NAMES.map(async (name) => ({
+    AGENT_SKILLS.map(async ({ name, digest }) => ({
       name,
-      content: await loadAgentSkill(name),
+      content: await loadAgentSkill(name, digest),
     })),
   );
 
