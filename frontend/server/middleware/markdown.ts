@@ -47,12 +47,14 @@ export default defineEventHandler(async (event) => {
 
   const siteUrl = String(useRuntimeConfig(event).public.siteUrl ?? "");
   const canonical = new URL(pagePath, siteUrl || "http://localhost").href;
+  const robots = page.headers.get("x-robots-tag");
 
   setResponseStatus(event, page.status);
   setResponseHeaders(event, {
     "content-type": "text/markdown; charset=utf-8",
     "cache-control": page.headers.get("cache-control") ?? "no-store",
     "content-signal": CONTENT_SIGNAL_HEADER,
+    ...(robots && { "x-robots-tag": robots }),
     link: `<${canonical}>; rel="canonical"`,
     vary: "Accept",
   });

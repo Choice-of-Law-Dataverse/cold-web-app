@@ -4,6 +4,20 @@ const host = process.env.NUXT_E2E_HOST ?? "http://localhost:3000";
 const skills = new URL("/.well-known/agent-skills/", host);
 
 describe("Markdown pages", () => {
+  it.each(["CHE_03-PA", "03-PA"])(
+    "preserves the robots policy for %s",
+    async (id) => {
+      const path = `/question/${id}`;
+      const html = await fetch(new URL(path, host));
+      const markdown = await fetch(new URL(`${path}.md`, host));
+      expect(html.status).toBe(200);
+      expect(markdown.status).toBe(200);
+      const rule = html.headers.get("x-robots-tag");
+      if (id.includes("_")) expect(rule).toContain("noindex");
+      expect(markdown.headers.get("x-robots-tag")).toBe(rule);
+    },
+  );
+
   it("renders the filtered search count before converting the page", async () => {
     const api = await fetch(
       new URL(
