@@ -2,6 +2,7 @@ import { AGENT_SKILL_NAMES } from "../../../../utils/agentSkills";
 import { loadAgentSkill } from "../../../../utils/agentSkillStorage";
 
 export default defineEventHandler(async (event) => {
+  assertMethod(event, "GET", true);
   const name = getRouterParam(event, "name") ?? "";
 
   if (!AGENT_SKILL_NAMES.includes(name)) {

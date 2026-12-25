@@ -5,6 +5,7 @@ import {
 import { loadAgentSkill } from "../../../utils/agentSkillStorage";
 
 export default defineEventHandler(async (event) => {
+  assertMethod(event, "GET", true);
   const skills = await Promise.all(
     AGENT_SKILL_NAMES.map(async (name) => ({
       name,
