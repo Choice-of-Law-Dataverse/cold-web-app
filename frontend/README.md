@@ -89,16 +89,21 @@ plus `.md`. Two parts depend on settings in the Cloudflare zone for `cold.global
 
 ### Markdown for `Accept: text/markdown`
 
-A URL rewrite rule sends these requests to the `.md` URL. The app does not negotiate on the page URL
-itself, because the zone's cache ignores `Vary` and origin cache lifetimes: one agent's Markdown
-response would be cached and shown to browsers.
+The rewrite matches a single `Accept` header whose entire value is `text/markdown`, ignoring case.
+Requests with multiple headers, media lists, or parameters keep the HTML page. This includes
+`Accept: text/html, text/markdown;q=0` and `Accept: text/html, text/markdown;q=0.5`. Clients that
+send a preference list can request the `.md` URL directly.
+
+The rewrite gives Markdown its own cache entry. The zone ignores `Vary` and origin cache lifetimes,
+so serving both formats at the same origin URL could show a cached Markdown response to browsers.
 
 - **When incoming requests match**:
 
   ```
   http.host eq "cold.global"
   and http.request.method in {"GET" "HEAD"}
-  and any(http.request.headers["accept"][*] contains "text/markdown")
+  and len(http.request.headers["accept"]) eq 1
+  and lower(http.request.headers["accept"][0]) eq "text/markdown"
   and not ends_with(http.request.uri.path, ".md")
   and not http.request.uri.path eq "/mcp"
   and not starts_with(http.request.uri.path, "/mcp/")
