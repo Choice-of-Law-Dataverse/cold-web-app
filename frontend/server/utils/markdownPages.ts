@@ -46,7 +46,15 @@ export function toMarkdownPath(path: string): string | undefined {
   return `${pathname.replace(/\/+$/, "")}${EXTENSION}${query}`;
 }
 
-const IFRAME = /<iframe\b[^>]*?\ssrc="([^"]+)"[^>]*>\s*<\/iframe>/g;
+const IFRAME = /<iframe\b([^<>]*)>\s*<\/iframe>/g;
+const IFRAME_SOURCE = /\ssrc="([^"]+)"/;
+
+function linkEmbeds(html: string): string {
+  return html.replace(IFRAME, (_frame, attributes: string) => {
+    const source = IFRAME_SOURCE.exec(attributes)?.[1];
+    return source ? `<p><a href="${source}">Embedded media</a></p>` : "";
+  });
+}
 
 /**
  * Main content of a rendered page as Markdown, with absolute links.
@@ -56,7 +64,7 @@ const IFRAME = /<iframe\b[^>]*?\ssrc="([^"]+)"[^>]*>\s*<\/iframe>/g;
  */
 export function renderMarkdown(html: string, siteUrl: string): string {
   return htmlToMarkdown(
-    html.replace(IFRAME, '<p><a href="$1">Embedded media</a></p>'),
+    linkEmbeds(html),
     withMinimalPreset({ origin: siteUrl }),
   );
 }
