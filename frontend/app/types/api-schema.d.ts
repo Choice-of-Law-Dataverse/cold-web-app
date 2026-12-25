@@ -94,26 +94,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/ai/classify_query": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Classify a free-text user query into a predefined category
-     * @description Maps a free-text question to the most relevant predefined CoLD thematic category (e.g. 'Party autonomy (concept)', 'Mandatory rules', 'Renvoi'). Uses an LLM under the hood. The returned string can be fed back into the search endpoint's `themes` filter to retrieve matching records.
-     */
-    get: operations["classify_query_get_api_v1_ai_classify_query_get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/case-analyzer/upload": {
     parameters: {
       query?: never;
@@ -3213,6 +3193,8 @@ export interface components {
       loc: (string | number)[];
       msg: string;
       type: string;
+      input?: unknown;
+      ctx?: Record<string, never>;
     };
   };
   responses: never;
@@ -3492,48 +3474,6 @@ export interface operations {
       };
       /** @description Server error while querying specialists. */
       500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  classify_query_get_api_v1_ai_classify_query_get: {
-    parameters: {
-      query: {
-        /** @description Free-text query to classify, e.g. 'How do courts treat party autonomy?' */
-        query: string;
-      };
-      header?: {
-        "X-API-Key"?: string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The matched CoLD category as a plain string. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          /** @example Party autonomy (concept) */
-          "application/json": string;
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-      /** @description The upstream AI service returned an error or timed out. */
-      502: {
         headers: {
           [name: string]: unknown;
         };
