@@ -27,6 +27,7 @@ export default defineEventHandler(async (event) => {
   if (!pagePath) return;
 
   const page = await useNitroApp().localFetch(pagePath, {
+    context: { _platform: { renderingMarkdown: true } },
     headers: { accept: "text/html" },
     redirect: "manual",
   });

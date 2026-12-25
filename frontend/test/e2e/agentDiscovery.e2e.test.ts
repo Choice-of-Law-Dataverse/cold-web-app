@@ -4,6 +4,31 @@ const host = process.env.NUXT_E2E_HOST ?? "http://localhost:3000";
 const skills = new URL("/.well-known/agent-skills/", host);
 
 describe("Markdown pages", () => {
+  it("renders the filtered search count before converting the page", async () => {
+    const api = await fetch(
+      new URL(
+        "/api/proxy/search/?search_string=party%20autonomy&jurisdictions=Switzerland&page_size=10",
+        host,
+      ),
+    );
+    expect(api.status).toBe(200);
+    const { totalMatches } = await api.json();
+    expect(totalMatches).toBeGreaterThan(1);
+    const response = await fetch(
+      new URL("/search.md?q=party%20autonomy&jurisdiction=Switzerland", host),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain(`${totalMatches} results`);
+    expect(body).not.toContain("Sorry, there are no results");
+  });
+
+  it("serves an empty search without waiting for a disabled query", async () => {
+    const response = await fetch(new URL("/search.md", host));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Search Results");
+  });
+
   it("advertises the filtered list of leading cases", async () => {
     const response = await fetch(new URL("/court-decision?caseRank=10", host));
     expect(response.status).toBe(200);
