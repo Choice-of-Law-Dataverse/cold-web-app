@@ -178,7 +178,7 @@ describe("missing records are not soft 404s", () => {
 describe("workflow pages are not indexable", () => {
   it("marks the confirmation page noindex", async () => {
     const response = await fetch(
-      new URL("/confirmation?message=Thanks", host),
+      new URL("/confirmation?message=Thanks&mockProductionEnv=true", host),
       {
         headers: { accept: "text/html" },
       },
@@ -187,15 +187,21 @@ describe("workflow pages are not indexable", () => {
 
     expect(response.status).toBe(200);
     expect(html).toMatch(/<meta name="robots"[^>]*content="noindex, nofollow"/);
-    expect(response.headers.get("x-robots-tag")).toContain("noindex");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 });
 
 describe("thin question answers stay out of the index", () => {
-  it("marks a jurisdiction-specific answer noindex", async () => {
-    const html = await $fetch<string>("/question/CPV_28-Arb");
+  it("excludes a jurisdiction-specific answer but allows following links", async () => {
+    const response = await fetch(
+      new URL("/question/CPV_28-Arb?mockProductionEnv=true", host),
+      { headers: { accept: "text/html" } },
+    );
+    const html = await response.text();
 
+    expect(response.status).toBe(200);
     expect(html).toMatch(/<meta name="robots"[^>]*content="noindex, follow"/);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, follow");
   });
 });
 
