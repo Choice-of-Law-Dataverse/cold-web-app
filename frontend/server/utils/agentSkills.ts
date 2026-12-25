@@ -4,13 +4,12 @@ const AGENT_SKILLS_PATH = "/.well-known/agent-skills";
 
 const SCHEMA_URL = "https://schemas.agentskills.io/discovery/0.2.0/schema.json";
 
-/** Current releases. Older versions stay available for cached indexes. */
-export const AGENT_SKILLS = [
-  {
-    name: "choice-of-law-research",
-    digest: "66d34ed078ffd99b29d84bfe6d1d8d3f1215ca2db9e50bb8cc5c8e718fac0301",
-  },
-];
+/** Skills published from `server/assets/agent-skills/{name}/SKILL.md`. */
+export const AGENT_SKILL_NAMES = ["choice-of-law-research"];
+
+export function agentSkillAssetKey(name: string): string {
+  return `agent-skills:${name}:SKILL.md`;
+}
 
 function readDescription(name: string, content: string): string {
   const frontmatter = content.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
@@ -36,15 +35,12 @@ export function buildAgentSkillsIndex(
 ) {
   return {
     $schema: SCHEMA_URL,
-    skills: skills.map(({ name, content }) => {
-      const digest = createHash("sha256").update(content).digest("hex");
-      return {
-        name,
-        type: "skill-md",
-        description: readDescription(name, content),
-        url: `${AGENT_SKILLS_PATH}/versions/${digest}/${name}/SKILL.md`,
-        digest: `sha256:${digest}`,
-      };
-    }),
+    skills: skills.map(({ name, content }) => ({
+      name,
+      type: "skill-md",
+      description: readDescription(name, content),
+      url: `${AGENT_SKILLS_PATH}/${name}/SKILL.md`,
+      digest: `sha256:${createHash("sha256").update(content).digest("hex")}`,
+    })),
   };
 }

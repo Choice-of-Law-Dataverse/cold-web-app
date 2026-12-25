@@ -87,17 +87,6 @@ Card at `/mcp/server-card`, the Agent Skills index at `/.well-known/agent-skills
 catalog at `/.well-known/ai-catalog.json`, and a Markdown version of every page at the page's path
 plus `.md`. Two parts depend on settings in the Cloudflare zone for `cold.global`.
 
-### Publishing a Skill Update
-
-Keep each release in `server/assets/agent-skills/<sha256>/<name>/SKILL.md`. Copy the skill into a
-new directory when updating it, use the file's lowercase SHA-256 hex digest as the directory name,
-and update its entry in `AGENT_SKILLS` in `server/utils/agentSkills.ts`. The tests verify every
-version against its directory name.
-
-The index is cached for an hour. Keep old versions bundled for at least an hour after the last
-server using the old index leaves service. A client that receives a cached index must still be
-able to fetch the exact bytes it lists. The unversioned URL serves the current release.
-
 ### Markdown for `Accept: text/markdown`
 
 The rewrite matches a single `Accept` header whose entire value is `text/markdown`, ignoring case.
