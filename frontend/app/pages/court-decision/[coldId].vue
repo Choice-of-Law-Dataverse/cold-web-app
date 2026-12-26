@@ -2,6 +2,7 @@
   <div>
     <BaseDetailLayout
       table="Court Decisions"
+      reading
       :loading="isLoading"
       :error="error"
       :data="data"

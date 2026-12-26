@@ -1,5 +1,9 @@
 <template>
-  <div data-detail-surface :data-surface-ready="!props.loading || undefined">
+  <div
+    data-detail-surface
+    :data-surface-ready="!props.loading || undefined"
+    :class="{ 'reading-column': props.reading }"
+  >
     <h1 v-if="props.pageHeading" class="sr-only">{{ props.pageHeading }}</h1>
     <DetailDisplay
       :loading="props.loading"
@@ -62,6 +66,8 @@ const props = withDefaults(
     entityId?: string;
     entityTitle?: string;
     pageHeading?: string;
+    /** Narrows the card to a comfortable line length and centres it */
+    reading?: boolean;
   }>(),
   {
     error: undefined,
@@ -79,6 +85,7 @@ const props = withDefaults(
     entityId: "",
     entityTitle: "",
     pageHeading: "",
+    reading: false,
   },
 );
 
@@ -93,3 +100,11 @@ const basePath = computed(() => getBasePathForTable(props.table) ?? "");
 const route = useRoute();
 const entityType = computed(() => getFeedbackTypeForPath(route.path));
 </script>
+
+<style scoped>
+.reading-column {
+  width: 100%;
+  max-width: 43rem;
+  margin-inline: auto;
+}
+</style>

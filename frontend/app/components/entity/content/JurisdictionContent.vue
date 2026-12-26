@@ -20,60 +20,43 @@
       </nav>
     </header>
 
-    <div
-      class="country__columns"
-      :class="{
-        'country__columns--split': hasTwoColumns,
-        'country__columns--few-records': hasFewRecords,
-      }"
+    <KeyAnswers v-if="data.coldId" :jurisdiction-code="data.coldId" />
+
+    <RecordSection v-if="summary" title="Summary">
+      <p class="country__text">{{ summary }}</p>
+    </RecordSection>
+
+    <RecordSection
+      v-if="differentiator"
+      title="Jurisdictional differentiator"
+      :tooltip="tooltips.jurisdictionalDifferentiator"
     >
-      <div class="country__column country__column--reading">
-        <KeyAnswers v-if="data.coldId" :jurisdiction-code="data.coldId" />
+      <p class="country__text">{{ differentiator }}</p>
+    </RecordSection>
 
-        <RecordSection v-if="summary" title="Summary">
-          <p class="country__text">{{ summary }}</p>
-        </RecordSection>
-
-        <RecordSection
-          v-if="differentiator"
-          title="Jurisdictional differentiator"
-          :tooltip="tooltips.jurisdictionalDifferentiator"
-        >
-          <p class="country__text">{{ differentiator }}</p>
-        </RecordSection>
-      </div>
-
-      <div
-        v-for="group in groups"
-        :key="group.column"
-        class="country__column"
-        :class="`country__column--${group.column}`"
+    <RecordSection
+      v-for="section in sections"
+      :id="inDrawer ? undefined : section.id"
+      :key="section.id"
+      :title="section.title"
+      :tooltip="section.tooltip"
+    >
+      <RecordRows
+        :rows="section.rows"
+        :base-path="section.basePath"
+        :label="section.label"
+        :limit="inDrawer ? 5 : 8"
       >
-        <RecordSection
-          v-for="section in group.sections"
-          :id="inDrawer ? undefined : section.id"
-          :key="section.id"
-          :title="section.title"
-          :tooltip="section.tooltip"
-        >
-          <RecordRows
-            :rows="section.rows"
-            :base-path="section.basePath"
-            :label="section.label"
-            :limit="inDrawer ? 5 : 8"
-          >
-            <template #after-row="{ row }">
-              <RecordSubLinks
-                v-if="provisionsByInstrument.has(row.id)"
-                :items="provisionsByInstrument.get(row.id) ?? []"
-                base-path="/domestic-legal-provision"
-                label="articles"
-              />
-            </template>
-          </RecordRows>
-        </RecordSection>
-      </div>
-    </div>
+        <template #after-row="{ row }">
+          <RecordSubLinks
+            v-if="provisionsByInstrument.has(row.id)"
+            :items="provisionsByInstrument.get(row.id) ?? []"
+            base-path="/domestic-legal-provision"
+            label="articles"
+          />
+        </template>
+      </RecordRows>
+    </RecordSection>
 
     <EntityRelations base-path="/jurisdiction" :data="data" />
   </div>
@@ -176,7 +159,6 @@ const sections = computed(() => {
   return [
     {
       id: "domestic-instruments",
-      column: "records",
       title: "Domestic instruments",
       label: "domestic instruments",
       basePath: "/domestic-instrument",
@@ -186,7 +168,6 @@ const sections = computed(() => {
     },
     {
       id: "domestic-legal-provisions",
-      column: "records",
       title: "Domestic legal provisions",
       label: "domestic legal provisions",
       tooltip: tooltips.domesticLegalProvisions,
@@ -195,7 +176,6 @@ const sections = computed(() => {
     },
     {
       id: "court-decisions",
-      column: "records",
       title: "Court decisions",
       label: "court decisions",
       basePath: "/court-decision",
@@ -205,7 +185,6 @@ const sections = computed(() => {
     },
     {
       id: "arbitral-awards",
-      column: "records",
       title: "Arbitral awards",
       label: "arbitral awards",
       basePath: "/arbitral-award",
@@ -217,7 +196,6 @@ const sections = computed(() => {
     },
     {
       id: "arbitral-institutions",
-      column: "records",
       title: "Arbitral institutions",
       label: "arbitral institutions",
       basePath: "/arbitral-institution",
@@ -227,7 +205,6 @@ const sections = computed(() => {
     },
     {
       id: "literature",
-      column: "sources",
       title: "Literature",
       label: "publications",
       tooltip: tooltips.literature,
@@ -239,7 +216,6 @@ const sections = computed(() => {
     },
     {
       id: "specialists",
-      column: "sources",
       title: "Specialists",
       label: "specialists",
       tooltip: tooltips.specialists,
@@ -250,28 +226,6 @@ const sections = computed(() => {
     },
   ].filter((section) => section.rows.length > 0);
 });
-
-const groups = computed(() =>
-  ["records", "sources"]
-    .map((column) => ({
-      column,
-      sections: sections.value.filter((section) => section.column === column),
-    }))
-    .filter((group) => group.sections.length > 0),
-);
-
-const hasTwoColumns = computed(
-  () =>
-    !!summary.value && groups.value.some((group) => group.column === "records"),
-);
-
-/** Too few to fill a column, so literature and specialists join them there. */
-const hasFewRecords = computed(
-  () =>
-    sections.value
-      .filter((section) => section.column === "records")
-      .reduce((total, section) => total + section.rows.length, 0) <= 5,
-);
 </script>
 
 <style scoped>
@@ -281,24 +235,6 @@ const hasFewRecords = computed(
   flex-direction: column;
   gap: 2rem;
   width: 100%;
-}
-
-.country__columns {
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-  max-width: 48.75rem;
-}
-
-.country__column {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-}
-
-.country__column:empty {
-  display: none;
 }
 
 .country__heading {
@@ -339,7 +275,6 @@ const hasFewRecords = computed(
 }
 
 .country__text {
-  max-width: 72ch;
   font-size: 0.9375rem;
   line-height: 1.7;
   white-space: pre-line;
@@ -350,45 +285,9 @@ const hasFewRecords = computed(
     font-size: 2.25rem;
   }
 
-  .country__byline {
+  .country__byline,
+  .country__text {
     font-size: 1.0625rem;
-  }
-}
-
-/*
- * The viewport width guarantees room for both columns with the side panel open,
- * so opening it never changes the layout under the reader's pointer.
- */
-@media (min-width: 78rem) {
-  @container (min-width: 47rem) {
-    .country__columns--split {
-      display: grid;
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-      grid-template-rows: auto 1fr;
-      gap: 2rem 3rem;
-      max-width: none;
-    }
-
-    .country__column--records {
-      grid-column: 2;
-      grid-row: 1 / span 2;
-    }
-
-    .country__column--sources {
-      grid-column: 1;
-    }
-
-    .country__columns--few-records .country__column--reading {
-      grid-row: 1 / span 2;
-    }
-
-    .country__columns--few-records .country__column--records {
-      grid-row: 1;
-    }
-
-    .country__columns--few-records .country__column--sources {
-      grid-column: 2;
-    }
   }
 }
 </style>

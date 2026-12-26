@@ -229,7 +229,6 @@ const jurisdiction = computed(() => {
   flex-direction: column;
   gap: 2rem;
   width: 100%;
-  max-width: 48.75rem;
 }
 
 .case__title {
@@ -308,8 +307,7 @@ const jurisdiction = computed(() => {
 }
 
 .case__text {
-  max-width: 72ch;
-  font-size: 0.9375rem;
+  font-size: var(--prose-size, 0.9375rem);
   line-height: 1.7;
   white-space: pre-line;
   overflow-wrap: break-word;
@@ -325,6 +323,10 @@ const jurisdiction = computed(() => {
 @container (min-width: 36rem) {
   .case__title {
     font-size: 2.25rem;
+  }
+
+  .case > * {
+    --prose-size: 1.0625rem;
   }
 
   .case__byline {

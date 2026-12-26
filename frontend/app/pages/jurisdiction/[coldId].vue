@@ -2,6 +2,7 @@
   <div>
     <BaseDetailLayout
       table="Jurisdictions"
+      reading
       :loading="isLoading"
       :error="error"
       :data="data"
