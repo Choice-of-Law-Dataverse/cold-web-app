@@ -99,7 +99,9 @@ describe("WebMCP", () => {
     const context: WebMcpContext = {
       registerTool: (_tool, { signal }) =>
         new Promise((_, reject) => {
-          signal.addEventListener("abort", () => reject(signal.reason));
+          signal.addEventListener("abort", () =>
+            reject(signal.reason as Error),
+          );
         }),
     };
     registerWebMcpTools(context, tools)();

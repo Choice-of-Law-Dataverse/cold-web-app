@@ -51,12 +51,12 @@ describe("useEntityDrawer", () => {
     return result!;
   }
 
-  it("opens drawer and sets entity", () => {
+  it("opens drawer and sets entity", async () => {
     window.innerWidth = 1024;
     const { isOpen, entity, openDrawer } = setupDrawer(false);
     expect(isOpen.value).toBe(false);
 
-    openDrawer("123", "Court Decisions", "/court-decision");
+    await openDrawer("123", "Court Decisions", "/court-decision");
 
     expect(isOpen.value).toBe(true);
     expect(entity.value).toEqual({
@@ -66,21 +66,21 @@ describe("useEntityDrawer", () => {
     });
   });
 
-  it("navigates instead of opening drawer on mobile if forceDrawer is false", () => {
+  it("navigates instead of opening drawer on mobile if forceDrawer is false", async () => {
     window.innerWidth = 500; // less than 640
     const { isOpen, openDrawer } = setupDrawer(false);
 
-    openDrawer("123", "Court Decisions", "/court-decision");
+    await openDrawer("123", "Court Decisions", "/court-decision");
 
     expect(isOpen.value).toBe(false);
     expect(mockNavigateTo).toHaveBeenCalledWith("/court-decision/123");
   });
 
-  it("opens drawer on mobile if forceDrawer is true", () => {
+  it("opens drawer on mobile if forceDrawer is true", async () => {
     window.innerWidth = 500;
     const { isOpen, openDrawer } = setupDrawer(false);
 
-    openDrawer("123", "Court Decisions", "/court-decision", {
+    await openDrawer("123", "Court Decisions", "/court-decision", {
       forceDrawer: true,
     });
 
@@ -88,24 +88,24 @@ describe("useEntityDrawer", () => {
     expect(mockNavigateTo).not.toHaveBeenCalled();
   });
 
-  it("resets history when opening from outside the drawer context", () => {
+  it("resets history when opening from outside the drawer context", async () => {
     window.innerWidth = 1024;
     const { openDrawer, canGoBack } = setupDrawer(false);
 
-    openDrawer("123", "Court Decisions", "/court-decision");
-    openDrawer("456", "Court Decisions", "/court-decision");
+    await openDrawer("123", "Court Decisions", "/court-decision");
+    await openDrawer("456", "Court Decisions", "/court-decision");
 
     expect(canGoBack.value).toBe(false);
   });
 
-  it("does not reset history and allows goBack when opened from inside the drawer", () => {
+  it("does not reset history and allows goBack when opened from inside the drawer", async () => {
     window.innerWidth = 1024;
 
     const drawer = setupDrawer(true);
 
-    drawer.openDrawer("123", "Court Decisions", "/court-decision");
+    await drawer.openDrawer("123", "Court Decisions", "/court-decision");
     // Open a second entity while context is inside drawer
-    drawer.openDrawer("456", "Court Decisions", "/court-decision");
+    await drawer.openDrawer("456", "Court Decisions", "/court-decision");
 
     expect(drawer.canGoBack.value).toBe(true);
     expect(drawer.entity.value?.coldId).toBe("456");
@@ -115,27 +115,27 @@ describe("useEntityDrawer", () => {
     expect(drawer.canGoBack.value).toBe(false);
   });
 
-  it("short-circuits if trying to open the exact same entity", () => {
+  it("short-circuits if trying to open the exact same entity", async () => {
     window.innerWidth = 1024;
 
     const drawer = setupDrawer(true);
 
-    drawer.openDrawer("123", "Court Decisions", "/court-decision");
+    await drawer.openDrawer("123", "Court Decisions", "/court-decision");
     expect(drawer.canGoBack.value).toBe(false);
 
     // Try to open the exact same entity again
-    drawer.openDrawer("123", "Court Decisions", "/court-decision");
+    await drawer.openDrawer("123", "Court Decisions", "/court-decision");
 
     // History should not have been updated
     expect(drawer.canGoBack.value).toBe(false);
   });
 
-  it("closes the drawer and resets state", () => {
+  it("closes the drawer and resets state", async () => {
     window.innerWidth = 1024;
     const { isOpen, entity, openDrawer, closeDrawer, canGoBack } =
       setupDrawer(false);
 
-    openDrawer("123", "Court Decisions", "/court-decision");
+    await openDrawer("123", "Court Decisions", "/court-decision");
     expect(isOpen.value).toBe(true);
 
     closeDrawer();

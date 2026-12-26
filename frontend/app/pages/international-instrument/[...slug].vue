@@ -175,7 +175,7 @@ watch(
   [isEditPage, instrumentId],
   ([edit, id]) => {
     if (edit && id) {
-      fetchInstrument();
+      void fetchInstrument();
     }
   },
   { immediate: true },

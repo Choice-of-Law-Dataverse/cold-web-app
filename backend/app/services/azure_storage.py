@@ -82,7 +82,7 @@ def download_blob_with_managed_identity(blob_url: str) -> bytes:
         return blob_data
 
     except Exception as e:
-        logger.error("Failed to download blob from %s: %s", blob_url, str(e))
+        logger.exception("Failed to download blob from %s: %s", blob_url, str(e))
         raise
 
 
@@ -125,7 +125,7 @@ def upload_blob_with_managed_identity(
         return blob_url
 
     except Exception as e:
-        logger.error("Failed to upload blob: %s", str(e))
+        logger.exception("Failed to upload blob: %s", str(e))
         raise
 
 

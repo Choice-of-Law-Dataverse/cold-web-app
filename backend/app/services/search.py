@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic.alias_generators import to_snake
 from sqlalchemy.exc import ProgrammingError
@@ -20,7 +20,7 @@ class SearchService:
     def __init__(self) -> None:
         self.db = Database()
 
-    _TABLE_TO_VIEW: dict[str, str] = {
+    _TABLE_TO_VIEW: ClassVar[dict[str, str]] = {
         "answers": "data_views.base_answers",
         "hcch answers": "data_views.base_hcch_answers",
         "court decisions": "data_views.base_court_decisions",
@@ -50,7 +50,7 @@ class SearchService:
         "specialists": "data_views.base_specialists",
     }
 
-    _TABLE_TO_FTS_ENRICHMENT: dict[str, tuple[str, dict[str, str]]] = {
+    _TABLE_TO_FTS_ENRICHMENT: ClassVar[dict[str, tuple[str, dict[str, str]]]] = {
         "answers": (
             "data_views.answers",
             {"question": "Questions", "jurisdictions": "Jurisdictions", "themes": "Themes"},
@@ -122,20 +122,20 @@ class SearchService:
         limit_sql = self._build_limit_clause(limit)
         if enrichment is None:
             return (
-                f"SELECT {alias}.id AS record_id, to_jsonb({alias}.*) AS complete_record "
+                f"SELECT {alias}.id AS record_id, to_jsonb({alias}.*) AS complete_record "  # noqa: S608
                 f"FROM {view} {alias}{where_sql}{order_sql}{limit_sql}"
             )
         fts_view, fields = enrichment
         pairs = ", ".join(f"'{key}', sv.\"{col}\"" for key, col in fields.items())
         return (
-            f"SELECT {alias}.id AS record_id, "
+            f"SELECT {alias}.id AS record_id, "  # noqa: S608
             f"to_jsonb({alias}.*) || jsonb_build_object({pairs}) AS complete_record "
             f"FROM {view} {alias} "
             f"LEFT JOIN {fts_view} sv ON sv.id = {alias}.id"
             f"{where_sql}{order_sql}{limit_sql}"
         )
 
-    VALID_DETAIL_TABLES: set[str] = {
+    VALID_DETAIL_TABLES: ClassVar[set[str]] = {
         "Answers",
         "HCCH Answers",
         "Questions",
@@ -399,6 +399,6 @@ class SearchService:
                 ON j.id = js."Jurisdictions_id"
             WHERE j."Alpha_3_Code" = :jurisdiction_alpha_code
             ORDER BY s."Specialist"
-        """
+        """  # noqa: S608
 
         return self.db.execute_query(query, {"jurisdiction_alpha_code": jurisdiction_alpha_code})

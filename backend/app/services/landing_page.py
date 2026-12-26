@@ -5,7 +5,7 @@ from app.services.database import Database
 
 
 class LandingPageService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.db = Database()
         self.schema = config.NOCODB_POSTGRES_SCHEMA
 
@@ -21,5 +21,5 @@ class LandingPageService:
         JOIN "Answers" a ON a.id = m."Answers_id"
         JOIN "Jurisdictions" j ON j.id = m."Jurisdictions_id"
         GROUP BY j."Alpha_3_Code"
-        """
+        """  # noqa: S608
         return self.db.execute_query(query)

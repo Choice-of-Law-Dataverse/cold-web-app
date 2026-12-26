@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -39,7 +39,7 @@ class SuggestionService:
         self.tables = SUGGESTION_TABLES
 
     @contextmanager
-    def _session_scope(self, session: Session | None) -> Iterator[Session]:
+    def _session_scope(self, session: Session | None) -> Generator[Session]:
         """Yield the caller's session unchanged, or a new one that commits when the block succeeds."""
         if session is not None:
             yield session
@@ -59,7 +59,7 @@ class SuggestionService:
         return str(payload_status) if payload_status is not None else None
 
     @contextmanager
-    def lock_for_moderation(self, table: str, suggestion_id: int) -> Iterator[Session]:
+    def lock_for_moderation(self, table: str, suggestion_id: int) -> Generator[Session]:
         """Lock an undecided suggestion row for the duration of one moderation decision.
 
         A concurrent decision on the same row waits for the lock, then sees the recorded
@@ -134,7 +134,7 @@ class SuggestionService:
             return dict(val)
         try:
             return json.loads(val)
-        except Exception:
+        except TypeError, ValueError:
             return None
 
     def save_suggestion(
@@ -200,7 +200,7 @@ class SuggestionService:
             new_id = result.scalar_one()
             return int(new_id)
 
-    def list_pending(self, table: str, limit: int = 100) -> list[dict]:
+    def list_pending(self, table: str, limit: int = 100) -> list[dict[str, Any]]:
         target = self.tables.get(table)
         if target is None:
             raise ValueError(f"Unknown suggestions table '{table}'")
@@ -217,7 +217,7 @@ class SuggestionService:
                 cols.append(data_col)
 
                 # Optional meta columns
-                def _optional_column(name: str) -> sa.Column | None:
+                def _optional_column(name: str) -> sa.Column[Any] | None:
                     col = getattr(target.c, name, None)
                     if col is None:
                         return None
@@ -236,7 +236,7 @@ class SuggestionService:
                 query = query.limit(limit * 2)
                 rows = session.execute(query).mappings().all()
 
-                results: list[dict] = []
+                results: list[dict[str, Any]] = []
 
                 for r in rows:
                     raw_data = r.get("data")
@@ -246,7 +246,7 @@ class SuggestionService:
                     else:
                         try:
                             payload = json.loads(raw_data) if raw_data is not None else {}
-                        except Exception:
+                        except TypeError, ValueError:
                             payload = {}
                     status = payload.get("moderation_status") if isinstance(payload, dict) else None
                     if status in TERMINAL_STATUSES:
@@ -269,7 +269,7 @@ class SuggestionService:
             pending_condition = sa.and_(
                 target.c.moderation_status.is_(None),
                 sa.or_(
-                    ~target.c.payload.has_key("moderation_status"),  # type: ignore[attr-defined]
+                    ~target.c.payload.has_key("moderation_status"),
                     target.c.payload["moderation_status"].astext.is_(None),
                 ),
             )
@@ -305,12 +305,12 @@ class SuggestionService:
         token_sub: str | None = None,
         pending_only: bool = False,
         session: Session | None = None,
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         target = self.tables.get(table)
         if target is None:
             raise ValueError(f"Unknown suggestions table '{table}'")
 
-        with self._session_scope(session) as session:
+        with self._session_scope(session) as active_session:
             if table == "case_analyzer":
                 cols = [target.c.id]
                 created_col = getattr(target.c, "created_at", None)
@@ -321,7 +321,7 @@ class SuggestionService:
                     return None
                 cols.append(data_col)
 
-                def _optional_column(name: str) -> sa.Column | None:
+                def _optional_column(name: str) -> sa.Column[Any] | None:
                     col = getattr(target.c, name, None)
                     if col is None:
                         return None
@@ -356,7 +356,7 @@ class SuggestionService:
                             target.c.moderation_status == FeedbackModerationStatus.PENDING,
                         )
                     )
-                row = session.execute(query).mappings().first()
+                row = active_session.execute(query).mappings().first()
                 if not row:
                     return None
 
@@ -367,24 +367,24 @@ class SuggestionService:
                 else:
                     try:
                         legacy_data = json.loads(raw_data) if raw_data is not None else {}
-                    except Exception:
+                    except TypeError, ValueError:
                         legacy_data = {}
 
                 # Parse submitted_data (new column - contains user-edited analysis data)
                 raw_submitted = row.get("submitted_data") if submitted_data_col is not None else None
-                submitted_data: dict | None = None
+                submitted_data: dict[str, Any] | None = None
                 if raw_submitted is not None:
                     if isinstance(raw_submitted, dict):
                         submitted_data = raw_submitted
                     else:
                         try:
                             submitted_data = json.loads(raw_submitted)
-                        except Exception:
+                        except TypeError, ValueError:
                             submitted_data = None
 
                 # Parse analyzer data
                 raw_analyzer = row.get("analyzer") if analyzer_col is not None else None
-                analyzer_data: dict | None = self._parse_json(raw_analyzer)
+                analyzer_data: dict[str, Any] | None = self._parse_json(raw_analyzer)
 
                 # Priority: submitted_data > analyzer > legacy data
                 if submitted_data:
@@ -430,12 +430,12 @@ class SuggestionService:
             if pending_only:
                 query = query.where(target.c.moderation_status.is_(None)).where(
                     sa.or_(
-                        ~target.c.payload.has_key("moderation_status"),  # type: ignore[attr-defined]
+                        ~target.c.payload.has_key("moderation_status"),
                         target.c.payload["moderation_status"].astext.is_(None),
                     )
                 )
 
-            row = session.execute(query).mappings().first()
+            row = active_session.execute(query).mappings().first()
             if not row:
                 return None
 
@@ -445,7 +445,7 @@ class SuggestionService:
             else:
                 try:
                     payload_data = json.loads(payload_value) if payload_value is not None else {}
-                except Exception:
+                except TypeError, ValueError:
                     payload_data = {}
 
             return {
@@ -472,17 +472,17 @@ class SuggestionService:
         target = self.tables.get(table)
         if target is None:
             raise ValueError(f"Unknown suggestions table '{table}'")
-        with self._session_scope(session) as session:
+        with self._session_scope(session) as active_session:
             if table == "case_analyzer":
                 sel = sa.select(target.c.data).where(target.c.id == suggestion_id).limit(1)
-                row = session.execute(sel).first()
+                row = active_session.execute(sel).first()
                 current: dict[str, Any]
                 if row and isinstance(row[0], dict):
                     current = dict(row[0])
                 else:
                     try:
                         current = json.loads(row[0]) if row else {}
-                    except Exception:
+                    except TypeError, ValueError:
                         current = {}
                 current["moderation_status"] = status
                 current["moderated_by"] = moderator
@@ -491,7 +491,7 @@ class SuggestionService:
                     current["merged_record_id"] = int(merged_id)
                 json_ready = self._to_jsonable(current)
                 upd = sa.update(target).where(target.c.id == suggestion_id).values(data=json_ready, moderation_status=status)
-                session.execute(upd)
+                active_session.execute(upd)
                 return
 
             # Ensure concrete SQL types to avoid polymorphic unknown errors in to_jsonb
@@ -524,7 +524,7 @@ class SuggestionService:
                     True,
                 )
             stmt = sa.update(target).where(target.c.id == suggestion_id).values(payload=update_expr, moderation_status=status)
-            session.execute(stmt)
+            active_session.execute(stmt)
 
     def get_case_analyzer_draft(self, draft_id: int) -> dict[str, Any] | None:
         """Get a case analyzer draft by ID. Returns the data payload or None if not found."""
@@ -546,7 +546,7 @@ class SuggestionService:
             else:
                 try:
                     current = json.loads(row[0]) if row else {}
-                except Exception:
+                except TypeError, ValueError:
                     current = {}
 
             # Preserve critical fields if not explicitly being updated
@@ -576,17 +576,17 @@ class SuggestionService:
         target = self.tables.get(table)
         if target is None:
             raise ValueError(f"Unknown suggestions table '{table}'")
-        with self._session_scope(session) as session:
+        with self._session_scope(session) as active_session:
             if table == "case_analyzer":
                 sel = sa.select(target.c.data).where(target.c.id == suggestion_id).limit(1)
-                row = session.execute(sel).first()
+                row = active_session.execute(sel).first()
                 current: dict[str, Any]
                 if row and isinstance(row[0], dict):
                     current = dict(row[0])
                 else:
                     try:
                         current = json.loads(row[0]) if row else {}
-                    except Exception:
+                    except TypeError, ValueError:
                         current = {}
                 merged = {**current, **payload}
                 status_value = self._extract_moderation_status(merged)
@@ -596,7 +596,7 @@ class SuggestionService:
                     .where(target.c.id == suggestion_id)
                     .values(data=json_ready, moderation_status=status_value)
                 )
-                session.execute(upd)
+                active_session.execute(upd)
                 return
 
             status_value = self._extract_moderation_status(payload)
@@ -605,7 +605,7 @@ class SuggestionService:
                 .where(target.c.id == suggestion_id)
                 .values(payload=self._to_jsonable(payload), moderation_status=status_value)
             )
-            session.execute(stmt)
+            active_session.execute(stmt)
 
     # ========================================================================
     # New structured column methods for case_analyzer
@@ -641,7 +641,7 @@ class SuggestionService:
                 else:
                     try:
                         current = json.loads(row[0])
-                    except Exception:
+                    except TypeError, ValueError:
                         current = {}
 
             # Add/update the step
@@ -674,7 +674,7 @@ class SuggestionService:
                 else:
                     try:
                         current = json.loads(row[0])
-                    except Exception:
+                    except TypeError, ValueError:
                         current = {}
 
             removals = set(step_names)
@@ -705,7 +705,7 @@ class SuggestionService:
                 return dict(row[0])
             try:
                 return json.loads(row[0])
-            except Exception:
+            except TypeError, ValueError:
                 return {}
 
     def set_submitted_data(
@@ -739,7 +739,7 @@ class SuggestionService:
                 else:
                     try:
                         current_data = json.loads(row[0])
-                    except Exception:
+                    except TypeError, ValueError:
                         current_data = {}
 
                 # Remove full_text from data column - it can be re-extracted from blob if needed
@@ -777,7 +777,7 @@ class SuggestionService:
                 return dict(row[0])
             try:
                 return json.loads(row[0])
-            except Exception:
+            except TypeError, ValueError:
                 return None
 
     def get_case_analyzer_full(self, draft_id: int) -> dict[str, Any] | None:
@@ -844,7 +844,7 @@ class SuggestionService:
         # Fall back to legacy data column
         return record.get("data", {})
 
-    def list_pending_case_analyzer(self, limit: int = 100) -> list[dict]:
+    def list_pending_case_analyzer(self, limit: int = 100) -> list[dict[str, Any]]:
         """
         List case analyzer records pending moderation.
 
@@ -873,7 +873,7 @@ class SuggestionService:
 
             rows = session.execute(query).mappings().all()
 
-            results: list[dict] = []
+            results: list[dict[str, Any]] = []
             for r in rows:
                 submitted = self._parse_json(r["submitted_data"])
                 legacy_data = self._parse_json(r["data"]) or {}
@@ -904,7 +904,7 @@ class SuggestionService:
 
             return results
 
-    def list_all_case_analyzer(self, limit: int = 100) -> list[dict]:
+    def list_all_case_analyzer(self, limit: int = 100) -> list[dict[str, Any]]:
         """
         List ALL case analyzer records regardless of moderation status.
 
@@ -932,7 +932,7 @@ class SuggestionService:
 
             rows = session.execute(query).mappings().all()
 
-            results: list[dict] = []
+            results: list[dict[str, Any]] = []
             for r in rows:
                 submitted = self._parse_json(r["submitted_data"])
                 legacy_data = self._parse_json(r["data"]) or {}
@@ -963,7 +963,7 @@ class SuggestionService:
 
             return results
 
-    def list_user_case_analyses(self, user_email: str, limit: int = 100) -> list[dict]:
+    def list_user_case_analyses(self, user_email: str, limit: int = 100) -> list[dict[str, Any]]:
         """
         List all case analyzer records for a specific user.
 
@@ -988,7 +988,7 @@ class SuggestionService:
 
             rows = session.execute(query).mappings().all()
 
-            results: list[dict] = []
+            results: list[dict[str, Any]] = []
             for r in rows:
                 # Parse data columns
                 legacy_data = self._parse_json(r["data"]) or {}
@@ -1100,7 +1100,7 @@ class SuggestionService:
             session.commit()
             return int(result.scalar_one())
 
-    def list_pending_feedback(self, limit: int = 100) -> list[dict]:
+    def list_pending_feedback(self, limit: int = 100) -> list[dict[str, Any]]:
         with suggestions_db_manager.get_session() as session:
             query = (
                 sa.select(
@@ -1121,7 +1121,7 @@ class SuggestionService:
             rows = session.execute(query).mappings().all()
             return [dict(r) for r in rows]
 
-    def get_feedback_by_id(self, feedback_id: int) -> dict | None:
+    def get_feedback_by_id(self, feedback_id: int) -> dict[str, Any] | None:
         with suggestions_db_manager.get_session() as session:
             query = sa.select(
                 entity_feedback.c.id,
@@ -1162,7 +1162,7 @@ class SuggestionService:
                         .where(
                             sa.and_(
                                 target.c.moderation_status.is_(None),
-                                ~target.c.payload.has_key("moderation_status"),  # type: ignore[attr-defined]
+                                ~target.c.payload.has_key("moderation_status"),
                             )
                         )
                     )

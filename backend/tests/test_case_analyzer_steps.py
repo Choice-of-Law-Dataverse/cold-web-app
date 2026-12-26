@@ -40,7 +40,7 @@ class TestCacheableSteps:
 
     def test_resume_exposes_the_same_keys_as_a_list(self) -> None:
         assert isinstance(ANALYSIS_STEP_KEYS, list)
-        assert ANALYSIS_STEP_KEYS == list(CACHEABLE_STEPS)
+        assert list(CACHEABLE_STEPS) == ANALYSIS_STEP_KEYS
 
     def test_wire_values_are_the_current_sse_names(self) -> None:
         assert {step.value for step in AnalysisStep} == {

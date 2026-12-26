@@ -6,13 +6,15 @@ runtime service layer and Alembic migrations operate on the same schema descript
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
 SUGGESTIONS_METADATA = sa.MetaData()
 
 
-def _timestamp_column(*, timezone: bool = True, server_default: str = "now()") -> sa.Column:
+def _timestamp_column(*, timezone: bool = True, server_default: str = "now()") -> sa.Column[datetime]:
     """Create a timestamp column with consistent defaults."""
     return sa.Column(
         "created_at",

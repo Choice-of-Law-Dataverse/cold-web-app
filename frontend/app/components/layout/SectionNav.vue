@@ -44,7 +44,7 @@ const activeTab = computed(() => {
 });
 
 function setActiveTab(path: string): void {
-  router.push(path);
+  void router.push(path);
 }
 </script>
 

@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
 import { useHead, useRobotsRule } from "#imports";
+import { isInternalPath } from "@/utils/internalPath";
 
 useHead({
   title: "Confirmed — CoLD",
@@ -30,6 +31,18 @@ interface ConfirmationLink {
   to: string;
 }
 
+/** The links come from the URL, so anyone can craft them: allow only paths on this site. */
+function isInternalLink(link: unknown): link is ConfirmationLink {
+  if (typeof link !== "object" || link === null) return false;
+  const { text, to } = link as Partial<Record<keyof ConfirmationLink, unknown>>;
+  return (
+    typeof text === "string" &&
+    text !== "" &&
+    typeof to === "string" &&
+    isInternalPath(to)
+  );
+}
+
 const route = useRoute();
 const confirmationMessage = String(
   route.query.message || "We have received your submission.",
@@ -38,10 +51,8 @@ const confirmationMessage = String(
 let links: ConfirmationLink[] = [{ text: "Take me back to Home", to: "/" }];
 if (route.query.links) {
   try {
-    const parsed = JSON.parse(String(route.query.links));
-    if (Array.isArray(parsed)) {
-      links = parsed.filter((l: ConfirmationLink) => l && l.text && l.to);
-    }
+    const parsed: unknown = JSON.parse(String(route.query.links));
+    if (Array.isArray(parsed)) links = parsed.filter(isInternalLink);
   } catch {
     /* noop */
   }

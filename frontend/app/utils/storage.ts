@@ -55,7 +55,7 @@ function extractUrlFromPdfData(
     return data[0]?.url || null;
   }
   if (typeof data === "object" && data !== null && "url" in data) {
-    return (data as PdfAttachment).url || null;
+    return data.url || null;
   }
   return null;
 }

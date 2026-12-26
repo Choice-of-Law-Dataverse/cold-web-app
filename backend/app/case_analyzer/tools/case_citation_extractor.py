@@ -98,8 +98,8 @@ def _validate_citation_against_document(
     if is_placeholder_text(output.case_citation):
         return None
 
-    assert output.source_text is not None
-    assert output.source_location is not None
+    if output.source_text is None or output.source_location is None:
+        return "The case citation needs both source_text and source_location. Copy them from the supplied document."
     if candidates and _citation_appends_date_to_candidate(output.case_citation, candidates):
         return "The case citation includes an adjacent decision date. Return only the identifier itself."
     if output.source_location.strip().casefold() == _FILENAME_SOURCE_LOCATION:

@@ -1,5 +1,7 @@
 """Tests for deterministic lexical and semantic candidate retrieval."""
 
+from itertools import pairwise
+
 import pytest
 
 from app.case_analyzer.tools.document_nav import DocumentContext
@@ -73,5 +75,5 @@ async def test_overlapping_hits_are_merged_and_deduplicated() -> None:
     ranges = [(candidate.start_paragraph, candidate.end_paragraph) for candidate in result.candidates]
     assert len(ranges) == len(set(ranges))
     assert result.overlap_count > 0
-    for left, right in zip(ranges, ranges[1:], strict=False):
+    for left, right in pairwise(ranges):
         assert left[1] < right[0]

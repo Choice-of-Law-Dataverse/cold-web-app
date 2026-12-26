@@ -35,5 +35,5 @@ async def classify_themes(
                 validate=validate_themes,
             )
         except Exception as e:
-            logger.error("Error during theme classification: %s", e)
+            logger.exception("Error during theme classification: %s", e)
             raise

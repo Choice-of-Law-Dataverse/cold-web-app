@@ -3,13 +3,14 @@
 import csv
 import logging
 from pathlib import Path
+from typing import override
 
 from ..tools.models import ThemeWithNA
 
 logger = logging.getLogger(__name__)
 
 
-def load_themes_table():
+def load_themes_table() -> dict[str, str]:
     """Load PIL themes from CSV file."""
     themes_path = Path(__file__).parent.parent / "data" / "themes.csv"
 
@@ -17,7 +18,7 @@ def load_themes_table():
         logger.warning("themes.csv not found at %s", themes_path)
         return {}
 
-    themes = {}
+    themes: dict[str, str] = {}
     try:
         with open(themes_path, encoding="utf-8") as f:
             reader = csv.DictReader(f)
@@ -27,13 +28,13 @@ def load_themes_table():
                 if theme and definition:
                     themes[theme] = definition
     except Exception as e:
-        logger.error("Error loading themes: %s", e)
+        logger.exception("Error loading themes: %s", e)
         return {}
 
     return themes
 
 
-def format_themes_table(themes_dict):
+def format_themes_table(themes_dict: dict[str, str]) -> str:
     """Format themes dictionary as a table string for prompts."""
     if not themes_dict:
         return "No themes available"
@@ -43,9 +44,8 @@ def format_themes_table(themes_dict):
 
     for theme, definition in themes_dict.items():
         # Truncate definition if too long for display
-        if len(definition) > 200:
-            definition = definition[:197] + "..."
-        lines.append(f"{theme} | {definition}")
+        shown = f"{definition[:197]}..." if len(definition) > 200 else definition
+        lines.append(f"{theme} | {shown}")
 
     return "\n".join(lines)
 
@@ -84,9 +84,11 @@ def _get_themes_str() -> str:
 class _LazyThemesStr:
     """Lazy proxy that defers CSV I/O until the value is first accessed."""
 
+    @override
     def __str__(self) -> str:
         return _get_themes_str()
 
+    @override
     def __repr__(self) -> str:
         return _get_themes_str()
 

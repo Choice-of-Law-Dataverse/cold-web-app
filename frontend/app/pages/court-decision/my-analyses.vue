@@ -168,6 +168,7 @@ import {
 } from "@/utils/moderationStatus";
 import { formatDateShort } from "@/utils/format";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import PageHero from "@/components/ui/PageHero.vue";
 import AppButtonGradient from "@/components/ui/AppButtonGradient.vue";
 
@@ -185,7 +186,7 @@ const {
   "my-analyses",
   async () => {
     const { data, error } = await client.GET("/case-analyzer/my-analyses");
-    if (error) throw error;
+    if (error) throw toApiError(error, "Failed to load analyses");
     return data;
   },
   { server: false },

@@ -67,7 +67,7 @@ function handleGoBack(): void {
 
 function handleGoHome(): void {
   error.value = null;
-  router.push("/");
+  void router.push("/");
 }
 
 onErrorCaptured((err: Error, instance, info) => {

@@ -59,7 +59,7 @@ export default defineEventHandler(async (event) => {
       expiresIn: PRESIGNED_URL_TTL_SECONDS,
     });
 
-    return sendRedirect(event, presignedUrl, 302);
+    return await sendRedirect(event, presignedUrl, 302);
   } catch (error) {
     logfire.error("Failed to generate presigned URL", {
       path,

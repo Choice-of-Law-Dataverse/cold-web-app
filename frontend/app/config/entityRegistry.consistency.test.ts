@@ -53,7 +53,10 @@ describe("entity registry consistency", () => {
       .filter(([, c]) => c.hasNewPage)
       .map(([, c]) => c.collection);
 
-    expect(entityCategories.sort()).toEqual([...submittable].sort());
+    const byName = (a = "", b = "") => a.localeCompare(b);
+    expect([...entityCategories].sort(byName)).toEqual(
+      [...submittable].sort(byName),
+    );
   });
 
   it("labels every feedback entity type the backend accepts", () => {

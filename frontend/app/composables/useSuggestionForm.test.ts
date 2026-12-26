@@ -120,7 +120,11 @@ describe("useSuggestionForm", () => {
 
   it("ignores a second submit while the first is in flight", async () => {
     let resolve: (value: { error: undefined }) => void = () => {};
-    post.mockReturnValue(new Promise((r) => (resolve = r)));
+    post.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
     const { abbreviation, form } = setup();
     abbreviation.value = "Rome I";
 

@@ -35,11 +35,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const result = await proxyRequest(event, url, {
-      headers,
-    });
-
-    return result;
+    return (await proxyRequest(event, url, { headers })) as unknown;
   } catch (error) {
     const duration = Date.now() - startTime;
     logfire.error("Proxy request failed", {

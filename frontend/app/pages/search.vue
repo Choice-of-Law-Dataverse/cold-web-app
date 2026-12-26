@@ -139,7 +139,10 @@ watch(
       }
     }
 
-    navigateTo({ path: "/search", query: cleanedQuery }, { replace: true });
+    void navigateTo(
+      { path: "/search", query: cleanedQuery },
+      { replace: true },
+    );
   },
   { deep: true },
 );
@@ -164,7 +167,7 @@ watch(
     }
 
     if (!isInitialized.value) {
-      nextTick(() => {
+      void nextTick(() => {
         isInitialized.value = true;
       });
     }
@@ -174,7 +177,7 @@ watch(
 
 function loadMoreResults() {
   if (hasNextPage.value && !isFetchingNextPage.value) {
-    fetchNextPage();
+    void fetchNextPage();
   }
 }
 

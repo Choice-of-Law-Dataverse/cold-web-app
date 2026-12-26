@@ -10,6 +10,7 @@ import {
   extractErrorMessage,
 } from "~/utils/analyzerPayloadParser";
 import { useApiClient } from "@/composables/useApiClient";
+import { ApiError, toApiError } from "@/utils/apiError";
 import { streamSSE, type SSEEvent } from "~/utils/sseStream";
 
 export interface DraftRecoveryData {
@@ -129,7 +130,7 @@ export function useCaseAnalyzer(
       );
 
       if (error || !response)
-        throw error ?? new Error("Failed to submit suggestion");
+        throw toApiError(error, "Failed to submit suggestion");
 
       isSubmitted.value = true;
       toast.add({
@@ -165,14 +166,16 @@ export function useCaseAnalyzer(
     isRecovering.value = true;
 
     try {
-      const { data: draft, error } = await client.GET(
-        "/case-analyzer/draft/{draft_id}",
-        {
-          params: { path: { draft_id: draftIdNum } },
-        },
-      );
+      const {
+        data: draft,
+        error,
+        response,
+      } = await client.GET("/case-analyzer/draft/{draft_id}", {
+        params: { path: { draft_id: draftIdNum } },
+      });
 
-      if (error || !draft) throw error ?? new Error("Failed to recover draft");
+      if (error || !draft)
+        throw toApiError(error, "Failed to recover draft", response?.status);
 
       if (draft.analyzerData && Object.keys(draft.analyzerData).length > 0) {
         analysisResults.value = draft.analyzerData as Record<
@@ -206,14 +209,10 @@ export function useCaseAnalyzer(
         },
       };
     } catch (err: unknown) {
-      const statusCode =
-        err && typeof err === "object" && "statusCode" in err
-          ? (err as { statusCode: number }).statusCode
-          : undefined;
-      const detail =
-        err && typeof err === "object" && "data" in err
-          ? (err as { data?: { detail?: string } }).data?.detail
-          : undefined;
+      const { statusCode, detail } =
+        err instanceof ApiError
+          ? err
+          : { statusCode: undefined, detail: undefined };
 
       let errorMessage: string;
       if (statusCode === 400) {

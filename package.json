@@ -36,7 +36,7 @@
   "lint-staged": {
     "frontend/**/*.{js,mjs,cjs,ts,vue}": [
       "pnpm --dir frontend exec prettier --log-level warn --write",
-      "pnpm --dir frontend exec eslint --fix --quiet --no-warn-ignored"
+      "pnpm --dir frontend exec eslint --fix --max-warnings 0 --no-warn-ignored"
     ],
     "frontend/**/*.{json,jsonc,css,md,yml,yaml}": [
       "pnpm --dir frontend exec prettier --log-level warn --write"

@@ -84,7 +84,10 @@ export const getColdRecordTool = {
   schema: recordSchema,
   request(client: ColdApiClient, input: z.output<typeof recordSchema>) {
     const { entityPath, coldId } = input;
-    const configuredTable = entityRegistry[entityPath]!.table;
+    const configuredTable = entityRegistry[entityPath]?.table;
+    if (!configuredTable) {
+      throw new Error(`Unknown entity section ${entityPath}`);
+    }
     const table =
       configuredTable === "Answers" && !coldId.includes("_")
         ? "Questions"

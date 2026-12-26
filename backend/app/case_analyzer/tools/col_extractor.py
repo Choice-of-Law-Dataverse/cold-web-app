@@ -37,7 +37,7 @@ async def _generate_case_specific_queries(doc_ctx: DocumentContext) -> list[str]
     )
     try:
         result = await Runner.run(planner, input=planner_input)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Case-specific retrieval query planning failed: %s", type(exc).__name__)
         return []
     return list(dict.fromkeys(query.strip() for query in result.final_output.queries if query.strip()))[:6]
@@ -168,5 +168,5 @@ async def extract_col_section(
                 },
             )
         except Exception as e:
-            logger.error("Error in extract_col_section: %s", e)
+            logger.exception("Error in extract_col_section: %s", e)
             raise

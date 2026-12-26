@@ -202,7 +202,7 @@ async function uploadDocument() {
 }
 
 function handleRetry(_stepName: string) {
-  analyze({ resume: true });
+  void analyze({ resume: true });
 }
 
 function handleReAnalyze(
@@ -212,20 +212,20 @@ function handleReAnalyze(
   if (jurisdiction) {
     selectedJurisdiction.value = jurisdiction;
   }
-  reAnalyze(legalSystemType, jurisdiction);
+  void reAnalyze(legalSystemType, jurisdiction);
 }
 
 function resetAnalysis() {
   selectedJurisdiction.value = undefined;
   reset();
-  navigateTo("/court-decision/new", { replace: true });
+  void navigateTo("/court-decision/new", { replace: true });
 }
 
 onMounted(async () => {
   const draftParam = route.query.draft;
   if (!draftParam || typeof draftParam !== "string") return;
   if (!(await recover(draftParam))) {
-    navigateTo("/court-decision/new", { replace: true });
+    await navigateTo("/court-decision/new", { replace: true });
   }
 });
 </script>

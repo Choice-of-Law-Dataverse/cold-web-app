@@ -64,7 +64,7 @@ const props = withDefaults(
     formattedJurisdiction?: string[];
   }>(),
   {
-    resultData: () => ({}) as AnySearchResult,
+    resultData: () => ({}),
     formattedTheme: () => [],
     formattedJurisdiction: () => [],
   },

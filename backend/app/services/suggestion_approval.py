@@ -52,7 +52,7 @@ def first_match(d: dict[str, Any], *keys: str) -> Any:
     return None
 
 
-def is_new_submitted_data_format(payload: dict[str, Any]) -> bool:
+def is_new_submitted_data_format(payload: Any) -> bool:
     """Check if payload is in new submitted_data format (flat keys, no nested 'data')."""
     if not isinstance(payload, dict):
         return False
@@ -87,8 +87,8 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
         try:
             raw_str = submitted_data["raw_data"]
             raw_data_parsed = json.loads(raw_str) if isinstance(raw_str, str) else raw_str
-        except Exception:
-            pass
+        except ValueError:
+            logger.warning("Ignoring malformed raw_data on case analyzer record %s", item.get("id"))
 
     # Get jurisdiction info from raw_data.jurisdiction if available
     jurisdiction_info = raw_data_parsed.get("jurisdiction", {}) or {}
@@ -109,7 +109,7 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
         if isinstance(analyzer_data, str):
             try:
                 analyzer_data = json.loads(analyzer_data)
-            except Exception:
+            except TypeError, ValueError:
                 analyzer_data = {}
         if isinstance(analyzer_data, dict):
             jur_step = analyzer_data.get("jurisdiction", {})
@@ -147,7 +147,7 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     if isinstance(theme_val, list | dict):
         try:
             theme_val = json.dumps(theme_val, ensure_ascii=False)
-        except Exception:
+        except TypeError, ValueError:
             theme_val = str(theme_val)
     result["theme"] = theme_val
 
@@ -189,15 +189,15 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
             parsed = json.loads(item_data)
             if isinstance(parsed, dict):
                 legacy_data = parsed
-        except Exception:
-            pass
+        except ValueError:
+            logger.warning("Ignoring malformed data column on case analyzer record %s", item.get("id"))
     result["pdf_url"] = legacy_data.get("pdf_url") or submitted_data.get("pdf_url")
     result["file_name"] = legacy_data.get("file_name") or submitted_data.get("file_name")
 
     return result
 
 
-def normalize_case_analyzer_payload(raw: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
+def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str, Any]:
     """Flatten and normalize the analyzer payload for read-only display.
 
     Supports two formats:
@@ -234,9 +234,8 @@ def normalize_case_analyzer_payload(raw: dict[str, Any], item: dict[str, Any]) -
     if isinstance(data_obj, str):
         try:
             data_obj = json.loads(data_obj)
-        except Exception:
-            # Keep as string if JSON parsing fails
-            pass
+        except ValueError:
+            logger.warning("Ignoring malformed nested data on case analyzer record %s", item.get("id"))
     if not isinstance(data_obj, dict):
         data_obj = {}
 
@@ -291,7 +290,7 @@ def normalize_case_analyzer_payload(raw: dict[str, Any], item: dict[str, Any]) -
     if isinstance(theme_val, list | dict):
         try:
             theme_val = json.dumps(theme_val, ensure_ascii=False)
-        except Exception:
+        except TypeError, ValueError:
             theme_val = str(theme_val)
     result["theme"] = theme_val
 
@@ -350,7 +349,7 @@ def normalize_case_analyzer_payload(raw: dict[str, Any], item: dict[str, Any]) -
     # Preserve raw analyzer output for copy/paste
     try:
         result["raw_data"] = json.dumps(data_obj, ensure_ascii=False, indent=2)
-    except Exception:
+    except TypeError, ValueError:
         result["raw_data"] = str(data_obj)
 
     # Preserve pdf_url and file_name for approval workflow
@@ -381,6 +380,7 @@ def resolve_jurisdiction_ids(
                 "Failed to resolve jurisdiction '%s': %s - record will be created without jurisdiction link",
                 jurisdiction_value,
                 str(e),
+                exc_info=True,
             )
     return jurisdiction_ids
 
@@ -420,13 +420,13 @@ def link_jurisdictions(
                 linked_record_ids=jurisdiction_ids,
             )
         except Exception as e:
-            logger.error("Failed to link jurisdictions: %s", str(e))
+            logger.exception("Failed to link jurisdictions: %s", str(e))
             # Continue - record is already created
 
 
 def handle_pdf_upload(
     nocodb_service: NocoDBService,
-    pdf_url: str | None,
+    pdf_url: Any,
     file_name: str | None,
     merged_id: int | str,
 ) -> None:
@@ -455,19 +455,14 @@ def handle_pdf_upload(
             field_name="Official Source (PDF)",
         )
     except Exception as e:
-        logger.error("Failed to download/upload PDF from %s: %s", pdf_url, str(e))
+        logger.exception("Failed to download/upload PDF from %s: %s", pdf_url, str(e))
         # Continue - record is already created
 
 
 def normalize_domestic_instruments(updated_fields: dict[str, Any]) -> None:
     """Auto-derive year text for Domestic Instruments if missing."""
     if (not updated_fields.get("date_year_of_entry_into_force")) and updated_fields.get("entry_into_force"):
-        try:
-            year = str(updated_fields["entry_into_force"])[:4]
-            updated_fields["date_year_of_entry_into_force"] = year
-        except Exception:
-            # Skip if entry_into_force is missing or invalid
-            pass
+        updated_fields["date_year_of_entry_into_force"] = str(updated_fields["entry_into_force"])[:4]
 
 
 def approve_case_analyzer(
@@ -511,7 +506,7 @@ def approve_case_analyzer(
     if isinstance(legacy_data, str):
         try:
             legacy_data = json.loads(legacy_data)
-        except Exception:
+        except TypeError, ValueError:
             legacy_data = {}
     if not isinstance(legacy_data, dict):
         legacy_data = {}

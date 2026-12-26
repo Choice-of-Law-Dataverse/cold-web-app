@@ -223,7 +223,7 @@ class EntityListService:
 
         if extra_filters:
             for raw_key, raw_val in extra_filters.items():
-                if raw_val is None or raw_val == "":
+                if raw_val == "":
                     continue
                 col = _safe_column_for(cfg, raw_key)
                 if col is None or col not in cfg.extra_filter_columns:
@@ -247,8 +247,8 @@ class EntityListService:
         offset = (page - 1) * page_size
 
         projection = ", ".join(f'b."{col}"' for col in ("id", "cold_id", *cfg.columns))
-        list_sql = f"SELECT {projection} FROM {cfg.view} b{where_sql}{order_sql} LIMIT {page_size} OFFSET {offset}"
-        count_sql = f"SELECT COUNT(*) AS n FROM {cfg.view} b{where_sql}"
+        list_sql = f"SELECT {projection} FROM {cfg.view} b{where_sql}{order_sql} LIMIT {page_size} OFFSET {offset}"  # noqa: S608
+        count_sql = f"SELECT COUNT(*) AS n FROM {cfg.view} b{where_sql}"  # noqa: S608
 
         try:
             rows = self.db.execute_query(list_sql, params)
@@ -273,7 +273,7 @@ class EntityListService:
             if jurisdiction and has_jurisdiction:
                 params["juris"] = jurisdiction.upper()
                 where_sql = ' WHERE "jurisdictions_alpha_3_code" = :juris'
-            unions.append(f"SELECT '{key}' AS k, COUNT(*) AS n FROM {view}{where_sql}")
+            unions.append(f"SELECT '{key}' AS k, COUNT(*) AS n FROM {view}{where_sql}")  # noqa: S608
 
         sql = " UNION ALL ".join(unions)
         try:

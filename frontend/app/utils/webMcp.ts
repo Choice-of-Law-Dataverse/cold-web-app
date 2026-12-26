@@ -6,6 +6,7 @@ import {
 } from "vue-router";
 import type { useApiClient } from "@/composables/useApiClient";
 import { entityRegistry } from "@/config/entityRegistry";
+import { toApiError } from "@/utils/apiError";
 import { getColdRecordTool, searchColdTool } from "@/utils/coldReadTools";
 
 export interface WebMcpTool {
@@ -74,7 +75,7 @@ export function createWebMcpTools(
           client,
           searchColdTool.schema.parse(input),
         );
-        if (error) throw error;
+        if (error) throw toApiError(error, "CoLD search failed");
         return data;
       },
     },
@@ -88,7 +89,7 @@ export function createWebMcpTools(
           client,
           getColdRecordTool.schema.parse(input),
         );
-        if (error) throw error;
+        if (error) throw toApiError(error, "Failed to load CoLD record");
         return data;
       },
     },
@@ -100,19 +101,18 @@ export function createWebMcpTools(
       annotations: { readOnlyHint: true },
       async execute(input) {
         const { entityPath, coldId } = navigationSchema.parse(input);
-        if (entityRegistry[entityPath]!.hasDetailPage === false) {
+        if (entityRegistry[entityPath]?.hasDetailPage === false) {
           throw new Error(
             "This entity has no detail page. Use get_cold_record instead.",
           );
         }
         const path = `${entityPath}/${encodeURIComponent(coldId)}`;
         const failure = await router.push(path);
-        if (
-          failure &&
-          !isNavigationFailure(failure, NavigationFailureType.duplicated)
-        ) {
-          throw failure;
-        }
+        const isAlreadyThere: boolean = isNavigationFailure(
+          failure,
+          NavigationFailureType.duplicated,
+        );
+        if (failure && !isAlreadyThere) throw failure;
         return { path };
       },
     },

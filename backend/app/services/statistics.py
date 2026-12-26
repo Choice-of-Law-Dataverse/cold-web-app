@@ -1,14 +1,16 @@
+from typing import Any
+
 from app.config import config
 from app.schemas.responses import JurisdictionCount
 from app.services.database import Database
 
 
 class StatisticsService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.db = Database()
         self.schema = config.NOCODB_POSTGRES_SCHEMA
 
-    def get_jurisdictions_with_answer_coverage(self) -> list[dict]:
+    def get_jurisdictions_with_answer_coverage(self) -> list[dict[str, Any]]:
         """
         Returns list of all jurisdictions with the percentage of answers that are not 'no data'.
 
@@ -34,7 +36,7 @@ class StatisticsService:
         LEFT JOIN "{self.schema}"."Answers" a ON a.id = m."Answers_id"
         GROUP BY j.id
         ORDER BY name
-        """
+        """  # noqa: S608
         return self.db.execute_query(query)
 
     def count_by_jurisdiction(self, table_name: str, limit: int | None = None) -> list[JurisdictionCount]:
@@ -81,6 +83,6 @@ class StatisticsService:
         GROUP BY j."Name"
         ORDER BY n DESC
         {limit_clause}
-        """
+        """  # noqa: S608
         results = self.db.execute_query(query)
         return [JurisdictionCount(**row) for row in results]

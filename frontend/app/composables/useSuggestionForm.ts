@@ -2,6 +2,7 @@ import { ref } from "vue";
 import type { z } from "zod";
 import { useRouter } from "#imports";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { paths } from "@/types/api-schema";
 
 /** Suggestion endpoints whose body takes `submitter_comments`. */
@@ -93,7 +94,7 @@ export function useSuggestionForm<E extends SuggestionEndpoint>(
         body,
         params: { header: { source: SUBMISSION_SOURCE } },
       } as never);
-      if (error) throw error;
+      if (error) throw toApiError(error, "Failed to submit suggestion");
     } catch {
       submitError.value = SUBMISSION_FAILED_MESSAGE;
       isSubmitting.value = false;

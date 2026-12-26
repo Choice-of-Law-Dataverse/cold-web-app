@@ -40,7 +40,7 @@ async def test_retries_with_validation_feedback_and_accumulates_tool_evidence() 
     with patch("app.case_analyzer.runner.Runner.run", runner):
         result = await run_agent(
             agent,
-            input="extract",
+            agent_input="extract",
             context=DocumentContext(draft_id=1, text="decision"),
             validate=_require_search,
         )
@@ -70,7 +70,7 @@ async def test_raises_after_second_invalid_response() -> None:
     ):
         await run_agent(
             agent,
-            input="extract",
+            agent_input="extract",
             context=DocumentContext(draft_id=1, text="decision"),
             validate=_require_search,
         )
@@ -84,7 +84,7 @@ async def test_runner_without_validator_does_not_retry() -> None:
     with patch("app.case_analyzer.runner.Runner.run", runner):
         result = await run_agent(
             agent,
-            input="extract",
+            agent_input="extract",
             context=DocumentContext(draft_id=1, text="decision"),
         )
 

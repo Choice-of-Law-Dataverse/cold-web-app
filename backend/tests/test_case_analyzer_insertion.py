@@ -21,14 +21,6 @@ class TestCaseAnalyzerInsertion:
         # Create a mock writer (we don't need real DB connection for this test)
         with patch.object(MainDBWriter, "__init__", return_value=None):
             writer = MainDBWriter()
-            # Mock the CASE_ANALYZER_METADATA_LABELS constant
-            writer.CASE_ANALYZER_METADATA_LABELS = {
-                "jurisdiction_type": "Jurisdiction Type",
-                "choice_of_law_sections": "Choice of Law Section(s)",
-                "theme": "Theme",
-                "model": "AI Model",
-            }
-
             # Mock normalized case analyzer data
             normalized = {
                 "case_citation": "Smith v. Jones [2024] EWCA Civ 123",
@@ -60,7 +52,7 @@ class TestCaseAnalyzerInsertion:
             # Check that metadata is combined in internal_notes
             assert "internal_notes" in result
             assert "Jurisdiction Type: Common Law" in result["internal_notes"]
-            assert "Choice of Law Section(s): Section 3" in result["internal_notes"]
+            assert result["quote"] == "Section 3"
             assert "Theme: Contract Law" in result["internal_notes"]
             assert "AI Model: gpt-4" in result["internal_notes"]
 
@@ -68,12 +60,6 @@ class TestCaseAnalyzerInsertion:
         """Test transformation with minimal data."""
         with patch.object(MainDBWriter, "__init__", return_value=None):
             writer = MainDBWriter()
-            writer.CASE_ANALYZER_METADATA_LABELS = {
-                "jurisdiction_type": "Jurisdiction Type",
-                "choice_of_law_sections": "Choice of Law Section(s)",
-                "theme": "Theme",
-                "model": "AI Model",
-            }
 
             normalized = {
                 "case_citation": "Test Case [2024]",
@@ -91,12 +77,6 @@ class TestCaseAnalyzerInsertion:
         """Test transformation with None/empty values."""
         with patch.object(MainDBWriter, "__init__", return_value=None):
             writer = MainDBWriter()
-            writer.CASE_ANALYZER_METADATA_LABELS = {
-                "jurisdiction_type": "Jurisdiction Type",
-                "choice_of_law_sections": "Choice of Law Section(s)",
-                "theme": "Theme",
-                "model": "AI Model",
-            }
 
             normalized = {
                 "case_citation": None,
@@ -121,12 +101,6 @@ class TestCaseAnalyzerInsertion:
         """Test transformation with all possible fields."""
         with patch.object(MainDBWriter, "__init__", return_value=None):
             writer = MainDBWriter()
-            writer.CASE_ANALYZER_METADATA_LABELS = {
-                "jurisdiction_type": "Jurisdiction Type",
-                "choice_of_law_sections": "Choice of Law Section(s)",
-                "theme": "Theme",
-                "model": "AI Model",
-            }
 
             normalized = {
                 "case_citation": "Complete Case [2024]",
@@ -160,7 +134,7 @@ class TestCaseAnalyzerInsertion:
             # Check internal notes contains all metadata
             notes = result["internal_notes"]
             assert "Jurisdiction Type: Federal Common Law" in notes
-            assert "Choice of Law Section(s): Sections 1-5" in notes
+            assert result["quote"] == "Sections 1-5"
             assert "Theme: International Commerce" in notes
             assert "AI Model: gpt-4-turbo" in notes
 

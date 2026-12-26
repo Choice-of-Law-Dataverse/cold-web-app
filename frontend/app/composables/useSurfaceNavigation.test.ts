@@ -32,7 +32,9 @@ function clickLink(
   root.append(link);
   document.body.append(root);
   const { handleLinkClick } = useSurfaceNavigation();
-  root.addEventListener("click", handleLinkClick, { capture: true });
+  root.addEventListener("click", (event) => void handleLinkClick(event), {
+    capture: true,
+  });
   const event = new MouseEvent("click", {
     bubbles: true,
     cancelable: true,

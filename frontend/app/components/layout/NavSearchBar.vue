@@ -209,12 +209,12 @@ function handleSuggestionClick(selected: string): void {
     delete query.q;
   }
   query.jurisdiction = selected;
-  router.push({
+  void router.push({
     name: "search",
     query,
   });
 
-  nextTick().then(() => {
+  void nextTick().then(() => {
     const inputEl = searchInput.value?.$el.querySelector("input");
     if (inputEl) {
       inputEl.blur();
@@ -269,12 +269,12 @@ function emitSearch() {
     delete query.q;
   }
 
-  router.push({
+  void router.push({
     name: "search",
     query,
   });
   collapseSearch();
-  nextTick().then(() => {
+  void nextTick().then(() => {
     const inputEl = searchInput.value?.$el.querySelector("input");
     if (inputEl) {
       inputEl.blur();
@@ -292,7 +292,7 @@ function expandSearch() {
 function handleSearchIconClick() {
   if (props.isMobile && !isExpanded.value) {
     expandSearch();
-    nextTick(() => {
+    void nextTick(() => {
       const inputEl = searchInput.value?.$el.querySelector("input");
       if (inputEl) inputEl.focus();
     });
@@ -330,7 +330,7 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
   ) {
     e.preventDefault();
     expandSearch();
-    nextTick(() => {
+    void nextTick(() => {
       const inputEl = searchInput.value?.$el.querySelector("input");
       if (inputEl) {
         inputEl.focus();

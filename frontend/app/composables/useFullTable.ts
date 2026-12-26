@@ -8,6 +8,7 @@ import {
 import { useQuery } from "@tanstack/vue-query";
 import type createClient from "openapi-fetch";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { TableName, TableResponseMap, TypedFilter } from "@/types/api";
 import type { paths } from "@/types/api-schema";
 import {
@@ -51,7 +52,7 @@ export async function fetchFullTableData<T extends TableName>(
       },
     },
   });
-  if (error) throw error;
+  if (error) throw toApiError(error, "Failed to load records");
   return data as unknown as TableResponseMap[T][];
 }
 

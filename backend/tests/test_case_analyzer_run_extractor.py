@@ -1,7 +1,6 @@
 """Tests for the shared extractor agent construction in the case analyzer runner."""
 
 from types import SimpleNamespace
-from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -53,7 +52,7 @@ async def test_builds_agent_from_task_and_runs_it() -> None:
     runner.assert_awaited_once()
     call = runner.await_args
     assert call is not None
-    agent = cast(Any, call.args[0])
+    agent = call.args[0]
     assert agent.name == "ThemeClassifier"
     assert agent.instructions == "system prompt"
     assert agent.output_type is ThemeClassificationOutput
@@ -90,7 +89,7 @@ async def test_honours_custom_tools_and_validator() -> None:
     assert result.output == "second"
     assert result.tool_names == ("search",)
     assert runner.await_count == 2
-    agent = cast(Any, runner.await_args_list[0].args[0])
+    agent = runner.await_args_list[0].args[0]
     assert agent.tools == []
     assert agent.model.model == get_model("case_citation")
     assert runner.await_args_list[0].kwargs["input"] == [{"role": "user", "content": "extract"}]

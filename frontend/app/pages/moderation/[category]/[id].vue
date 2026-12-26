@@ -513,17 +513,18 @@ const handleDelete = async () => {
       icon: "i-heroicons-check-circle",
       duration: 3000,
     });
-    navigateTo(`/moderation/${category.value}`);
   } catch (err: unknown) {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to delete analysis";
     showErrorModal.value = true;
     deleting.value = false;
+    return;
   }
+  await navigateTo(`/moderation/${category.value}`);
 };
 
 const goToList = () => {
-  navigateTo(`/moderation/${category.value}`);
+  void navigateTo(`/moderation/${category.value}`);
 };
 </script>
 

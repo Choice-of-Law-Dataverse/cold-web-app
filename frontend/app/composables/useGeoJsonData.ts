@@ -13,7 +13,7 @@ const fetchGeoJsonData = async (): Promise<GeoJsonData> => {
   if (!response.ok) {
     throw new Error("Failed to fetch GeoJSON file");
   }
-  return await response.json();
+  return (await response.json()) as GeoJsonData;
 };
 
 export function useGeoJsonData() {
