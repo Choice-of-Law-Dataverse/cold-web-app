@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.9.0...frontend-v1.9.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* tighten type and lint checks and fix the bugs they exposed ([#592](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/592)) ([0cdb2be](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0cdb2bee23a22927727bfd34e294640f2651cb92))
+
 ## [1.9.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.8.0...frontend-v1.9.0) (2026-12-25)
 
 
