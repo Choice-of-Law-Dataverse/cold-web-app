@@ -9,10 +9,9 @@
           v-for="section in sections"
           :key="section.id"
           :href="`#${section.id}`"
-          >{{ section.title }}
-          <span class="country__count">{{ section.rows.length }}</span></a
+          >{{ section.title }} {{ section.rows.length }}</a
         >
-        <a href="#questions-and-answers">All questions and comparison</a>
+        <a href="#questions-and-answers">Comparison</a>
       </nav>
     </template>
 
@@ -95,15 +94,16 @@ const sections = computed(() =>
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem 1.25rem;
-  margin-top: 1.25rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--color-cold-gray);
+  margin-top: 1rem;
   font-size: var(--small-size);
-  font-weight: 500;
 }
 
-.country__count {
+.country__jumps a {
   font-weight: 400;
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
+}
+
+.country__jumps a:hover {
+  color: var(--color-cold-purple);
 }
 </style>
