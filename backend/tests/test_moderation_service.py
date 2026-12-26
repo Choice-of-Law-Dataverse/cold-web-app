@@ -1,6 +1,6 @@
 """Tests for moderation decisions: one decision per suggestion, nothing recorded on failure."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -73,7 +73,7 @@ def case_analyzer_table(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[sa.En
     metadata.create_all(engine)
 
     @contextmanager
-    def get_session() -> Iterator[Session]:
+    def get_session() -> Generator[Session]:
         with Session(engine) as session:
             yield session
 
@@ -119,7 +119,7 @@ def _moderation(service: SuggestionService, nocodb: FakeNocoDB) -> ModerationSer
 
 
 class TestCaseAnalyzerDecisions:
-    def test_approve_creates_record_and_marks_approved(self, case_analyzer_table) -> None:
+    def test_approve_creates_record_and_marks_approved(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)
         nocodb = FakeNocoDB()
@@ -135,7 +135,7 @@ class TestCaseAnalyzerDecisions:
         assert row["data"]["merged_record_id"] == 77
         assert row["data"]["moderation_note"] == CASE_ANALYZER_APPROVAL_NOTE
 
-    def test_legacy_payload_is_normalized_inside_the_decision(self, case_analyzer_table) -> None:
+    def test_legacy_payload_is_normalized_inside_the_decision(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(
             engine,
@@ -150,7 +150,7 @@ class TestCaseAnalyzerDecisions:
         assert row["moderation_status"] == "approved"
         assert row["data"]["normalized"]["abstract"] == "Legacy abstract."
 
-    def test_failed_approval_leaves_suggestion_pending(self, case_analyzer_table) -> None:
+    def test_failed_approval_leaves_suggestion_pending(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table, submitted_data=None, data={"abstract": "Legacy abstract."})
 
@@ -161,7 +161,7 @@ class TestCaseAnalyzerDecisions:
         assert row["moderation_status"] == "pending"
         assert "normalized" not in row["data"]
 
-    def test_second_decision_is_refused(self, case_analyzer_table) -> None:
+    def test_second_decision_is_refused(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)
         moderation = _moderation(_service_with(table), FakeNocoDB())
@@ -175,7 +175,7 @@ class TestCaseAnalyzerDecisions:
         assert approve_error.value.status == "rejected"
         assert _row(engine, table)["moderation_status"] == "rejected"
 
-    def test_missing_suggestion_is_not_found(self, case_analyzer_table) -> None:
+    def test_missing_suggestion_is_not_found(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         _, table = case_analyzer_table
 
         with pytest.raises(SuggestionNotFoundError):
@@ -206,7 +206,7 @@ class TestLockForModeration:
             )
 
         @contextmanager
-        def get_session() -> Iterator[Session]:
+        def get_session() -> Generator[Session]:
             with Session(engine) as session:
                 yield session
 
@@ -219,13 +219,15 @@ class TestLockForModeration:
         service.tables = {"literature": table}
         return service
 
-    def test_undecided_row_is_yielded(self, literature_table) -> None:
+    def test_undecided_row_is_yielded(self, literature_table: tuple[sa.Engine, sa.Table]) -> None:
         _, table = literature_table
         with self._service(table).lock_for_moderation("literature", 1) as session:
             assert isinstance(session, Session)
 
     @pytest.mark.parametrize(("suggestion_id", "status"), [(2, "rejected"), (3, "approved")])
-    def test_decision_in_payload_or_column_is_refused(self, literature_table, suggestion_id: int, status: str) -> None:
+    def test_decision_in_payload_or_column_is_refused(
+        self, literature_table: tuple[sa.Engine, sa.Table], suggestion_id: int, status: str
+    ) -> None:
         _, table = literature_table
         with pytest.raises(SuggestionAlreadyModeratedError) as exc:
             with self._service(table).lock_for_moderation("literature", suggestion_id):
@@ -242,7 +244,7 @@ class FakeSuggestions:
         self.calls: list[tuple[str, Any]] = []
 
     @contextmanager
-    def lock_for_moderation(self, table: str, suggestion_id: int) -> Iterator[str]:
+    def lock_for_moderation(self, table: str, suggestion_id: int) -> Generator[str]:
         if self.decided is not None:
             raise SuggestionAlreadyModeratedError(self.decided)
         self.calls.append(("lock", table))
@@ -369,15 +371,15 @@ class TestDecisionRoutes:
             (RuntimeError("boom"), 500),
         ],
     )
-    def test_errors_map_to_status_codes(self, route, error: Exception, status_code: int) -> None:
+    def test_errors_map_to_status_codes(self, route: Callable[..., Any], error: Exception, status_code: int) -> None:
         with pytest.raises(HTTPException) as exc:
-            route("literature", 1, user=EDITOR, moderation=FakeModeration(error))  # type: ignore[arg-type]
+            route("literature", 1, user=EDITOR, moderation=FakeModeration(error))
         assert exc.value.status_code == status_code
 
     @pytest.mark.parametrize("route", [approve_suggestion, reject_suggestion])
-    def test_feedback_is_not_a_suggestion_category(self, route) -> None:
+    def test_feedback_is_not_a_suggestion_category(self, route: Callable[..., Any]) -> None:
         with pytest.raises(HTTPException) as exc:
-            route("feedback", 1, user=EDITOR, moderation=FakeModeration())  # type: ignore[arg-type]
+            route("feedback", 1, user=EDITOR, moderation=FakeModeration())
         assert exc.value.status_code == 404
 
     def test_success(self) -> None:

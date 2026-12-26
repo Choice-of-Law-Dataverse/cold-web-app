@@ -177,5 +177,6 @@ class ModerationService:
                         target_table,
                         merged_id,
                         str(e),
+                        exc_info=True,
                     )
         return merged_id

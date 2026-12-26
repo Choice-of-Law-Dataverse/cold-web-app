@@ -66,17 +66,75 @@ line-length = 128
 
 [tool.ruff.lint]
 select = [
-    "E",  # pycodestyle errors
-    "W",  # pycodestyle warnings
-    "F",  # pyflakes
-    "I",  # isort
+    "A",  # builtin shadowing
+    "ANN",  # missing annotations
+    "ARG",  # unused arguments
+    "ASYNC",  # blocking calls in async code
     "B",  # flake8-bugbear
-    "Q",  # flake8-quotes
+    "BLE",  # blind exception handlers
     "C4",  # flake8-comprehensions
+    "DTZ",  # timezone-naive datetimes
+    "E",  # pycodestyle errors
+    "F",  # pyflakes
+    "FURB",  # outdated standard library usage
+    "G",  # logging format strings
+    "I",  # isort
+    "ISC",  # accidental string concatenation
+    "LOG",  # logging misuse
+    "PGH",  # blanket suppressions
+    "PIE",  # redundant code
+    "PLC",  # pylint conventions
+    "PLE",  # pylint errors
+    "PLR1704",  # argument redefined by a local
+    "PLW",  # pylint warnings
+    "PT",  # pytest mistakes
+    "Q",  # flake8-quotes
+    "RET501",  # explicit None return
+    "RET502",  # implicit return next to a value
+    "RET503",  # missing return at the end of a function
+    "RUF",  # ruff-specific, including unused suppressions
+    "S",  # security (bandit)
+    "SLF",  # private member access
+    "T20",  # print statements
+    "TRY002",  # raising a bare Exception
+    "TRY203",  # handlers that only re-raise
+    "TRY400",  # errors logged without a traceback
     "UP",  # pyupgrade
+    "W",  # pycodestyle warnings
 ]
-ignore = ["E501"]
+ignore = [
+    "ANN401",  # JSON payloads are typed as Any at the boundary
+    "E501",
+    "PLC0415",  # lazy imports keep startup fast and avoid cycles
+    "PLW0603",  # module-level singletons are built lazily
+    "RUF001",  # legal texts and prompts contain typographic characters
+    "RUF005",  # style only
+    "RUF022",  # __all__ is grouped by purpose
+]
 isort = { combine-as-imports = true, known-first-party = ["app"], known-third-party = ["alembic"] }
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends", "fastapi.Query", "fastapi.params.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "ARG", "S", "SLF"]
+"alembic_views/**" = ["S608"]
+"scripts/**" = ["S608", "T20"]
+
+[tool.pyright]
+include = ["app", "scripts", "tests", "alembic_suggestions", "alembic_views"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "strict"
+deprecateTypingAliases = true
+reportImplicitOverride = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+reportMissingTypeStubs = false
+reportUnknownArgumentType = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["."]
+reportPrivateUsage = false

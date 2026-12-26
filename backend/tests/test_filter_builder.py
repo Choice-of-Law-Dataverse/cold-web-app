@@ -47,12 +47,12 @@ class TestBuildFilterClause:
 
     def test_jsonb_path_boolean(self):
         filters = [{"column": "themes.active", "value": True}]
-        where, params = build_filter_clause("t", filters)
+        where, _params = build_filter_clause("t", filters)
         assert "::boolean" in where
 
     def test_jsonb_path_numeric(self):
         filters = [{"column": "themes.order", "value": 5}]
-        where, params = build_filter_clause("t", filters)
+        where, _params = build_filter_clause("t", filters)
         assert "::numeric" in where
 
     def test_multiple_filters_produce_and(self):

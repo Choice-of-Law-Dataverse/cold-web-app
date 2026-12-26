@@ -29,10 +29,10 @@ async def determine_legal_system_type(jurisdiction_name: str, text: str | None =
     return fallback or "No court decision"
 
 
-def load_jurisdictions():
+def load_jurisdictions() -> list[dict[str, str]]:
     """Load all jurisdictions from the CSV file."""
     jurisdictions_file = Path(__file__).parent.parent / "data" / "jurisdictions.csv"
-    jurisdictions = []
+    jurisdictions: list[dict[str, str]] = []
 
     with open(jurisdictions_file, encoding="utf-8") as f:
         reader = csv.DictReader(f)
@@ -53,12 +53,7 @@ def load_jurisdictions():
 def create_jurisdiction_list() -> str:
     """Format jurisdictions as a newline-delimited string for LLM prompts."""
     jurisdictions = load_jurisdictions()
-    jurisdiction_list = []
-
-    for jurisdiction in jurisdictions:
-        jurisdiction_list.append(f"- {jurisdiction['name']}")
-
-    return "\n".join(jurisdiction_list)
+    return "\n".join(f"- {jurisdiction['name']}" for jurisdiction in jurisdictions)
 
 
 async def detect_precise_jurisdiction_with_confidence(text: str) -> JurisdictionOutput:
@@ -153,11 +148,11 @@ async def detect_precise_jurisdiction_with_confidence(text: str) -> Jurisdiction
             )
 
         except Exception as e:
-            logger.error("Error in jurisdiction detection: %s", e)
+            logger.exception("Error in jurisdiction detection: %s", e)
             return JurisdictionOutput(
                 precise_jurisdiction="Unknown",
                 legal_system_type="Unknown",
                 jurisdiction_code="UNK",
                 confidence="low",
-                reasoning=f"Error during detection: {str(e)}",
+                reasoning=f"Error during detection: {e!s}",
             )

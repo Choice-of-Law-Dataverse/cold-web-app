@@ -34,14 +34,12 @@ def extract_text_from_pdf(pdf_bytes: bytes, pages: list[int] | None = None) -> s
 
             if isinstance(markdown_text, str):
                 return markdown_text
-            if isinstance(markdown_text, list):
-                return "\n".join(str(item) for item in markdown_text)
-            return str(markdown_text)
+            return "\n".join(str(item) for item in markdown_text)
         finally:
             # Clean up temp file
             tmp_path.unlink(missing_ok=True)
 
     except Exception as e:
-        error_msg = f"Failed to extract text from PDF: {str(e)}"
-        logger.error(error_msg)
+        error_msg = f"Failed to extract text from PDF: {e!s}"
+        logger.exception(error_msg)
         raise ValueError(error_msg) from e

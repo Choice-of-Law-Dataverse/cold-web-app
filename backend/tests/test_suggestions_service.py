@@ -1,15 +1,16 @@
 """Regression tests for case-analyzer persistence."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.services.suggestions import SuggestionService, suggestions_db_manager
 
 
-def test_case_citation_step_keeps_json_and_search_column_synchronized(monkeypatch) -> None:
+def test_case_citation_step_keeps_json_and_search_column_synchronized(monkeypatch: pytest.MonkeyPatch) -> None:
     metadata = sa.MetaData()
     table = sa.Table(
         "case_analyzer",
@@ -30,7 +31,7 @@ def test_case_citation_step_keeps_json_and_search_column_synchronized(monkeypatc
         )
 
     @contextmanager
-    def get_session() -> Iterator[Session]:
+    def get_session() -> Generator[Session]:
         with Session(engine) as session:
             yield session
 

@@ -102,6 +102,11 @@ class DocumentContext:
         self.headings = _detect_headings(self.paragraphs)
         self.normalized_paragraphs = [_normalize_search_text(paragraph) for paragraph in self.paragraphs]
 
+    @property
+    def built_semantic_index(self) -> SemanticIndex | None:
+        """The index if it has already been built, without triggering a build."""
+        return self._semantic_index
+
     async def get_semantic_index(self) -> SemanticIndex | None:
         """Build the request-scoped index once, sharing concurrent callers."""
         if self._semantic_index is not None:
@@ -117,7 +122,7 @@ class DocumentContext:
 
         try:
             self._semantic_index = await task
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.semantic_unavailable_reason = type(exc).__name__
             logger.warning("Semantic retrieval unavailable for draft %d: %s", self.draft_id, type(exc).__name__)
             return None
@@ -143,7 +148,7 @@ class DocumentContext:
                         raise ValueError("Embedding response count did not match query count")
                     for query, vector in zip(missing, response.vectors, strict=True):
                         self._semantic_query_cache[query.casefold()] = vector
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.semantic_unavailable_reason = type(exc).__name__
             logger.warning("Semantic query embedding unavailable for draft %d: %s", self.draft_id, type(exc).__name__)
             return {}

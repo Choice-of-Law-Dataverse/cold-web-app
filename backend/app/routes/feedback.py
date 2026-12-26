@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 
@@ -36,7 +37,7 @@ async def submit_feedback(
     body: FeedbackSubmit,
     request: Request,
     background_tasks: BackgroundTasks,
-    user: dict | None = Depends(optional_user),
+    user: dict[str, Any] | None = Depends(optional_user),
     service: SuggestionService = Depends(get_feedback_service),
 ) -> FeedbackResponse:
     token_sub = extract_user_identity(user)
@@ -74,7 +75,7 @@ async def submit_feedback(
     description="Returns all feedback items awaiting moderation. Requires editor or admin role.",
 )
 async def list_pending(
-    _: dict = Depends(require_editor_or_admin),
+    _: dict[str, Any] = Depends(require_editor_or_admin),
     service: SuggestionService = Depends(get_feedback_service),
 ) -> list[FeedbackPendingItem]:
     results = service.list_pending_feedback()
@@ -90,7 +91,7 @@ async def list_pending(
 )
 async def get_feedback(
     feedback_id: int,
-    _: dict = Depends(require_editor_or_admin),
+    _: dict[str, Any] = Depends(require_editor_or_admin),
     service: SuggestionService = Depends(get_feedback_service),
 ) -> FeedbackDetail:
     record = service.get_feedback_by_id(feedback_id)
@@ -108,7 +109,7 @@ async def get_feedback(
 async def update_feedback(
     feedback_id: int,
     body: FeedbackUpdate,
-    _: dict = Depends(require_editor_or_admin),
+    _: dict[str, Any] = Depends(require_editor_or_admin),
     service: SuggestionService = Depends(get_feedback_service),
 ) -> StatusMessage:
     updated = service.update_feedback_status(feedback_id, body.moderation_status)

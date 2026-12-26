@@ -193,7 +193,7 @@ class TestModelExpectedFields:
         assert "themes" in fields
 
     @pytest.mark.parametrize(
-        "table,model",
+        ("table", "model"),
         [
             ("Answers", AnswerRecord),
             ("Court Decisions", CourtDecisionRecord),
@@ -219,7 +219,7 @@ class TestModelExpectedFields:
 
 class TestModelRoundtrip:
     @pytest.mark.parametrize(
-        "table,model",
+        ("table", "model"),
         [
             ("Answers", AnswerRecord),
             ("Court Decisions", CourtDecisionRecord),

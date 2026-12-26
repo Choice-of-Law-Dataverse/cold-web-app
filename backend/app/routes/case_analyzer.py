@@ -2,7 +2,7 @@ import asyncio
 import base64
 import json
 import logging
-import traceback
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import logfire
@@ -67,13 +67,13 @@ def get_suggestion_service() -> SuggestionService:
 async def upload_document(
     body: UploadDocumentRequest,
     request: Request,
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> StreamingResponse:
     file_name = body.file_name
     blob_url = body.blob_url
 
-    async def event_generator():
+    async def event_generator() -> AsyncGenerator[str]:
         with logfire.span("upload_document", file_name=file_name, blob_url=blob_url[:100]):
             # Yield immediately so the client knows the stream is connected
             init_event = json.dumps({"step": "initializing", "status": "in_progress"})
@@ -102,7 +102,7 @@ async def upload_document(
                         # Run blocking I/O in thread pool
                         azure_blob_url = await asyncio.to_thread(upload_blob_with_managed_identity, pdf_bytes, file_name)
                     except Exception as upload_error:
-                        logger.error("Failed to upload PDF to Azure: %s", str(upload_error))
+                        logger.exception("Failed to upload PDF to Azure: %s", str(upload_error))
                         error_event = json.dumps(
                             {
                                 "step": "error",
@@ -127,7 +127,7 @@ async def upload_document(
                         return
                     azure_blob_url = blob_url
             except Exception as e:
-                logger.error("Failed to get PDF content: %s", str(e))
+                logger.exception("Failed to get PDF content: %s", str(e))
                 error_event = json.dumps({"step": "error", "status": "error", "error": "Failed to get PDF content"})
                 yield f"data: {error_event}\n\n"
                 return
@@ -176,7 +176,7 @@ async def upload_document(
                     user=user,
                 )
             except Exception as e:
-                logger.error("Failed to save draft to database: %s", str(e))
+                logger.exception("Failed to save draft to database: %s", str(e))
                 error_event = json.dumps(
                     {
                         "step": "error",
@@ -242,7 +242,7 @@ async def upload_document(
 )
 async def analyze_document(
     body: ConfirmAnalysisRequest,
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> StreamingResponse:
     draft_id = body.draft_id
@@ -263,7 +263,7 @@ async def analyze_document(
     if body.jurisdiction is not None:
         jurisdiction_override = JurisdictionOutput.model_validate(body.jurisdiction.model_dump())
 
-    async def event_generator():
+    async def event_generator() -> AsyncGenerator[str]:
         HEARTBEAT_INTERVAL_SECONDS = 15
         step_name: str | None = None
         next_task: asyncio.Task[dict[str, Any]] | None = None
@@ -292,7 +292,7 @@ async def analyze_document(
             try:
                 text = get_text_from_blob(pdf_url)
             except Exception as e:
-                logger.error("Failed to extract text from PDF blob: %s", str(e))
+                logger.exception("Failed to extract text from PDF blob: %s", str(e))
                 error_event = json.dumps(
                     {
                         "step": "error",
@@ -312,7 +312,7 @@ async def analyze_document(
                     if jurisdiction_override is None:
                         jurisdiction_override = jurisdiction_from_analyzer_data(analyzer_data)
             except Exception as e:
-                logger.error("Failed to fetch cached results for resume: %s", str(e))
+                logger.exception("Failed to fetch cached results for resume: %s", str(e))
 
             try:
                 service.update_moderation_status(draft_id, "analyzing")
@@ -327,7 +327,7 @@ async def analyze_document(
                         {**jurisdiction_override.model_dump(), "user_confirmed": body.jurisdiction_confirmed},
                     )
             except Exception as e:
-                logger.error("Failed to prepare draft state in database: %s", str(e))
+                logger.exception("Failed to prepare draft state in database: %s", str(e))
 
             with logfire.span(
                 "case_analysis_stream",
@@ -385,7 +385,7 @@ async def analyze_document(
                                                 ):
                                                     service.update_analyzer_step(draft_id, persist_key, step_payload)
                                         except Exception as e:
-                                            logger.error("Failed to update step %s in database: %s", step_name, str(e))
+                                            logger.exception("Failed to update step %s in database: %s", step_name, str(e))
 
                                 event_data = json.dumps(result)
                                 yield f"data: {event_data}\n\n"
@@ -399,7 +399,7 @@ async def analyze_document(
                             with logfire.span("finalize_case_analyzer_draft", draft_id=draft_id):
                                 service.update_moderation_status(draft_id, "completed")
                         except Exception as e:
-                            logger.error("Failed to mark draft as completed: %s", str(e))
+                            logger.exception("Failed to mark draft as completed: %s", str(e))
 
                         done_payload = {
                             "step": AnalysisStep.ANALYSIS_COMPLETE,
@@ -412,7 +412,7 @@ async def analyze_document(
                             with logfire.span("fail_case_analyzer_draft", draft_id=draft_id):
                                 service.update_moderation_status(draft_id, "failed")
                         except Exception as e:
-                            logger.error("Failed to mark draft as failed: %s", str(e))
+                            logger.exception("Failed to mark draft as failed: %s", str(e))
 
                 except asyncio.CancelledError:
                     # Client disconnected - clean up gracefully
@@ -422,8 +422,7 @@ async def analyze_document(
                     raise
 
                 except Exception as e:
-                    logger.error("Analysis workflow failed: %s", str(e))
-                    logger.error("Traceback: %s", traceback.format_exc())
+                    logger.exception("Analysis workflow failed: %s", str(e))
 
                     if next_task and not next_task.done():
                         next_task.cancel()
@@ -434,10 +433,10 @@ async def analyze_document(
                             service.update_analyzer_step(
                                 draft_id,
                                 "error",
-                                {"message": str(e), "step": step_name if step_name else "unknown"},
+                                {"message": str(e), "step": step_name or "unknown"},
                             )
                     except Exception as db_error:
-                        logger.error("Failed to mark draft as failed: %s", str(db_error))
+                        logger.exception("Failed to mark draft as failed: %s", str(db_error))
 
                     error_event = json.dumps({"step": "error", "status": "error", "error": str(e)})
                     yield f"data: {error_event}\n\n"
@@ -472,7 +471,7 @@ async def analyze_document(
 )
 async def submit_for_approval(
     body: SubmitForApprovalRequest,
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> SubmitForApprovalResponse:
     with logfire.span("submit_for_approval", draft_id=body.draft_id):
@@ -519,7 +518,7 @@ async def submit_for_approval(
                 message="Successfully submitted for moderation approval",
             )
         except Exception as e:
-            logger.error("Failed to submit draft %d: %s", body.draft_id, str(e))
+            logger.exception("Failed to submit draft %d: %s", body.draft_id, str(e))
             raise HTTPException(status_code=500, detail="Failed to submit for approval") from e
 
 
@@ -533,7 +532,7 @@ async def submit_for_approval(
     ),
 )
 async def list_my_analyses(
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> list[UserAnalysisSummary]:
     user_email = extract_user_identity(user)
@@ -561,7 +560,7 @@ async def list_my_analyses(
 )
 async def get_draft_for_recovery(
     draft_id: int,
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> DraftRecoveryResponse:
     record = service.get_case_analyzer_full(draft_id)
@@ -590,7 +589,7 @@ async def get_draft_for_recovery(
             return dict(val)
         try:
             return json.loads(val)
-        except Exception:
+        except TypeError, ValueError:
             return None
 
     legacy_data = _parse_json(record.get("data")) or {}

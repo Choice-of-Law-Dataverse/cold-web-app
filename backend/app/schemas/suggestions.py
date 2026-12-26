@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -93,7 +93,7 @@ class CourtDecisionSuggestion(BaseModel):
     }
 
     @model_validator(mode="after")
-    def _require_one_official_source(self):
+    def _require_one_official_source(self) -> Self:
         if not self.official_source_url:
             raise ValueError("official_source_url is required")
         return self
@@ -107,7 +107,7 @@ class DomesticInstrumentSuggestion(BaseModel):
     jurisdiction_link: str = Field(..., description="Jurisdiction Link")
     official_title: str = Field(
         ...,
-        description="Official Title [e.g. Bundesgesetz über das Internationale Privatrecht/Loi sur le droit international privé]",  # noqa: E501
+        description="Official Title [e.g. Bundesgesetz über das Internationale Privatrecht/Loi sur le droit international privé]",
     )
     title_en: str = Field(..., description="Title (in English) [include demonym before the title]")
     entry_into_force: date = Field(..., description="Entry Into Force date")
@@ -148,7 +148,7 @@ class DomesticInstrumentSuggestion(BaseModel):
     }
 
     @model_validator(mode="after")
-    def _require_one_source(self):
+    def _require_one_source(self) -> Self:
         if not self.source_url:
             raise ValueError("source_url is required")
         # auto-derive year if missing

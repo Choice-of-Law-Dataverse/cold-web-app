@@ -154,4 +154,4 @@ async def test_failing_relevant_facts_stops_the_run() -> None:
 
 
 def test_only_case_citation_failure_is_non_aborting() -> None:
-    assert NON_ABORTING_STEPS == {AnalysisStep.CASE_CITATION}
+    assert {AnalysisStep.CASE_CITATION} == NON_ABORTING_STEPS

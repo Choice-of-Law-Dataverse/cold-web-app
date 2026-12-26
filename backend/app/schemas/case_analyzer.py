@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -54,7 +54,7 @@ class AnalysisStep(BaseModel):
 
     step_name: str = Field(..., description="Name of the analysis step")
     status: Literal["in_progress", "completed", "error"] = Field(..., description="Status of this step")
-    data: dict | None = Field(None, description="Step result data")
+    data: dict[str, Any] | None = Field(None, description="Step result data")
     error: str | None = Field(None, description="Error message if status is 'error'")
 
 
@@ -76,7 +76,7 @@ class SubmitForApprovalRequest(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     draft_id: int = Field(..., description="Database ID of the case analyzer draft")
-    submitted_data: dict = Field(
+    submitted_data: dict[str, Any] = Field(
         ...,
         description="User-edited data to submit for approval",
         json_schema_extra={

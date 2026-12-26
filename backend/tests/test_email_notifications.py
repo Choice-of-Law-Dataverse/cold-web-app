@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from app.services.email_notifications import (
     _build_moderation_url,
     _extract_summary,
@@ -134,14 +136,14 @@ class TestBuildModerationUrl:
 class TestSendNewSuggestionNotification:
     """Tests for the main send_new_suggestion_notification function."""
 
-    def test_noop_when_api_key_missing(self, caplog):
+    def test_noop_when_api_key_missing(self, caplog: pytest.LogCaptureFixture):
         with patch("app.services.email_notifications.config") as mock_config:
             mock_config.RESEND_API_KEY = None
             with patch("app.services.email_notifications.resend") as mock_resend:
                 send_new_suggestion_notification("court_decisions", 1, {"case_citation": "Test"})
                 mock_resend.Emails.send.assert_not_called()
 
-    def test_noop_when_admin_emails_missing(self, caplog):
+    def test_noop_when_admin_emails_missing(self, caplog: pytest.LogCaptureFixture):
         with patch("app.services.email_notifications.config") as mock_config:
             mock_config.RESEND_API_KEY = "re_test_key"
             mock_config.ADMIN_NOTIFICATION_EMAILS = None
@@ -224,7 +226,7 @@ class TestSendNewSuggestionNotification:
                 call_args = mock_resend.Emails.send.call_args[0][0]
                 assert "Comments:" not in call_args["text"]
 
-    def test_resend_error_does_not_raise(self, caplog):
+    def test_resend_error_does_not_raise(self, caplog: pytest.LogCaptureFixture):
         with patch("app.services.email_notifications.config") as mock_config:
             mock_config.RESEND_API_KEY = "re_test_key"
             mock_config.ADMIN_NOTIFICATION_EMAILS = "admin@cold.global"

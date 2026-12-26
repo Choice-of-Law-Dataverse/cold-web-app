@@ -1,9 +1,10 @@
 import logging
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from pydantic import BaseModel
 
 from app.auth import extract_user_identity, has_editor_access, require_editor_or_admin, require_user, verify_frontend_request
 from app.schemas.responses import ModerationSummaryItem, PendingSuggestionItem, StatusMessage, SuggestionDetailItem
@@ -61,7 +62,7 @@ async def submit_suggestion(
     body: SuggestionPayload,
     request: Request,
     background_tasks: BackgroundTasks,
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> SuggestionResponse:
     try:
@@ -112,7 +113,7 @@ _TYPED_SUGGESTION_ROUTES: list[tuple[str, str, str, str, type]] = [
 ]
 
 
-def _make_typed_handler(category: str, table: str, body_type: type):  # noqa: ANN202
+def _make_typed_handler(category: str, table: str, body_type: type[BaseModel]) -> Callable[..., Awaitable[SuggestionResponse]]:
     async def handler(
         body: body_type,  # type: ignore[valid-type]
         request: Request,
@@ -163,7 +164,7 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 
 @contextmanager
-def _decision_errors(action: str, slug: str, suggestion_id: int) -> Iterator[None]:
+def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
     """Map a moderation decision's failures to 404 (missing), 409 (already decided) or 500."""
     try:
         yield
@@ -263,7 +264,7 @@ async def list_pending_suggestions(
 async def get_suggestion_detail(
     category: str,
     suggestion_id: int,
-    user: dict = Depends(require_user),
+    user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> SuggestionDetailItem:
     table = _category_or_404(category).table
@@ -317,7 +318,7 @@ async def get_suggestion_detail(
 def approve_suggestion(
     category: str,
     suggestion_id: int,
-    user: dict = Depends(require_editor_or_admin),
+    user: dict[str, Any] = Depends(require_editor_or_admin),
     moderation: ModerationService = Depends(get_moderation_service),
 ) -> StatusMessage:
     moderation_category = _category_or_404(category)
@@ -339,7 +340,7 @@ def approve_suggestion(
 def reject_suggestion(
     category: str,
     suggestion_id: int,
-    user: dict = Depends(require_editor_or_admin),
+    user: dict[str, Any] = Depends(require_editor_or_admin),
     moderation: ModerationService = Depends(get_moderation_service),
 ) -> StatusMessage:
     moderation_category = _category_or_404(category)

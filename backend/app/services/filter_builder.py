@@ -39,25 +39,25 @@ def build_filter_clause(
                 field_literal = field_name
                 if isinstance(v, str):
                     or_parts.append(
-                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "
+                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "  # noqa: S608
                         f"WHERE elem->>'{field_literal}' ILIKE '%' || :{p_name} || '%')"
                     )
                     params[p_name] = v
                 elif isinstance(v, bool):
                     or_parts.append(
-                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "
+                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "  # noqa: S608
                         f"WHERE (elem->>'{field_literal}')::boolean = :{p_name})"
                     )
                     params[p_name] = v
                 elif isinstance(v, (int, float)):
                     or_parts.append(
-                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "
+                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "  # noqa: S608
                         f"WHERE (elem->>'{field_literal}')::numeric = :{p_name})"
                     )
                     params[p_name] = v
                 else:
                     or_parts.append(
-                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "
+                        f"EXISTS (SELECT 1 FROM jsonb_array_elements({arr_sql}) elem "  # noqa: S608
                         f"WHERE elem->>'{field_literal}' = :{p_name})"
                     )
                     params[p_name] = str(v)

@@ -129,7 +129,7 @@ def _cache_is_valid[ModelT: BaseModel](
         return False
     try:
         output = _restore_from_cache(model_cls, cached_step, field, default)
-    except Exception:
+    except TypeError, ValueError:
         logger.info("Discarding invalid cached %s payload", step_name)
         return False
     evidence = cached_step.get(_EVIDENCE_KEY)
@@ -191,26 +191,25 @@ async def analyze_case_streaming(
         if not col_cached:
             yield {"step": AnalysisStep.COL_EXTRACTION, "status": "in_progress"}
 
-        jurisdiction_task = asyncio.create_task(detect_jurisdiction(text)) if jurisdiction_override is None else None
+        jurisdiction_source = jurisdiction_override or asyncio.create_task(detect_jurisdiction(text))
         col_task = asyncio.create_task(extract_col_section(doc_ctx)) if not col_cached else None
 
-        if jurisdiction_task is not None:
+        if isinstance(jurisdiction_source, JurisdictionOutput):
+            jurisdiction_data = jurisdiction_source
+        else:
             try:
-                jurisdiction_data = await jurisdiction_task
+                jurisdiction_data = await jurisdiction_source
                 yield {
                     "step": AnalysisStep.JURISDICTION_DETECTION,
                     "status": "completed",
                     "data": jurisdiction_data.model_dump(),
                 }
             except Exception as e:
-                logger.error("Jurisdiction detection failed: %s", str(e))
+                logger.exception("Jurisdiction detection failed: %s", str(e))
                 yield {"step": AnalysisStep.JURISDICTION_DETECTION, "status": "error", "error": str(e)}
                 if col_task is not None:
                     col_task.cancel()
                 return
-        else:
-            assert jurisdiction_override is not None
-            jurisdiction_data = jurisdiction_override
 
         legal_system = jurisdiction_data.legal_system_type
         jurisdiction = jurisdiction_data.precise_jurisdiction
@@ -221,7 +220,7 @@ async def analyze_case_streaming(
                 col_step = await col_task
                 col_result = col_step.output
             except Exception as e:
-                logger.error("COL extraction failed: %s", str(e))
+                logger.exception("COL extraction failed: %s", str(e))
                 yield {"step": AnalysisStep.COL_EXTRACTION, "status": "error", "error": str(e)}
                 return
             if not any(section.strip() for section in col_result.col_sections):
@@ -354,7 +353,7 @@ async def analyze_case_streaming(
                         yield {"step": AnalysisStep.PIL_PROVISIONS, "status": "completed", "data": _step_data(step)}
 
             except Exception as e:
-                logger.error("Parallel task execution failed: %s", str(e))
+                logger.exception("Parallel task execution failed: %s", str(e))
                 yield {"step": AnalysisStep.PARALLEL_TASKS, "status": "error", "error": str(e)}
                 return
 
@@ -391,7 +390,7 @@ async def analyze_case_streaming(
                     "data": _step_data(issue_step),
                 }
             except Exception as e:
-                logger.error("COL issue extraction failed: %s", str(e))
+                logger.exception("COL issue extraction failed: %s", str(e))
                 yield {"step": AnalysisStep.COL_ISSUE, "status": "error", "error": str(e)}
                 return
 
@@ -508,7 +507,7 @@ async def analyze_case_streaming(
             try:
                 results = await asyncio.gather(*(task for _, task in tasks), return_exceptions=True)
             except Exception as e:
-                logger.error("Parallel analysis steps failed: %s", str(e))
+                logger.exception("Parallel analysis steps failed: %s", str(e))
                 yield {"step": AnalysisStep.COURTS_POSITION, "status": "error", "error": str(e)}
                 return
 
@@ -563,7 +562,7 @@ async def analyze_case_streaming(
                 )
                 yield {"step": AnalysisStep.ABSTRACT, "status": "completed", "data": _step_data(abstract_step)}
             except Exception as e:
-                logger.error("Abstract generation failed: %s", str(e))
+                logger.exception("Abstract generation failed: %s", str(e))
                 yield {"step": AnalysisStep.ABSTRACT, "status": "error", "error": str(e)}
                 return
 

@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self, override
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -48,6 +48,7 @@ class ColSectionOutput(ConfidenceReasoningModel):
     verbatim_fields: ClassVar[frozenset[str]] = frozenset({"col_sections"})
     col_sections: list[str] = Field(description="List of extracted Choice of Law section texts")
 
+    @override
     def __str__(self) -> str:
         return "\n\n".join(self.col_sections)
 
