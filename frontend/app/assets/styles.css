@@ -525,9 +525,10 @@ textarea,
 }
 
 /*
- * The side panel is fixed below the navigation and ends where the footer
- * begins. Once little of it would be left, it scrolls away with the page and is
- * cut off at the navigation, which cannot be stacked above it.
+ * The side panel is fixed below the navigation and as tall as its record, up to
+ * the end of the window or the start of the footer. Once little room would be
+ * left, it scrolls away with the page and is cut off at the navigation, which
+ * cannot be stacked above it.
  */
 .entity-drawer-panel {
   --panel-top: min(
@@ -535,8 +536,11 @@ textarea,
     100dvh - var(--footer-overlap, 0px) - 20rem
   );
   top: var(--panel-top) !important;
-  bottom: var(--footer-overlap, 0px) !important;
-  clip-path: inset(calc(var(--nav-height) - var(--panel-top)) -4rem 0);
+  bottom: auto !important;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--footer-overlap, 0px) - var(--panel-top));
+  clip-path: inset(calc(var(--nav-height) - var(--panel-top)) -4rem -4rem);
 }
 
 /* The page makes room for the open side panel at the window's right edge */
@@ -562,7 +566,7 @@ textarea,
 
   body:has(.main-content .reading-column) .entity-drawer-panel {
     right: calc((100% - var(--container-width)) / 2);
-    border-top-right-radius: var(--radius-xl);
+    border-radius: var(--radius-xl);
   }
 }
 

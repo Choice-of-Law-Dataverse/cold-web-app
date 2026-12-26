@@ -7,7 +7,7 @@
     :dismissible="false"
     :ui="{
       content:
-        'entity-drawer-panel sm:max-w-sm max-w-full shadow-2xl ring-0 !h-auto rounded-tl-xl',
+        'entity-drawer-panel sm:max-w-sm max-w-full shadow-2xl ring-0 !h-auto rounded-l-xl',
     }"
     @after:leave="clearClosedEntity"
   >
@@ -16,7 +16,7 @@
         data-testid="entity-drawer"
         :data-drawer-ready="!isPending || undefined"
         :aria-busy="isPending || undefined"
-        class="flex h-full flex-col overflow-hidden rounded-[inherit]"
+        class="flex min-h-0 flex-col overflow-hidden rounded-[inherit]"
       >
         <header class="drawer-header" :class="typeColorClass">
           <div class="drawer-header__top">
@@ -108,7 +108,7 @@
 
         <div
           :key="`${entity?.table}:${entity?.coldId}`"
-          class="flex-1 overflow-x-hidden overflow-y-auto"
+          class="overflow-x-hidden overflow-y-auto"
         >
           <div v-if="isLoading" class="p-6">
             <LoadingBar />
