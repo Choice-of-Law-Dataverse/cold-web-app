@@ -1,7 +1,7 @@
 <template>
   <RecordSection
     v-if="isLoading || rows.length > 0"
-    title="Key answers"
+    title="Key Answers"
     base-path="/question"
   >
     <div v-if="isLoading" class="key-answers" aria-busy="true">
@@ -36,13 +36,13 @@ import {
 } from "@/composables/useAnswers";
 import { useDrawerList } from "@/composables/useDrawerList";
 import { useQuestions } from "@/composables/useFullTable";
+import { UNANSWERED } from "@/composables/useQuestionJurisdictions";
 import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 
 const NON_ANSWERS = new Set([
   "Not applicable",
   "Jurisdiction does not cover this question",
-  "No information",
-  "No data",
+  ...UNANSWERED,
 ]);
 
 const props = defineProps<{

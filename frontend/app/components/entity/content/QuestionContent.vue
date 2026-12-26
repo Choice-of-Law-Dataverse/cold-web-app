@@ -37,13 +37,13 @@
       CoLD records no explanation or source for this answer yet.
     </RecordText>
 
-    <RecordSection v-if="explanation" title="More information">
+    <RecordSection v-if="explanation" title="More Information">
       <RecordText>{{ explanation }}</RecordText>
     </RecordSection>
 
     <RecordSection
       v-if="quote"
-      title="OUP book quote"
+      title="OUP Book Quote"
       :tooltip="tooltips.oupBookQuote"
     >
       <QuotedText>{{ quote }}</QuotedText>
@@ -110,8 +110,11 @@ const { data: comparison } = useQuestionJurisdictions(questionSuffix);
 
 const agreement = computed(() => {
   const groups = comparison.value?.answerGroups;
-  const same = groups?.get(props.data.answer ?? "")?.length;
-  if (!groups || !same) return "";
+  const group = groups?.get(props.data.answer ?? "");
+  const country = jurisdiction.value?.coldId;
+  if (!groups || !country || !group?.some(({ code }) => code === country))
+    return "";
+  const same = group.length;
   const total = [...groups.values()].reduce((sum, all) => sum + all.length, 0);
   return same === 1
     ? `The only one of ${total} jurisdictions with this answer`

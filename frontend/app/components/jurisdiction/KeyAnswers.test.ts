@@ -38,6 +38,7 @@ describe("KeyAnswers", () => {
   it("disappears when the country has no information on any of them", () => {
     const wrapper = mountWithAnswers([
       ["03-PA", "No data"],
+      ["09-FoC", "Nothing found"],
       ["07-PA", "Not applicable"],
     ]);
 

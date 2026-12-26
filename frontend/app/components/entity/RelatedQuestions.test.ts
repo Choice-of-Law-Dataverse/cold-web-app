@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import RelatedQuestions from "./RelatedQuestions.vue";
 import * as answersModule from "@/composables/useAnswers";
 import * as entityDrawerModule from "@/composables/useEntityDrawer";
@@ -59,6 +59,28 @@ describe("RelatedQuestions", () => {
       "/question/CHE_13-TC",
     ]);
     expect(links[0]!.text()).toContain("No");
+  });
+
+  it("waits for country answers before offering links to the drawer", async () => {
+    const pending = ref(true);
+    vi.spyOn(answersModule, "useAnswersByJurisdictions").mockReturnValue({
+      data: computed(() =>
+        pending.value
+          ? new Map()
+          : new Map([["CHE", new Map([["09-FoC", "Yes"]])]]),
+      ),
+      isLoading: computed(() => pending.value),
+      error: computed(() => undefined),
+    });
+    const wrapper = mount(RelatedQuestions, {
+      props: { questions, jurisdictionCode: "CHE" },
+    });
+    expect(wrapper.find("a").exists()).toBe(false);
+    pending.value = false;
+    await nextTick();
+    expect(wrapper.findAll("a").map((link) => link.attributes("href"))).toEqual(
+      ["/question/CHE_09-FoC", "/question/13-TC"],
+    );
   });
 
   it("links to the general question when the country has no answer", () => {

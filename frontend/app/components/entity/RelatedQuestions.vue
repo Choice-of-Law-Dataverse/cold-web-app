@@ -1,7 +1,7 @@
 <template>
   <RecordSection
     v-if="rows.length > 0"
-    title="Related questions"
+    title="Related Questions"
     base-path="/question"
   >
     <template v-if="showsAnswers" #note>
@@ -31,12 +31,13 @@ const props = withDefaults(
   { jurisdictionCode: "", jurisdictionName: "" },
 );
 
-const { data: answers } = useAnswersByJurisdictions(
+const { data: answers, isLoading } = useAnswersByJurisdictions(
   computed(() => (props.jurisdictionCode ? [props.jurisdictionCode] : [])),
 );
 
 /** Questions the country has not answered still link to the general question. */
 const rows = computed(() => {
+  if (props.jurisdictionCode && isLoading.value) return [];
   const countryAnswers = answers.value.get(props.jurisdictionCode);
   return props.questions.flatMap(({ coldId, question }) => {
     if (!coldId || !question) return [];

@@ -1,7 +1,7 @@
 <template>
   <RecordSection
     v-if="groups.length > 0"
-    :title="`Answers in ${total} jurisdictions`"
+    :title="`Answers in ${total} Jurisdictions`"
     base-path="/question"
   >
     <ul class="distribution">

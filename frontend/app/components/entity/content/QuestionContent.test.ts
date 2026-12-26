@@ -62,6 +62,20 @@ describe("QuestionContent", () => {
     expect(text).toContain("Same answer in 2 of 3 jurisdictions");
   });
 
+  it("claims exclusivity only for the country in the comparison group", () => {
+    const claim = "The only one of 3 jurisdictions with this answer";
+    expect(mountQuestion({ answer: "No" }).text()).not.toContain(claim);
+    const kenya = { id: 1, coldId: "KEN", name: "Kenya" };
+    expect(
+      mountQuestion(
+        { answer: "No", coldId: "KEN_03-PA" },
+        {
+          relations: { jurisdictions: [kenya] },
+        },
+      ).text(),
+    ).toContain(claim);
+  });
+
   it("says when an answer stands alone, and not when it has a source", () => {
     const notice = "CoLD records no explanation or source";
 
@@ -80,7 +94,7 @@ describe("QuestionContent", () => {
   });
 
   it("compares jurisdictions inside the panel, most common answer first", () => {
-    const comparison = "Answers in 3 jurisdictions";
+    const comparison = "Answers in 3 Jurisdictions";
     const panel = mountQuestion({}, { inDrawer: true });
 
     expect(mountQuestion().text()).not.toContain(comparison);
@@ -97,6 +111,6 @@ describe("QuestionContent", () => {
     );
 
     expect(wrapper.find(".question__answer").exists()).toBe(false);
-    expect(wrapper.text()).toContain("Answers in 3 jurisdictions");
+    expect(wrapper.text()).toContain("Answers in 3 Jurisdictions");
   });
 });
