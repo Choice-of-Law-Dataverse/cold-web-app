@@ -60,19 +60,6 @@
             </div>
             <div class="drawer-header__actions">
               <UButton
-                v-if="hasDetailPage"
-                :to="fullPagePath"
-                leading-icon="i-lucide-maximize"
-                trailing-icon="i-lucide-arrow-up-right"
-                color="primary"
-                variant="ghost"
-                size="xs"
-                class="drawer-header__fullpage"
-                @click="closeDrawer"
-              >
-                Full page
-              </UButton>
-              <UButton
                 icon="i-lucide-x"
                 variant="ghost"
                 color="neutral"
@@ -96,7 +83,20 @@
             compact
           />
         </header>
-        <GradientTopBorder />
+        <UButton
+          v-if="hasDetailPage"
+          :to="fullPagePath"
+          leading-icon="i-lucide-maximize"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          block
+          class="drawer-fullpage"
+          @click="closeDrawer"
+        >
+          Full page
+        </UButton>
+        <GradientTopBorder v-else />
 
         <div
           :key="`${entity?.table}:${entity?.coldId}`"
@@ -284,27 +284,21 @@ const isJurisdiction = computed(
   background: color-mix(in srgb, var(--color-cold-night) 6%, transparent);
 }
 
-:deep(.drawer-header__fullpage) {
+/* The gradient strip below the header, made tall enough to be the link. */
+:deep(.drawer-fullpage) {
+  flex-shrink: 0;
+  height: 2rem;
+  border-radius: 0;
+  background: var(--gradient-theme);
   font-weight: 500;
-  letter-spacing: -0.005em;
-  padding-inline: 0.5rem;
-  background: transparent;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease;
+  color: var(--color-cold-night);
 }
 
-:deep(.drawer-header__fullpage:hover) {
-  background: color-mix(in srgb, var(--color-cold-purple) 8%, transparent);
+:deep(.drawer-fullpage:hover) {
+  background: var(--gradient-theme-hover);
 }
 
-:deep(.drawer-header__fullpage [class*="trailing"]) {
-  font-size: 0.85em;
-  margin-left: 0.0625rem;
-  transition: transform 0.18s ease;
-}
-
-:deep(.drawer-header__fullpage:hover [class*="trailing"]) {
-  transform: translate(1px, -1px);
+:deep(.drawer-fullpage:focus-visible) {
+  outline-offset: -2px;
 }
 </style>
