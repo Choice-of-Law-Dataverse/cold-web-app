@@ -1,5 +1,6 @@
-import { mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, mount } from "@vue/test-utils";
+import { nextTick } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EntityListTable from "./EntityListTable.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
 
@@ -35,6 +36,8 @@ async function openFirstRow(total: number) {
   return table;
 }
 
+enableAutoUnmount(afterEach);
+
 describe("EntityListTable", () => {
   let drawer: ReturnType<typeof useEntityDrawer>;
 
@@ -46,6 +49,7 @@ describe("EntityListTable", () => {
     });
     drawer.closeDrawer();
   });
+  afterEach(() => vi.restoreAllMocks());
 
   it("lets the side panel step through its rows", async () => {
     await openFirstRow(3);
@@ -57,6 +61,22 @@ describe("EntityListTable", () => {
 
     drawer.stepThroughList(1);
     expect(drawer.entity.value?.coldId).toBe("B");
+  });
+
+  it("keeps the row in sight while the panel steps, not when it opens", async () => {
+    const scrolledTo: string[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+      this: Element,
+    ) {
+      scrolledTo.push(this.textContent?.trim() ?? "");
+    });
+
+    await openFirstRow(3);
+    expect(scrolledTo).toEqual([]);
+
+    drawer.stepThroughList(1);
+    await nextTick();
+    expect(scrolledTo).toEqual(["Case B"]);
   });
 
   it("says that the position is one within the page of a longer list", async () => {

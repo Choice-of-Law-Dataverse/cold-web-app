@@ -1,6 +1,7 @@
 <template>
   <div class="w-full">
     <div
+      ref="tableElement"
       class="entity-list-table border-cold-gray relative border-y"
       :class="[
         getTypeColorClass(props.linkBase),
@@ -80,6 +81,8 @@ import {
   h,
   reactive,
   resolveComponent,
+  useTemplateRef,
+  watch,
   type CSSProperties,
 } from "vue";
 import EntityListPagination from "@/components/layout/EntityListPagination.vue";
@@ -90,6 +93,7 @@ import {
   getPluralNoun,
   getTypeColorClass,
 } from "@/config/entityRegistry";
+import { prefersReducedMotion } from "@/utils/reducedMotion";
 
 export interface EntityListColumn {
   key: string;
@@ -133,7 +137,8 @@ const orderDir = defineModel<"asc" | "desc" | undefined>("orderDir");
 
 const UButton = resolveComponent("UButton");
 
-const { openDrawer } = useEntityDrawer();
+const tableElement = useTemplateRef("tableElement");
+const { openDrawer, entity: openEntity } = useEntityDrawer();
 const { isOpenRecord } = useOpenRecord();
 
 const listedIds = computed(() => props.rows.flatMap((row) => row.coldId || []));
@@ -147,6 +152,22 @@ const drawerList = reactive({
   ),
   coldIds: listedIds,
 });
+
+/** Keeps the row in sight as the panel's arrows step through the table. */
+watch(
+  () => openEntity.value?.coldId,
+  (coldId, previous) => {
+    if (!coldId || !previous) return;
+    tableElement.value
+      ?.querySelector("[aria-current]")
+      ?.closest("tr")
+      ?.scrollIntoView({
+        block: "nearest",
+        behavior: prefersReducedMotion() ? "instant" : "smooth",
+      });
+  },
+  { flush: "post" },
+);
 
 const rowHref = (coldId: string) => `${props.linkBase}/${coldId}`;
 
@@ -248,6 +269,7 @@ const widthVars = computed<CSSProperties>(() => {
 }
 
 .entity-list-table :deep(tr:has([aria-current])) {
+  scroll-margin-block: calc(var(--nav-height-scrolled) + 4rem) 4rem;
   background: color-mix(
     in srgb,
     var(--type-color, var(--color-cold-purple)) 10%,
