@@ -3,7 +3,7 @@
     class="grid grid-cols-1 gap-x-4 gap-y-12 md:grid-cols-12 md:gap-x-6 md:gap-y-16"
     @click.capture="handleLinkClick"
   >
-    <div class="animate-fade-scale-in col-span-12">
+    <div class="col-span-12">
       <div
         class="hero-gradient hero-stack w-full rounded-2xl px-3 py-8 md:px-10 md:py-14"
       >
@@ -53,12 +53,12 @@
       </div>
     </div>
 
-    <div class="animate-fade-up animate-delay-1 col-span-12">
+    <div class="col-span-12">
       <LaunchRecordingsBanner />
     </div>
 
     <!-- Explore Data Stats Strip -->
-    <div class="animate-fade-up animate-delay-1 col-span-12">
+    <div class="col-span-12">
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-3">
         <NumberCard
           title="Court Decisions"
@@ -125,10 +125,7 @@
       </div>
     </div>
 
-    <div
-      ref="mapMountTrigger"
-      class="animate-fade-up animate-delay-3 col-span-12"
-    >
+    <div ref="mapMountTrigger" class="col-span-12">
       <ClientOnly>
         <JurisdictionMap v-if="shouldMountMap" />
         <div v-else class="map-ssr-placeholder" aria-hidden="true" />
@@ -139,7 +136,7 @@
     </div>
 
     <!-- Contribute & Analyze Section -->
-    <div class="animate-fade-up col-span-12">
+    <div class="col-span-12">
       <section class="contribute-card">
         <div class="contribute-card__decor" aria-hidden="true">
           <div class="contribute-card__orb contribute-card__orb--purple" />
@@ -404,52 +401,6 @@ useHead({
 
 <style scoped>
 @reference "@/assets/styles.css";
-
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes fade-scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-fade-up {
-  animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-fade-scale-in {
-  animation: fade-scale-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-delay-1 {
-  animation-delay: 75ms;
-}
-.animate-delay-3 {
-  animation-delay: 225ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
-  .animate-fade-scale-in {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-}
 
 .map-ssr-placeholder {
   @apply h-[600px] w-full rounded-2xl max-sm:h-[400px];

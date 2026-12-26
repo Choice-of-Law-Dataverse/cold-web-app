@@ -297,6 +297,12 @@ const updateSelectedRegion = (option: RegionOption) => {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .map-async-loading__spinner {
+    animation-duration: 4s;
+  }
+}
+
 /* Async Component Error State */
 .map-async-error {
   position: absolute;

@@ -1,5 +1,5 @@
 <template>
-  <NuxtLink ref="cardRef" :to="buttonLink" class="stat-card">
+  <NuxtLink :to="buttonLink" class="stat-card">
     <span v-if="!loading && !error" class="stat-number">
       {{ formatted }}
     </span>
@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from "vue";
+import { computed } from "vue";
 
 const props = defineProps<{
   title: string;
@@ -40,82 +40,10 @@ const props = defineProps<{
 
 const loading = computed(() => props.overrideNumber == null);
 const error = computed(() => false);
-const number = computed(() => props.overrideNumber ?? null);
 
-const displayNumber = ref(0);
-const cardRef = ref<{ $el?: HTMLElement } | null>(null);
-const hasAnimated = ref(false);
-
-const formatted = computed(() => displayNumber.value.toLocaleString("en-US"));
-
-function animateCount(target: number) {
-  if (hasAnimated.value) {
-    displayNumber.value = target;
-    return;
-  }
-  hasAnimated.value = true;
-  const duration = 1200;
-  const start = performance.now();
-  const from = 0;
-
-  function step(now: number) {
-    const elapsed = now - start;
-    const progress = Math.min(elapsed / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    displayNumber.value = Math.round(from + (target - from) * eased);
-    if (progress < 1) requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
-}
-
-const targetValue = computed(() => {
-  const raw = number.value ?? props.overrideNumber;
-  if (raw == null) return 0;
-  return typeof raw === "string" ? parseInt(raw, 10) || 0 : raw;
-});
-
-let observer: IntersectionObserver | null = null;
-
-onMounted(() => {
-  const prefersReduced = window.matchMedia(
-    "(prefers-reduced-motion: reduce)",
-  ).matches;
-  if (prefersReduced) {
-    hasAnimated.value = true;
-    watch(
-      targetValue,
-      (v) => {
-        displayNumber.value = v;
-      },
-      { immediate: true },
-    );
-    return;
-  }
-
-  observer = new IntersectionObserver(
-    (entries) => {
-      if (entries[0]?.isIntersecting && targetValue.value > 0) {
-        animateCount(targetValue.value);
-        observer?.disconnect();
-      }
-    },
-    { threshold: 0.3 },
-  );
-  const el = cardRef.value?.$el;
-  if (el) observer.observe(el);
-
-  watch(targetValue, (v) => {
-    if (hasAnimated.value) {
-      displayNumber.value = v;
-    } else if (cardRef.value?.$el && observer) {
-      observer.disconnect();
-      observer.observe(cardRef.value.$el);
-    }
-  });
-});
-
-onUnmounted(() => {
-  observer?.disconnect();
+const formatted = computed(() => {
+  const count = Number.parseInt(String(props.overrideNumber ?? 0), 10) || 0;
+  return count.toLocaleString("en-US");
 });
 </script>
 

@@ -382,6 +382,12 @@ const geoJsonOptions = computed(() => ({
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .map-skeleton-shimmer {
+    animation: none;
+  }
+}
+
 /* Error State */
 .map-error-state {
   position: absolute;
