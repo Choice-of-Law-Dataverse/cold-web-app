@@ -1,5 +1,6 @@
 import { useRouter } from "vue-router";
 import { getEntityConfig } from "@/config/entityRegistry";
+import { useDestinationLoader } from "@/composables/useDestinationLoader";
 import { transitionSurface } from "@/utils/surfaceTransition";
 import {
   QUESTIONS_HASH,
@@ -18,24 +19,37 @@ function destinationFor(url: URL): string {
     : SURFACE_DESTINATIONS.detail;
 }
 
+let latestClick = 0;
+
 export function useSurfaceNavigation() {
   const router = useRouter();
+  const loadDestination = useDestinationLoader();
 
-  function navigateFromElement(
+  /**
+   * Opens a page out of the element that leads to it. The current page stays
+   * usable until the next one has loaded, and gives way to whatever the reader
+   * does in the meantime.
+   */
+  async function navigateFromElement(
     source: EventTarget | null,
     href: string,
     beforeNavigate?: () => void,
   ) {
+    const click = ++latestClick;
+    const origin = router.currentRoute.value.fullPath;
     const url = new URL(href, window.location.href);
-    const destination = destinationFor(url);
 
-    return transitionSurface(
-      source,
+    const isLoaded = await loadDestination(url);
+    if (click !== latestClick) return;
+    if (router.currentRoute.value.fullPath !== origin) return;
+
+    await transitionSurface(
+      isLoaded ? source : null,
       () => {
         beforeNavigate?.();
         return router.push(href);
       },
-      destination,
+      destinationFor(url),
       { scrollToDestination: !!url.hash },
     );
   }

@@ -28,7 +28,7 @@
 import { ref, onMounted, watch, computed, nextTick } from "vue";
 import { useRoute } from "vue-router";
 import SearchResults from "@/components/search-results/SearchResults.vue";
-import { useSearch } from "@/composables/useSearch";
+import { searchFiltersFromQuery, useSearch } from "@/composables/useSearch";
 import { useServerPrefetch } from "@/composables/useServerPrefetch";
 import { useHead, useSeoMeta } from "#imports";
 import type { SearchFilters, SearchParams } from "@/types/api";
@@ -154,13 +154,7 @@ watch(
 
     searchQuery.value = String(newQuery.q || "");
 
-    const newFilters: SearchFilters = {};
-    if (newQuery.jurisdiction)
-      newFilters.jurisdiction = String(newQuery.jurisdiction);
-    if (newQuery.sortBy)
-      newFilters.sortBy = String(newQuery.sortBy) as SearchFilters["sortBy"];
-    if (newQuery.theme) newFilters.theme = String(newQuery.theme);
-    if (newQuery.type) newFilters.type = String(newQuery.type);
+    const newFilters = searchFiltersFromQuery(newQuery);
 
     if (JSON.stringify(newFilters) !== JSON.stringify(filter.value)) {
       filter.value = newFilters;

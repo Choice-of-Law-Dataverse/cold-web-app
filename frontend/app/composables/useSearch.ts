@@ -3,8 +3,13 @@ import { useInfiniteQuery } from "@tanstack/vue-query";
 import type createClient from "openapi-fetch";
 import { useApiClient } from "@/composables/useApiClient";
 import { toApiError } from "@/utils/apiError";
-import type { SearchParams, SearchResponse } from "@/types/api";
+import type { LocationQuery } from "vue-router";
+import type { SearchFilters, SearchParams, SearchResponse } from "@/types/api";
 import type { paths } from "@/types/api-schema";
+
+const PAGE_SIZE = 10;
+
+type ApiClient = ReturnType<typeof createClient<paths>>;
 
 const TYPE_FILTER_MAPPING: Record<string, string> = {
   Questions: "Answers",
@@ -22,8 +27,8 @@ const splitCsv = (value: string | undefined): string[] | undefined =>
   value ? value.split(",").filter(Boolean) : undefined;
 
 const fetchSearchResults = async (
-  client: ReturnType<typeof createClient<paths>>,
-  { query, filters, page = 1, pageSize = 10 }: SearchParams,
+  client: ApiClient,
+  { query, filters, page = 1, pageSize = PAGE_SIZE }: SearchParams,
 ): Promise<SearchResponse> => {
   const types = splitCsv(filters.type)?.map(
     (type) => TYPE_FILTER_MAPPING[type] || type,
@@ -51,36 +56,54 @@ const fetchSearchResults = async (
   };
 };
 
+/** The filters an address asks for. */
+export function searchFiltersFromQuery(query: LocationQuery): SearchFilters {
+  const filters: SearchFilters = {};
+  if (query.jurisdiction) filters.jurisdiction = String(query.jurisdiction);
+  if (query.sortBy)
+    filters.sortBy = String(query.sortBy) as SearchFilters["sortBy"];
+  if (query.theme) filters.theme = String(query.theme);
+  if (query.type) filters.type = String(query.type);
+  return filters;
+}
+
+/** Loads search results, for the results page and ahead of opening it. */
+export function searchQueryOptions(client: ApiClient, params: SearchParams) {
+  return {
+    queryKey: ["search", params],
+    queryFn: ({ pageParam }: { pageParam: number }) =>
+      fetchSearchResults(client, { ...params, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (
+      lastPage: SearchResponse,
+      _allPages: SearchResponse[],
+      lastPageParam: number,
+    ) => {
+      const totalPages = Math.ceil(
+        lastPage.totalMatches / (params.pageSize || PAGE_SIZE),
+      );
+      return lastPageParam < totalPages ? lastPageParam + 1 : undefined;
+    },
+  };
+}
+
 export function useSearch(searchParams: Ref<SearchParams>) {
   const { client } = useApiClient();
 
-  return useInfiniteQuery({
-    queryKey: computed(() => ["search", searchParams.value]),
-    queryFn: ({ pageParam }) =>
-      fetchSearchResults(client, {
-        ...searchParams.value,
-        page: pageParam,
-      }),
-    initialPageParam: 1,
-    enabled: computed(() => {
+  return useInfiniteQuery(
+    computed(() => {
       const params = searchParams.value;
-      if (typeof params.enabledOverride !== "undefined") {
-        return !!params.enabledOverride;
-      }
-      return !!(
-        (params.query && params.query.trim()) ||
-        params.filters.jurisdiction ||
-        params.filters.theme ||
-        params.filters.type
-      );
+      return {
+        ...searchQueryOptions(client, params),
+        enabled:
+          params.enabledOverride ??
+          Boolean(
+            params.query?.trim() ||
+            params.filters.jurisdiction ||
+            params.filters.theme ||
+            params.filters.type,
+          ),
+      };
     }),
-    getNextPageParam: (lastPage, _allPages, lastPageParam) => {
-      const totalItems = lastPage.totalMatches;
-      const pageSize = searchParams.value.pageSize || 10;
-      const totalPages = Math.ceil(totalItems / pageSize);
-      const currentPage = lastPageParam;
-
-      return currentPage < totalPages ? currentPage + 1 : undefined;
-    },
-  });
+  );
 }
