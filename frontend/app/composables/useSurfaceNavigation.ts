@@ -1,4 +1,5 @@
 import { useRouter } from "vue-router";
+import { useNuxtApp } from "#imports";
 import { getEntityConfig } from "@/config/entityRegistry";
 import { useDestinationLoader } from "@/composables/useDestinationLoader";
 import { transitionSurface } from "@/utils/surfaceTransition";
@@ -19,10 +20,27 @@ function destinationFor(url: URL): string {
     : SURFACE_DESTINATIONS.detail;
 }
 
+/** The pages with a transition of their own: search, lists and records. */
+function opensFromElement(url: URL): boolean {
+  if (url.pathname === "/search") return true;
+  const [entity, record, ...rest] = pathSegments(url.pathname);
+  return (
+    !!getEntityConfig(`/${entity}`) && record !== "new" && rest.length === 0
+  );
+}
+
 let latestClick = 0;
+
+interface SurfaceNavigationOptions {
+  /** Runs right before the page changes. */
+  beforeNavigate?: () => void;
+  /** Asked once the next page has loaded, as the reader may have moved on. */
+  isStillWanted?: () => boolean;
+}
 
 export function useSurfaceNavigation() {
   const router = useRouter();
+  const nuxtApp = useNuxtApp();
   const loadDestination = useDestinationLoader();
 
   /**
@@ -33,7 +51,7 @@ export function useSurfaceNavigation() {
   async function navigateFromElement(
     source: EventTarget | null,
     href: string,
-    beforeNavigate?: () => void,
+    { beforeNavigate, isStillWanted }: SurfaceNavigationOptions = {},
   ) {
     const click = ++latestClick;
     const origin = router.currentRoute.value.fullPath;
@@ -42,6 +60,10 @@ export function useSurfaceNavigation() {
     const isLoaded = await loadDestination(url);
     if (click !== latestClick) return;
     if (router.currentRoute.value.fullPath !== origin) return;
+    if (isStillWanted && !isStillWanted()) {
+      void nuxtApp.callHook("page:loading:end");
+      return;
+    }
 
     const destination = destinationFor(url);
     const isOtherPage = url.pathname !== window.location.pathname;
@@ -75,12 +97,7 @@ export function useSurfaceNavigation() {
       return;
     const url = new URL(link.href);
     if (url.origin !== window.location.origin) return;
-    const [firstSegment] = pathSegments(url.pathname);
-    if (
-      url.pathname !== "/search" &&
-      !(firstSegment && getEntityConfig(`/${firstSegment}`))
-    )
-      return;
+    if (!opensFromElement(url)) return;
     event.preventDefault();
     return navigateFromElement(link, `${url.pathname}${url.search}${url.hash}`);
   }

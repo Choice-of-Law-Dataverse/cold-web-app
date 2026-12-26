@@ -2,17 +2,19 @@ import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSurfaceNavigation } from "./useSurfaceNavigation";
 
-const { push, currentRoute, loadDestination, transitionSurface } = vi.hoisted(
-  () => ({
+const { push, callHook, currentRoute, loadDestination, transitionSurface } =
+  vi.hoisted(() => ({
     push: vi.fn(),
+    callHook: vi.fn(),
     currentRoute: { value: { fullPath: "/" } },
     loadDestination: vi.fn(async (_url: URL) => true),
     transitionSurface: vi.fn(
       (_source: unknown, update: () => unknown, _destination: string) =>
         update(),
     ),
-  }),
-);
+  }));
+
+vi.mock("#imports", () => ({ useNuxtApp: () => ({ callHook }) }));
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({ push, currentRoute }),
@@ -103,6 +105,7 @@ describe("homepage surface navigation", () => {
   it.each([
     ["https://example.com", {}],
     ["/about", {}],
+    ["/court-decision/new", {}],
     ["/court-decision", { target: "_blank" }],
     ["/court-decision", { download: "data" }],
   ])("leaves ordinary navigation intact for %s %o", (href, attributes) => {
@@ -117,7 +120,7 @@ describe("homepage surface navigation", () => {
     await navigateFromElement(
       document.createElement("button"),
       "/search?q=party",
-      prepare,
+      { beforeNavigate: prepare },
     );
     expect(prepare).toHaveBeenCalledOnce();
     expect(push).toHaveBeenCalledWith("/search?q=party");
@@ -153,6 +156,15 @@ describe("homepage surface navigation", () => {
     await flushPromises();
     expect(push).toHaveBeenCalledOnce();
     expect(push).toHaveBeenCalledWith("/literature");
+  });
+
+  it("gives up on a page that is no longer wanted once it has loaded", async () => {
+    const { navigateFromElement } = useSurfaceNavigation();
+    await navigateFromElement(null, "/court-decision/CD-1", {
+      isStillWanted: () => false,
+    });
+    expect(push).not.toHaveBeenCalled();
+    expect(callHook).toHaveBeenCalledWith("page:loading:end");
   });
 
   it("does not pull back a reader who went elsewhere meanwhile", async () => {

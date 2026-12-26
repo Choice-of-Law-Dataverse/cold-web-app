@@ -158,9 +158,10 @@ describe("EntityDrawer", () => {
 
   it("widens into the full page, and leaves a new tab to the browser", async () => {
     const closeDrawer = vi.fn();
+    const isOpen = ref(true);
     const wrapper = mountComponent(
       {
-        isOpen: ref(true),
+        isOpen,
         entity: ref({
           coldId: "CD-1",
           table: "Court Decisions" as const,
@@ -181,8 +182,13 @@ describe("EntityDrawer", () => {
     expect(navigateFromElement).toHaveBeenCalledWith(
       null,
       "/court-decision/CD-1",
-      closeDrawer,
+      { beforeNavigate: closeDrawer, isStillWanted: expect.any(Function) },
     );
+    const { isStillWanted } = navigateFromElement.mock.calls[0]?.[2] ?? {};
+    expect(isStillWanted()).toBe(true);
+
+    isOpen.value = false;
+    expect(isStillWanted()).toBe(false);
   });
 
   it("shows loading bar when isLoading is true", () => {

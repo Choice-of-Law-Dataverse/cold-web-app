@@ -247,11 +247,12 @@ async function closeIntoPage(event: MouseEvent) {
 function openFullPage(event: MouseEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  return navigateFromElement(
-    panelAround(event),
-    fullPagePath.value,
-    closeDrawer,
-  );
+  const path = fullPagePath.value;
+  const record = selectedEntity.value;
+  return navigateFromElement(panelAround(event), path, {
+    beforeNavigate: closeDrawer,
+    isStillWanted: () => isOpen.value && selectedEntity.value === record,
+  });
 }
 
 const hasDetailPage = computed(() => config.value?.hasDetailPage !== false);
