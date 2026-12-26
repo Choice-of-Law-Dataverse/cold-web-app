@@ -63,7 +63,7 @@ class StatisticsService:
         # Map of database table names to their m2m link table names
         link_table_map = {
             "Court_Decisions": "_nc_m2m_Jurisdictions_Court_Decisions",
-            "Domestic_Instruments": "_nc_m2m_Jurisdictions_Domestic_Instruments",
+            "Domestic_Instruments": "_nc_m2m_Jurisdictions_Domestic_Instru",
             "Literature": "_nc_m2m_Jurisdictions_Literature",
         }
 
