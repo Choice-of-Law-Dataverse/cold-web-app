@@ -6,6 +6,7 @@ import {
   entityListQueryOptions,
   type EntitySlug,
 } from "@/composables/useEntityList";
+import { entityListStateFromQuery } from "@/composables/useEntityListState";
 import {
   searchFiltersFromQuery,
   searchQueryOptions,
@@ -48,7 +49,7 @@ export function useDestinationLoader() {
       EntitySlug | undefined;
     if (!slug) return Promise.resolve();
     return queryClient.prefetchQuery(
-      entityListQueryOptions(client, slug, { caseRank: query.caseRank }),
+      entityListQueryOptions(client, slug, entityListStateFromQuery(query)),
     );
   }
 

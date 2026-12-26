@@ -69,6 +69,37 @@ describe("entity list", () => {
       await page.close();
     }
   });
+
+  it("keeps its order and page when a reader comes back from a record", async () => {
+    const page = await createPage(undefined, {
+      viewport: { width: 800, height: 900 },
+    });
+    const rows = page.locator('[data-testid="entity-row-link"]');
+    try {
+      await page.goto(url("/court-decision?orderBy=caseTitle&orderDir=desc"), {
+        waitUntil: "hydration",
+      });
+      await page.getByRole("button", { name: "Page 2", exact: true }).click();
+      await page.waitForURL((address) => address.searchParams.has("page"));
+      await page
+        .locator('.entity-list-table:not([aria-busy="true"])')
+        .waitFor({ timeout: 20000 });
+      const title = await rows.first().innerText();
+
+      await rows.first().click();
+      await page.waitForURL("**/court-decision/**", { timeout: 15000 });
+      await page.goBack();
+      await page.waitForURL((address) => address.searchParams.has("page"));
+
+      await rows.first().waitFor({ timeout: 20000 });
+      expect(new URL(page.url()).search).toBe(
+        "?orderBy=caseTitle&orderDir=desc&page=2",
+      );
+      expect(await rows.first().innerText()).toBe(title);
+    } finally {
+      await page.close();
+    }
+  });
 });
 
 describe("entity drawer", () => {

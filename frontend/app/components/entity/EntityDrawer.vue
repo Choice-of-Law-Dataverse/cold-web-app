@@ -133,7 +133,7 @@ import { DRAWER_PANEL_CLASS } from "@/config/surfaceSelectors";
 import { findRecordEntry, findRecordLink } from "@/utils/recordOnPage";
 import { transitionSurface } from "@/utils/surfaceTransition";
 import { listStep } from "@/utils/listStep";
-import { getTypeColorClass } from "@/config/entityRegistry";
+import { getEntityConfig, getTypeColorClass } from "@/config/entityRegistry";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
 
 const route = useRoute();
@@ -155,8 +155,9 @@ watch(selectedEntity, (selected) => {
 
 provide(IN_ENTITY_DRAWER_KEY, true);
 
+/** Sorting or filtering a list changes its address, but not the page. */
 watch(
-  () => route.fullPath,
+  () => (getEntityConfig(route.path) ? route.path : route.fullPath),
   () => closeDrawer(),
 );
 

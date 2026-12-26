@@ -107,7 +107,7 @@
 
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, onUnmounted } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { useRouter, useRoute, type LocationQueryRaw } from "vue-router";
 import { useJurisdictionLookup } from "@/composables/useJurisdictions";
 
 interface Props {
@@ -171,6 +171,11 @@ function updateSuggestions() {
   activeSuggestionIndex.value = -1;
 }
 
+/** A search keeps its own filters, but not those of the page it starts from. */
+function currentSearchQuery(): LocationQueryRaw {
+  return route.path === "/search" ? { ...route.query } : {};
+}
+
 function handleSuggestionClick(selected: string): void {
   const record = jurisdictionLookup.findJurisdictionByName?.(selected);
   const keywords = record
@@ -196,7 +201,7 @@ function handleSuggestionClick(selected: string): void {
   showSuggestions.value = false;
   emit("update:isExpanded", false);
 
-  const query = { ...route.query };
+  const query = currentSearchQuery();
   if (newSearchText.trim()) {
     query.q = newSearchText.trim();
   } else {
@@ -255,7 +260,7 @@ function handleEnterKey(): void {
 }
 
 function emitSearch() {
-  const query = { ...route.query };
+  const query = currentSearchQuery();
 
   if (props.searchText.trim()) {
     query.q = props.searchText.trim();

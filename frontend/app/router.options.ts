@@ -2,6 +2,7 @@ import { nextTick } from "vue";
 import type { RouterScrollBehavior } from "vue-router";
 import { useNuxtApp } from "#app/nuxt";
 import { useRouter } from "#app/composables/router";
+import { getEntityConfig } from "@/config/entityRegistry";
 import { SURFACE_TRANSITION_CLASS } from "@/config/surfaceSelectors";
 
 type ScrollPosition = Exclude<Parameters<RouterScrollBehavior>[2], null>;
@@ -28,6 +29,8 @@ const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
       ? savedPosition
       : onceRendered(to.fullPath, savedPosition);
   }
+  const isSameList = to.path === from.path && getEntityConfig(to.path);
+  if (isSameList && to.query.page === from.query.page) return false;
   if (to.hash) {
     return {
       el: to.hash,

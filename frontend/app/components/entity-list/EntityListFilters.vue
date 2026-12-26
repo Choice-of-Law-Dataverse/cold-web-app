@@ -11,9 +11,9 @@
       <JurisdictionSelectMenu
         v-if="jurisdictions"
         :jurisdictions="jurisdictions"
-        :model-value="jurisdiction"
+        :model-value="selectedJurisdiction"
         placeholder="Jurisdiction"
-        @update:model-value="jurisdiction = $event"
+        @update:model-value="jurisdiction = $event?.coldId"
       />
     </div>
 
@@ -68,7 +68,6 @@ import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelect
 import SchipTheme from "@/components/ui/SchipTheme.vue";
 import { useJurisdictions } from "@/composables/useJurisdictions";
 import themeOptions from "@/assets/themeOptions.json";
-import type { JurisdictionOption } from "@/types/analyzer";
 
 export type EntityListFilterKey = "jurisdiction" | "theme";
 
@@ -80,18 +79,21 @@ const props = defineProps<{
   loading?: boolean;
 }>();
 
-const jurisdiction = defineModel<JurisdictionOption | undefined>(
-  "jurisdiction",
-);
+/** The code of the jurisdiction, such as `CHE`. */
+const jurisdiction = defineModel<string | undefined>("jurisdiction");
 const theme = defineModel<string | undefined>("theme");
 
 const wantsJurisdiction = computed(() =>
   props.filters.includes("jurisdiction"),
 );
-const { data: jurisdictions } = useJurisdictions(wantsJurisdiction);
+const { data: jurisdictions, byColdId } = useJurisdictions(wantsJurisdiction);
+
+const selectedJurisdiction = computed(() =>
+  byColdId.value.get(jurisdiction.value ?? ""),
+);
 
 const hasActiveFilter = computed(
-  () => Boolean(jurisdiction.value?.coldId) || Boolean(theme.value),
+  () => Boolean(jurisdiction.value) || Boolean(theme.value),
 );
 
 const formattedCount = computed(() =>
