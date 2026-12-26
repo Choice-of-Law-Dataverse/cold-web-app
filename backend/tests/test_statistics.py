@@ -1,7 +1,9 @@
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
+from app.routes.statistics import count_by_jurisdiction
 from app.schemas.responses import JurisdictionCount
 from app.services.statistics import StatisticsService
 
@@ -42,3 +44,13 @@ class TestCountByJurisdiction:
         assert f'FROM "test_schema"."{link_table}" m' in db.queries[0]
         assert f'COUNT(DISTINCT m."{id_column}")' in db.queries[0]
         assert 'ON j.id = m."Jurisdictions_id"' in db.queries[0]
+
+    @pytest.mark.parametrize("table", ["Not A Table", "Answers", ""])
+    def test_route_rejects_unsupported_table(self, table: str):
+        db = _FakeDatabase()
+
+        with pytest.raises(HTTPException) as exc:
+            count_by_jurisdiction(table=table, limit=None, statistics_service=_statistics_service(db))
+
+        assert exc.value.status_code == 400
+        assert db.queries == []

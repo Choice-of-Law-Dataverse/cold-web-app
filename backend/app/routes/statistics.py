@@ -6,7 +6,7 @@ from pydantic.alias_generators import to_camel
 
 from app.schemas.responses import JurisdictionCount, JurisdictionCoverage
 from app.services.entity_list import EntityListService
-from app.services.statistics import StatisticsService
+from app.services.statistics import StatisticsService, UnsupportedTableError
 
 
 def get_statistics_service() -> StatisticsService:
@@ -98,7 +98,10 @@ def count_by_jurisdiction(
     limit: int | None = Query(None, ge=1, description="Optional limit on number of results to return"),
     statistics_service: StatisticsService = Depends(get_statistics_service),
 ) -> list[JurisdictionCount]:
-    return statistics_service.count_by_jurisdiction(table, limit)
+    try:
+        return statistics_service.count_by_jurisdiction(table, limit)
+    except UnsupportedTableError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(
