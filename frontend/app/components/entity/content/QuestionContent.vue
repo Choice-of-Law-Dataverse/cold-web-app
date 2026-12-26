@@ -56,6 +56,7 @@
       v-for="section in sources"
       :key="section.basePath"
       :title="section.title"
+      :base-path="section.basePath"
       :tooltip="section.tooltip"
     >
       <RecordRows

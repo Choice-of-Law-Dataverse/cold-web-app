@@ -39,6 +39,7 @@
       :id="inDrawer ? undefined : section.id"
       :key="section.id"
       :title="section.title"
+      :base-path="section.basePath"
       :tooltip="section.tooltip"
     >
       <RecordRows

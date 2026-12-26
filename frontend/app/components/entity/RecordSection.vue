@@ -1,5 +1,14 @@
 <template>
-  <section class="record-section">
+  <section
+    class="record-section"
+    :class="[
+      typeColorClass,
+      {
+        'record-section--typed': typeColorClass,
+        'record-section--in-drawer': inDrawer,
+      },
+    ]"
+  >
     <div class="record-section__head">
       <component :is="headingTag" class="record-section__title">
         {{ title }}
@@ -16,19 +25,51 @@
 </template>
 
 <script setup lang="ts">
-import { inject } from "vue";
+import { computed, inject } from "vue";
 import InfoPopover from "@/components/ui/InfoPopover.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
+import { getTypeColorClass } from "@/config/entityRegistry";
 
-defineProps<{
+const props = defineProps<{
   title: string;
   tooltip?: string;
+  /** Entity type listed in the section, whose colour marks the card's edge */
+  basePath?: string;
 }>();
 
-const headingTag = inject(IN_ENTITY_DRAWER_KEY, false) ? "h3" : "h2";
+const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
+const headingTag = inDrawer ? "h3" : "h2";
+const typeColorClass = computed(() =>
+  props.basePath ? getTypeColorClass(props.basePath) : "",
+);
 </script>
 
 <style scoped>
+.record-section {
+  --card-padding: 1rem;
+  position: relative;
+}
+
+@media (min-width: 640px) {
+  .record-section {
+    --card-padding: 1.5rem;
+  }
+}
+
+.record-section--in-drawer {
+  --card-padding: 1.25rem;
+}
+
+.record-section--typed::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--card-padding));
+  width: 3px;
+  background: color-mix(in srgb, var(--type-color) 60%, transparent);
+}
+
 .record-section__head {
   display: flex;
   flex-wrap: wrap;

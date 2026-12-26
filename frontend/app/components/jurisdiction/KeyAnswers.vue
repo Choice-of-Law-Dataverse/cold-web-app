@@ -1,5 +1,9 @@
 <template>
-  <RecordSection v-if="isLoading || rows.length > 0" title="Key answers">
+  <RecordSection
+    v-if="isLoading || rows.length > 0"
+    title="Key answers"
+    base-path="/question"
+  >
     <div v-if="isLoading" class="key-answers" aria-busy="true">
       <USkeleton
         v-for="id in KEY_QUESTION_IDS"
@@ -78,12 +82,12 @@ const { isCurrent, open } = useDrawerList("/question", "key questions", () =>
 .key-answers {
   padding: 0.375rem 1.125rem;
   border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--color-cold-purple) 6%, white);
+  background: color-mix(in srgb, var(--color-label-question) 6%, white);
 }
 
 .key-answers li + li {
   border-top: 1px solid
-    color-mix(in srgb, var(--color-cold-purple) 14%, transparent);
+    color-mix(in srgb, var(--color-label-question) 14%, transparent);
 }
 
 .key-answers__row {
@@ -107,7 +111,7 @@ const { isCurrent, open } = useDrawerList("/question", "key questions", () =>
 
 .key-answers__row:hover .key-answers__question,
 .key-answers__row[aria-current] {
-  color: var(--color-cold-purple);
+  color: var(--color-label-question);
 }
 
 @container (min-width: 28rem) {

@@ -136,6 +136,14 @@ export const RELATION_RENDERERS: Record<string, RelationRendererConfig> = {
   },
 };
 
+/** Class that sets `--type-color` to the colour of an entity type. */
+export function getTypeColorClass(basePath: string): string {
+  const relation = Object.values(RELATION_RENDERERS).find(
+    (renderer) => renderer.basePath === basePath,
+  );
+  return relation?.variant ? `type-${relation.variant}` : "";
+}
+
 export interface SearchCardFieldImage {
   dataKey: AnySearchResultKey;
   src: string;

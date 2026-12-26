@@ -1,5 +1,5 @@
 <template>
-  <div class="record-rows" :style="{ '--row-accent': accent }">
+  <div class="record-rows" :class="getTypeColorClass(basePath)">
     <ul class="record-rows__list">
       <li v-for="row in visibleRows" :key="row.id">
         <a
@@ -35,7 +35,7 @@
 import { computed, ref } from "vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
 import { useDrawerList } from "@/composables/useDrawerList";
-import { getEntityConfig } from "@/config/entityRegistry";
+import { getTypeColorClass } from "@/config/entityRegistry";
 import type { RecordRow } from "@/types/ui";
 
 const props = withDefaults(
@@ -59,8 +59,6 @@ const visibleRows = computed(() =>
 const { isCurrent, open } = useDrawerList(props.basePath, props.label, () =>
   props.rows.map((row) => row.id),
 );
-
-const accent = `var(--color-label-${getEntityConfig(props.basePath)?.variant}, var(--color-cold-purple))`;
 </script>
 
 <style scoped>
@@ -89,8 +87,8 @@ const accent = `var(--color-label-${getEntityConfig(props.basePath)?.variant}, v
 }
 
 .record-rows__row[aria-current] {
-  background: color-mix(in srgb, var(--row-accent) 10%, transparent);
-  color: var(--row-accent);
+  background: color-mix(in srgb, var(--type-color) 10%, transparent);
+  color: var(--type-color);
 }
 
 .record-rows__detail,

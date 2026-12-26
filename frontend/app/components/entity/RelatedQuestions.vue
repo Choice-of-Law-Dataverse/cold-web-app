@@ -1,5 +1,9 @@
 <template>
-  <RecordSection v-if="rows.length > 0" title="Related questions">
+  <RecordSection
+    v-if="rows.length > 0"
+    title="Related questions"
+    base-path="/question"
+  >
     <template v-if="showsAnswers" #note>
       Answers for {{ jurisdictionName }}
     </template>

@@ -54,7 +54,7 @@ const { isCurrent, open } = useDrawerList(props.basePath, props.label, () =>
 }
 
 .sub-links__link[aria-current] {
-  background: color-mix(in srgb, var(--row-accent) 10%, transparent);
-  color: var(--row-accent);
+  background: color-mix(in srgb, var(--type-color) 10%, transparent);
+  color: var(--type-color);
 }
 </style>

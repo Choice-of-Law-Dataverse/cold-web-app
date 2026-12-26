@@ -2,6 +2,7 @@
   <RecordSection
     v-if="groups.length > 0"
     :title="`Answers in ${total} jurisdictions`"
+    base-path="/question"
   >
     <ul class="distribution">
       <li v-for="group in visibleGroups" :key="group.answer">
