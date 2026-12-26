@@ -1,13 +1,7 @@
 <template>
   <section
     class="record-section"
-    :class="[
-      typeColorClass,
-      {
-        'record-section--typed': typeColorClass,
-        'record-section--in-drawer': inDrawer,
-      },
-    ]"
+    :class="[typeColorClass, { 'record-section--typed': typeColorClass }]"
   >
     <div class="record-section__head">
       <component :is="headingTag" class="record-section__title">
@@ -33,7 +27,7 @@ import { getTypeColorClass } from "@/config/entityRegistry";
 const props = defineProps<{
   title: string;
   tooltip?: string;
-  /** Entity type listed in the section, whose colour marks the card's edge */
+  /** Entity type listed in the section, whose colour marks the title */
   basePath?: string;
 }>();
 
@@ -45,32 +39,8 @@ const typeColorClass = computed(() =>
 </script>
 
 <style scoped>
-.record-section {
-  --card-padding: 1rem;
-  position: relative;
-}
-
-@media (min-width: 640px) {
-  .record-section {
-    --card-padding: 1.5rem;
-  }
-}
-
-.record-section--in-drawer {
-  --card-padding: 1.25rem;
-}
-
-.record-section--typed::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(-1 * var(--card-padding));
-  width: 1px;
-  background: color-mix(in srgb, var(--type-color) 60%, transparent);
-}
-
 .record-section__head {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -78,6 +48,21 @@ const typeColorClass = computed(() =>
   margin-bottom: 0.5rem;
   font-size: var(--small-size);
   line-height: 1.5;
+}
+
+/*
+ * The bar hangs in the card's padding, so titles stay in line with the text. It
+ * is as tall as one line, also beside a title that wraps.
+ */
+.record-section--typed .record-section__head::before {
+  content: "";
+  position: absolute;
+  top: 0.15em;
+  left: -0.625rem;
+  width: 3px;
+  height: 1.2em;
+  border-radius: 1px;
+  background: var(--type-color);
 }
 
 .record-section__title {
