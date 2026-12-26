@@ -1,5 +1,9 @@
 <template>
-  <div class="base-map-container">
+  <div
+    ref="container"
+    class="base-map-container"
+    :class="`base-map-container--${arrival}`"
+  >
     <!-- Loading State -->
     <Transition name="fade" mode="out-in">
       <div
@@ -109,7 +113,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
+import type { Geometry } from "geojson";
 import type {
   LatLngBoundsExpression,
   Layer,
@@ -120,11 +125,15 @@ import type {
 
 import { useGeoJsonData } from "@/composables/useGeoJsonData";
 import { useJurisdictions } from "@/composables/useJurisdictions";
+import { useMapArrival } from "@/composables/useMapArrival";
 import { useSurfaceNavigation } from "@/composables/useSurfaceNavigation";
+import { arrivalDelay } from "@/utils/mapArrival";
 
 const { navigateFromElement } = useSurfaceNavigation();
+const arrival = useMapArrival(useTemplateRef<HTMLElement>("container"));
 
 interface GeoJsonFeature {
+  geometry: Geometry;
   properties: {
     iso_a3_eh: string;
     name: string;
@@ -275,6 +284,13 @@ const onEachFeature = (feature: GeoJsonFeature, layer: Layer) => {
     const element = (layer as Path).getElement?.();
     if (element) {
       element.classList.add("map-country");
+      if (isCovered) {
+        element.classList.add("map-country--covered");
+        (element as SVGElement).style.setProperty(
+          "--arrival-delay",
+          `${arrivalDelay(feature.geometry)}ms`,
+        );
+      }
     }
   });
 
@@ -438,5 +454,28 @@ const geoJsonOptions = computed(() => ({
   transition:
     fill-opacity 0.15s ease,
     fill 0.15s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .base-map-container--waiting .map-country--covered,
+  .base-map-container--arriving .map-country--covered {
+    animation: map-country-arrive 900ms var(--arrival-delay) var(--motion-ease)
+      backwards;
+  }
+
+  .base-map-container--waiting .map-country--covered {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes map-country-arrive {
+  from {
+    fill: #efefef;
+    fill-opacity: 1;
+  }
+  35% {
+    fill: var(--color-cold-green);
+    fill-opacity: 1;
+  }
 }
 </style>
