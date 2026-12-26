@@ -10,12 +10,11 @@
       color="primary"
       size="xs"
       :icon="openAccess ? undefined : 'i-material-symbols:open-in-new'"
-      trailing-icon="i-material-symbols:open-in-new"
       @click.stop
     >
       <template v-if="openAccess" #leading>
         <img
-          class="mr-2 h-4 w-4 shrink-0 object-contain opacity-100 transition-[width,margin,opacity] duration-200 group-hover:mr-0 group-hover:w-0 group-hover:opacity-0"
+          class="mr-2 h-4 w-4 shrink-0 object-contain transition-transform duration-200 motion-safe:group-hover:scale-120"
           src="https://assets.cold.global/assets/Open_Access_logo_PLoS_transparent.svg"
           alt="Open Access Logo"
         />

@@ -54,7 +54,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-heroicons-eye-16-solid"
-          trailing-icon="i-heroicons-eye-16-solid"
           @click="openOriginalEntity"
         >
           View original

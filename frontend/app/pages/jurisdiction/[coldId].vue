@@ -32,7 +32,6 @@
                       variant="ghost"
                       size="xs"
                       leading-icon="i-material-symbols:school-outline"
-                      trailing-icon="i-material-symbols:arrow-forward"
                     >
                       Methodology
                     </UButton>
@@ -42,7 +41,6 @@
                       variant="ghost"
                       size="xs"
                       leading-icon="i-material-symbols:dictionary-outline"
-                      trailing-icon="i-material-symbols:arrow-forward"
                     >
                       Glossary
                     </UButton>

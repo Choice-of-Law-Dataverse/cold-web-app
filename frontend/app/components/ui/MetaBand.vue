@@ -60,7 +60,6 @@
             color="neutral"
             size="xs"
             :leading-icon="action.icon"
-            :trailing-icon="action.icon"
             class="meta-btn"
           >
             {{ action.label }}
@@ -74,7 +73,6 @@
               color="neutral"
               size="xs"
               leading-icon="i-material-symbols:lock-outline"
-              trailing-icon="i-material-symbols:lock-outline"
               class="meta-btn"
               :aria-label="action.signInLabel"
             >
@@ -108,7 +106,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-material-symbols:verified-outline"
-          trailing-icon="i-material-symbols:verified-outline"
           class="meta-btn"
           @click.prevent="isCiteOpen = true"
         >
@@ -120,7 +117,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-material-symbols:data-object"
-          trailing-icon="i-material-symbols:data-object"
           class="meta-btn"
           @click.prevent="exportJSON"
         >
@@ -132,7 +128,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-material-symbols:print-outline"
-          trailing-icon="i-material-symbols:print-outline"
           class="meta-btn"
           @click.prevent="printPage"
         >

@@ -7,7 +7,6 @@
       color="primary"
       size="xs"
       icon="i-material-symbols:picture-as-pdf-outline"
-      trailing-icon="i-material-symbols:picture-as-pdf-outline"
       :aria-label="label ? undefined : 'Download PDF for record'"
       @click.stop
     >

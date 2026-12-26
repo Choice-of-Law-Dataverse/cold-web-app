@@ -24,7 +24,6 @@
             color="neutral"
             size="xs"
             leading-icon="i-material-symbols:content-copy-outline"
-            trailing-icon="i-material-symbols:content-copy-outline"
             @click="copyBibTeX"
           >
             Copy
@@ -34,7 +33,6 @@
             color="neutral"
             size="xs"
             leading-icon="i-material-symbols:download-2-outline"
-            trailing-icon="i-material-symbols:download-2-outline"
             @click="exportBibTeX"
           >
             Download

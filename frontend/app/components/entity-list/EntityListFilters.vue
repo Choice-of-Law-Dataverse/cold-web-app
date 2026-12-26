@@ -53,7 +53,6 @@
         variant="ghost"
         size="sm"
         :leading-icon="ICON_CLEAR"
-        :trailing-icon="ICON_CLEAR"
         :disabled="props.loading"
         @click="reset"
       >
