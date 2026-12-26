@@ -17,6 +17,7 @@ import {
   type ProcessedEntity,
   type ProcessedEntityMap,
 } from "@/config/entityRegistry";
+import { toApiError } from "@/utils/apiError";
 import type { TableName } from "@/types/api";
 
 /** Raised when the backend has no record for the requested id. */
@@ -54,13 +55,15 @@ export function entityQueryOptions(
         params: { query: { table, id: coldId } },
       });
       if (error) {
-        const detail = (error as { detail?: unknown }).detail;
-        const message =
-          typeof detail === "string" ? detail : "Failed to load entity";
-        if (response?.status === 404) {
-          throw new EntityNotFoundError(message);
+        const failure = toApiError(
+          error,
+          "Failed to load entity",
+          response.status,
+        );
+        if (response.status === 404) {
+          throw new EntityNotFoundError(failure.message);
         }
-        throw new Error(message);
+        throw failure;
       }
       return config.process(data) as ProcessedEntity;
     },
