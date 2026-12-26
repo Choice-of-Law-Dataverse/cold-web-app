@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
@@ -11,7 +11,7 @@ from app.services.db_manager import db_manager
 
 
 class MainDBWriter:
-    READ_ONLY_FIELDS = {
+    READ_ONLY_FIELDS: ClassVar[set[str]] = {
         "added_by",
         "created_by",
         "last_modified",
@@ -27,7 +27,7 @@ class MainDBWriter:
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
 
     # Mapping from suggestion payload keys (snake_case) to NocoDB column names (Pascal/Title case)
-    COLUMN_MAPPINGS: dict[str, dict[str, str]] = {
+    COLUMN_MAPPINGS: ClassVar[dict[str, dict[str, str]]] = {
         "Court_Decisions": {
             "case_citation": "Case_Citation",
             "official_source_url": "Official_Source__URL_",
@@ -112,7 +112,7 @@ class MainDBWriter:
     }
 
     # Field labels for metadata in Internal_Notes
-    CASE_ANALYZER_METADATA_LABELS = {
+    CASE_ANALYZER_METADATA_LABELS: ClassVar[dict[str, str]] = {
         "jurisdiction_type": "Jurisdiction Type",
         "theme": "Theme",
         "model": "AI Model",
@@ -122,14 +122,14 @@ class MainDBWriter:
     def _parse_date(val: Any) -> Any:
         if val is None:
             return None
-        if isinstance(val, (date, datetime)):
-            return val if isinstance(val, date) else val.date()
+        if isinstance(val, date):
+            return val
         if isinstance(val, str):
             if not val.strip():
                 return None
             try:
                 return datetime.fromisoformat(val).date()
-            except Exception:
+            except ValueError:
                 return val
         return val
 
@@ -157,7 +157,7 @@ class MainDBWriter:
                 return None
             try:
                 return int(s) if integer else float(s)
-            except Exception:
+            except ValueError:
                 return val
         return val
 
@@ -268,14 +268,14 @@ class MainDBWriter:
                 # Try numeric id first
                 try:
                     vid = int(v)
-                    # verify exists
+                except ValueError:
+                    vid = None
+                if vid is not None:
                     q = sa.select(jur_table.c.id).where(jur_table.c.id == vid)
                     row = session.execute(q).scalar_one_or_none()
                     if row is not None:
                         found.append(int(row))
                         continue
-                except Exception:
-                    pass
                 # Try ISO3 code (Alpha_3_Code)
                 q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Alpha_3_Code) == v.lower())
                 row = session.execute(q).scalar_one_or_none()

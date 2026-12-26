@@ -2,6 +2,8 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+import requests
+
 from app.services.http_session_manager import http_session_manager
 
 logger = logging.getLogger(__name__)
@@ -13,7 +15,7 @@ COURT_DECISIONS_PDF_FIELD_ID = "ciw1ko4kixrlep0"
 
 
 class NocoDBService:
-    def __init__(self, base_url: str, api_token: str | None = None):
+    def __init__(self, base_url: str, api_token: str | None = None) -> None:
         if not base_url:
             raise ValueError("NocoDB base URL not configured")
         self.base_url = base_url.rstrip("/")
@@ -35,7 +37,6 @@ class NocoDBService:
         logger.debug("Fetching row %s from table %s in NocoDB", record_id.strip(), table_id.strip())
         url = f"{self._records_url(table_id)}/{record_id}"
         logger.debug("NocoDBService.get_row: GET %s", url)
-        logger.debug("NocoDBService headers: %s", self.headers)
         resp = self.session.get(url, headers=self.headers)
         logger.debug("Response from nocoDB: %s %s", resp.status_code, resp.text.strip())
         resp.raise_for_status()
@@ -164,11 +165,11 @@ class NocoDBService:
         # Get current attachments if any
         try:
             current_row = self.get_row(table_id, str(record_id))
-            current_field = field_name if field_name else field_id
+            current_field = field_name or field_id
             current_attachments = current_row.get(current_field, [])
             if not isinstance(current_attachments, list):
                 current_attachments = []
-        except Exception as e:
+        except requests.RequestException as e:
             logger.warning("Failed to get current attachments: %s. Starting with empty list.", e)
             current_attachments = []
 
@@ -179,7 +180,7 @@ class NocoDBService:
             new_attachments = current_attachments + [upload_result]
 
         # Use field_name for update if provided, otherwise use field_id
-        update_field = field_name if field_name else field_id
+        update_field = field_name or field_id
         update_data = {update_field: new_attachments}
 
         logger.debug("Updating record with attachment using field '%s': %s", update_field, update_data)
