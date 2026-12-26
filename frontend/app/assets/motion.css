@@ -7,6 +7,10 @@
   transition: margin-right var(--motion-drawer-duration) var(--motion-ease);
 }
 
+.main-content__inner {
+  transition: padding-right var(--motion-drawer-duration) var(--motion-ease);
+}
+
 .entity-drawer-panel[data-state="open"] {
   animation: entity-drawer-in var(--motion-drawer-duration) var(--motion-ease);
 }
@@ -16,12 +20,21 @@
   pointer-events: none;
 }
 
+/* A panel docked beside a record has page to its right, so it fades in place */
+@media (min-width: 85.5rem) {
+  body:has(.main-content .reading-column) .entity-drawer-panel {
+    --drawer-offset: 1.5rem;
+    --drawer-hidden-opacity: 0;
+  }
+}
+
 :root.surface-transition {
   view-transition-name: root;
   overflow-anchor: none;
 }
 
-.surface-transition .main-content {
+.surface-transition .main-content,
+.surface-transition .main-content__inner {
   transition: none;
 }
 
@@ -96,7 +109,8 @@
 
 @keyframes entity-drawer-in {
   from {
-    transform: translateX(100%);
+    opacity: var(--drawer-hidden-opacity, 1);
+    transform: translateX(var(--drawer-offset, 100%));
   }
   to {
     transform: translateX(0);
@@ -108,7 +122,8 @@
     transform: translateX(0);
   }
   to {
-    transform: translateX(100%);
+    opacity: var(--drawer-hidden-opacity, 1);
+    transform: translateX(var(--drawer-offset, 100%));
   }
 }
 
@@ -119,7 +134,8 @@
     animation: none;
   }
 
-  .main-content {
+  .main-content,
+  .main-content__inner {
     transition: none;
   }
 

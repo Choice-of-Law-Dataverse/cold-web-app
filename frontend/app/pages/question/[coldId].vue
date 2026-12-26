@@ -1,5 +1,5 @@
 <template>
-  <div class="mx-auto w-full max-w-[57rem]">
+  <div class="reading-column">
     <BaseDetailLayout
       table="Questions"
       :loading="isLoading"

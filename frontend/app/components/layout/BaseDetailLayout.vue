@@ -66,7 +66,7 @@ const props = withDefaults(
     entityId?: string;
     entityTitle?: string;
     pageHeading?: string;
-    /** Narrows the card to a comfortable line length and centres it */
+    /** Sets the card in the centred column that leaves room for the side panel */
     reading?: boolean;
   }>(),
   {
@@ -100,11 +100,3 @@ const basePath = computed(() => getBasePathForTable(props.table) ?? "");
 const route = useRoute();
 const entityType = computed(() => getFeedbackTypeForPath(route.path));
 </script>
-
-<style scoped>
-.reading-column {
-  width: 100%;
-  max-width: 43rem;
-  margin-inline: auto;
-}
-</style>

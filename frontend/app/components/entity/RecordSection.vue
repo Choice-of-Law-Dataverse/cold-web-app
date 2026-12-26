@@ -66,7 +66,7 @@ const typeColorClass = computed(() =>
   top: 0;
   bottom: 0;
   left: calc(-1 * var(--card-padding));
-  width: 3px;
+  width: 2px;
   background: color-mix(in srgb, var(--type-color) 60%, transparent);
 }
 
@@ -102,12 +102,16 @@ const typeColorClass = computed(() =>
   }
 
   .record-section__head {
-    align-content: start;
+    display: block;
+  }
+
+  .record-section__title {
+    display: inline;
   }
 
   .record-section__note {
-    width: 100%;
-    margin-left: 0;
+    display: block;
+    margin-top: 0.25rem;
   }
 }
 </style>

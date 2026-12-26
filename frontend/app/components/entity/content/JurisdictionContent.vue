@@ -222,6 +222,7 @@ const sections = computed(() => {
 }
 
 .country__text {
+  max-width: 38em;
   font-size: 0.9375rem;
   line-height: 1.7;
   white-space: pre-line;

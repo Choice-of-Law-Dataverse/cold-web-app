@@ -33,27 +33,21 @@
       CoLD has no summary of this case yet.
     </p>
 
-    <section v-if="text.issue">
-      <div class="case__label">
-        <component :is="labelTag">Choice of law issue</component>
-        <InfoPopover
-          v-if="tooltips.choiceOfLawIssue"
-          :text="tooltips.choiceOfLawIssue"
-        />
-      </div>
+    <RecordSection
+      v-if="text.issue"
+      title="Choice of law issue"
+      :tooltip="tooltips.choiceOfLawIssue"
+    >
       <p class="case__issue">{{ text.issue }}</p>
-    </section>
+    </RecordSection>
 
-    <section v-if="text.position" class="case__position">
-      <div class="case__label">
-        <component :is="labelTag">Court's position</component>
-        <InfoPopover
-          v-if="tooltips.courtSPosition"
-          :text="tooltips.courtSPosition"
-        />
-      </div>
-      <p>{{ text.position }}</p>
-    </section>
+    <RecordSection
+      v-if="text.position"
+      title="Court's position"
+      :tooltip="tooltips.courtSPosition"
+    >
+      <p class="case__position">{{ text.position }}</p>
+    </RecordSection>
 
     <RelatedQuestions
       :questions="data.relations.questions"
@@ -138,7 +132,6 @@ const props = defineProps<{
 
 /** The side panel previews a case; its full page has the long texts. */
 const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
-const labelTag = inDrawer ? "h3" : "h2";
 
 const showEnglishQuote = ref(true);
 const showFullText = ref(false);
@@ -264,8 +257,7 @@ const jurisdiction = computed(() => {
   font-size: 0.875rem;
 }
 
-.case__facts dt,
-.case__label {
+.case__facts dt {
   display: flex;
   align-items: center;
   font-size: 0.875rem;
@@ -277,12 +269,8 @@ const jurisdiction = computed(() => {
   white-space: pre-line;
 }
 
-.case__label {
-  font-weight: 600;
-}
-
 .case__issue {
-  margin-top: 0.25rem;
+  max-width: 38em;
   font-size: 1.125rem;
   font-weight: 500;
   line-height: 1.45;
@@ -298,15 +286,12 @@ const jurisdiction = computed(() => {
     var(--color-label-court-decision) 8%,
     transparent
   );
-}
-
-.case__position p {
-  margin-top: 0.25rem;
   line-height: 1.6;
   white-space: pre-line;
 }
 
 .case__text {
+  max-width: 38em;
   font-size: var(--prose-size, 0.9375rem);
   line-height: 1.7;
   white-space: pre-line;
@@ -340,9 +325,6 @@ const jurisdiction = computed(() => {
 
   .case__position {
     padding: 1.25rem 1.5rem;
-  }
-
-  .case__position p {
     font-size: 1.0625rem;
   }
 }

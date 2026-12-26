@@ -88,6 +88,12 @@
     (var(--column-width) * 12) + (var(--gutter-width) * 11)
   );
 
+  /* A record and the side panel fill the container exactly, one gutter apart */
+  --panel-width: 24rem;
+  --reading-width: calc(
+    var(--container-width) - var(--panel-width) - var(--gutter-width)
+  );
+
   /* Nav heights - mobile defaults */
   --nav-height: 3.5rem;
   --nav-height-scrolled: 3.5rem;
@@ -509,6 +515,40 @@ textarea,
 .landing-item-button .item-title {
   flex: 1 1 0%;
   text-align: left;
+}
+
+/* Centred column of a prose-heavy record page */
+.reading-column {
+  width: 100%;
+  max-width: var(--reading-width);
+  margin-inline: auto;
+}
+
+/* The page makes room for the open side panel at the window's right edge */
+@media (min-width: 640px) {
+  .main-content--beside-panel {
+    margin-right: var(--panel-width);
+  }
+}
+
+/*
+ * A window that fits the whole container docks the panel right beside a record,
+ * instead of leaving it at the far edge of a wide screen. The width is the
+ * container plus the page's own side padding.
+ */
+@media (min-width: 85.5rem) {
+  .main-content--beside-panel:has(.reading-column) {
+    margin-right: 0;
+  }
+
+  .main-content--beside-panel:has(.reading-column) .main-content__inner {
+    padding-right: calc(var(--panel-width) + var(--gutter-width));
+  }
+
+  body:has(.main-content .reading-column) .entity-drawer-panel {
+    right: calc((100% - var(--container-width)) / 2);
+    border-top-right-radius: var(--radius-xl);
+  }
 }
 
 /* Shared hover row pattern - for detail rows, question rows, comparison rows */
