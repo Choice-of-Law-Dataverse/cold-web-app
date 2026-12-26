@@ -23,12 +23,6 @@
     <span class="stat-divider" aria-hidden="true" />
 
     <span class="stat-label">{{ title }}</span>
-
-    <Icon
-      name="i-material-symbols:arrow-forward-rounded"
-      class="stat-arrow"
-      aria-hidden="true"
-    />
   </NuxtLink>
 </template>
 
@@ -123,20 +117,6 @@ const formatted = computed(() => {
   letter-spacing: 0.005em;
 }
 
-.stat-arrow {
-  font-size: 1rem;
-  color: color-mix(in srgb, var(--color-cold-night) 45%, transparent);
-  transition:
-    transform 0.2s ease,
-    color 0.2s ease;
-  flex-shrink: 0;
-}
-
-.stat-card:hover .stat-arrow {
-  color: var(--color-cold-purple);
-  transform: translateX(3px);
-}
-
 .stat-number--loading {
   display: inline-flex;
   align-items: center;
@@ -185,9 +165,6 @@ const formatted = computed(() => {
   .stat-card:hover {
     transform: none;
   }
-  .stat-card:hover .stat-arrow {
-    transform: none;
-  }
 }
 
 @media (max-width: 480px) {
@@ -196,11 +173,14 @@ const formatted = computed(() => {
     gap: 0.625rem;
     min-height: 56px;
   }
-  .stat-divider {
-    display: none;
-  }
   .stat-label {
     font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 359px) {
+  .stat-divider {
+    display: none;
   }
 }
 </style>
