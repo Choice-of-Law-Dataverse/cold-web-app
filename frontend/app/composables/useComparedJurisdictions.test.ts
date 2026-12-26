@@ -17,12 +17,19 @@ const COUNTRIES: JurisdictionOption[] = ["BRA", "CHE", "DEU"].map((coldId) => ({
   label: coldId,
 }));
 
-function compare(available: Ref<JurisdictionOption[] | undefined>) {
+function compare(
+  available: Ref<JurisdictionOption[] | undefined>,
+  primaryCode?: string,
+) {
   let compared!: Ref<JurisdictionOption[]>;
   mount(
     defineComponent({
       setup() {
-        compared = useComparedJurisdictions(available, "#comparison");
+        compared = useComparedJurisdictions(
+          available,
+          "#comparison",
+          primaryCode,
+        );
         return () => null;
       },
     }),
@@ -43,6 +50,11 @@ describe("useComparedJurisdictions", () => {
     route.query = { compare: ["DEU", "che", "XXX"] };
 
     expect(codesOf(compare(ref(COUNTRIES)))).toEqual(["DEU", "CHE"]);
+  });
+
+  it("keeps each country once and excludes the primary country", () => {
+    route.query = { compare: ["bra", "CHE", "che", "DEU"] };
+    expect(codesOf(compare(ref(COUNTRIES), "BRA"))).toEqual(["CHE", "DEU"]);
   });
 
   it("restores a shared comparison when the jurisdictions load later", async () => {

@@ -11,16 +11,20 @@ import type { JurisdictionOption } from "@/types/analyzer";
 export function useComparedJurisdictions(
   available: Readonly<Ref<JurisdictionOption[] | undefined>>,
   hash: string,
+  primaryCode?: string,
 ) {
   const route = useRoute();
   const compared = ref<JurisdictionOption[]>([]);
 
   onMounted(() => {
-    const codes = [route.query.compare]
-      .flat()
-      .filter((code): code is string => Boolean(code))
-      .map((code) => code.toUpperCase());
-    if (codes.length === 0) return;
+    const codes = new Set(
+      [route.query.compare]
+        .flat()
+        .filter((code): code is string => Boolean(code))
+        .map((code) => code.toUpperCase()),
+    );
+    if (codes.size === 0) return;
+    if (primaryCode) codes.delete(primaryCode.toUpperCase());
 
     let restored = false;
     watch(
@@ -28,7 +32,7 @@ export function useComparedJurisdictions(
       (jurisdictions) => {
         if (restored || !jurisdictions) return;
         restored = true;
-        compared.value = codes.flatMap(
+        compared.value = [...codes].flatMap(
           (code) =>
             jurisdictions.find((j) => j.coldId?.toUpperCase() === code) ?? [],
         );

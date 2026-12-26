@@ -445,13 +445,16 @@
                     :class="isScrollable ? 'sticky-col-match' : ''"
                   >
                     <MatchIndicator
-                      v-if="verdict"
+                      v-if="verdict && item.row.matchStatus !== 'na'"
                       class="pending-verdict"
                       :aria-busy="isVerdictPending || undefined"
                       :is-match="verdict.matchingQuestions.has(item.row.id)"
                       :jurisdiction-count="verdict.jurisdictionCount"
                     />
-                    <USkeleton v-else class="h-4 w-4 rounded-full" />
+                    <USkeleton
+                      v-else-if="!verdict"
+                      class="h-4 w-4 rounded-full"
+                    />
                   </div>
                 </div>
               </template>
@@ -487,7 +490,7 @@
                 >
                   <span class="min-w-0 flex-1">{{ item.row.question }}</span>
                   <MatchIndicator
-                    v-if="verdict"
+                    v-if="verdict && item.row.matchStatus !== 'na'"
                     class="pending-verdict mt-0.5 shrink-0"
                     :aria-busy="isVerdictPending || undefined"
                     :is-match="verdict.matchingQuestions.has(item.row.id)"
@@ -631,6 +634,7 @@ const {
 const comparisonJurisdictions = useComparedJurisdictions(
   allJurisdictionsData,
   "#questions-and-answers",
+  props.primaryJurisdiction.coldId,
 );
 
 // Primary + selected comparison jurisdictions
