@@ -37,7 +37,11 @@ export function useComparedJurisdictions(
     );
   });
 
-  /** Uses the history API, as the router would scroll to the top. */
+  /**
+   * Uses the history API, as the router would scroll to the top. The entry
+   * keeps the router's state, with the new address as its own: without it the
+   * router takes the next page for a step back and forgets the comparison.
+   */
   watch(
     compared,
     (jurisdictions) => {
@@ -47,7 +51,12 @@ export function useComparedJurisdictions(
         if (coldId) url.searchParams.append("compare", coldId);
       }
       url.hash = hash;
-      window.history.replaceState({}, "", url.toString());
+      const current = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(
+        { ...window.history.state, current },
+        "",
+        current,
+      );
     },
     { deep: true },
   );

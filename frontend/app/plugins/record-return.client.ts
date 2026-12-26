@@ -1,6 +1,9 @@
 import { defineNuxtPlugin, useRouter } from "#imports";
 import { useNavigationDirection } from "@/composables/useNavigationDirection";
-import { SURFACE_DESTINATIONS } from "@/config/surfaceSelectors";
+import {
+  SURFACE_DESTINATIONS,
+  SURFACE_TRANSITION_CLASS,
+} from "@/config/surfaceSelectors";
 import { findRecordEntry } from "@/utils/recordOnPage";
 import { transitionSurface } from "@/utils/surfaceTransition";
 
@@ -9,7 +12,8 @@ const LONGEST_SEARCH_MS = 300;
 
 /**
  * Folds a record's page into its row when the reader goes back to a page that
- * lists it. A browser that animates the way back itself is left to it.
+ * lists it. A browser that animates the way back itself is left to it. So is a
+ * transition already under way, which may be waiting for this very navigation.
  */
 export default defineNuxtPlugin((nuxtApp) => {
   const router = useRouter();
@@ -33,6 +37,8 @@ export default defineNuxtPlugin((nuxtApp) => {
   router.beforeResolve((to, from) => {
     if (direction.value !== "back" || isAnimatedByBrowser) return;
     if (!from.params.coldId || to.path === from.path) return;
+    if (document.documentElement.classList.contains(SURFACE_TRANSITION_CLASS))
+      return;
     const page = document.querySelector<HTMLElement>(
       SURFACE_DESTINATIONS.detail,
     );

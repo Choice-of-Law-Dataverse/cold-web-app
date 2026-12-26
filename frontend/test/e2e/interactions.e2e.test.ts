@@ -230,4 +230,32 @@ describe("jurisdiction comparison", () => {
       await page.close();
     }
   });
+
+  it("opens an answer in full and comes back to the same comparison", async () => {
+    const page = await createPage();
+    const comparison = /\/jurisdiction\/DEU\?compare=FRA/;
+    try {
+      await page.goto(url("/about"), { waitUntil: "hydration" });
+      await page.goto(url("/jurisdiction/DEU?compare=FRA"), {
+        waitUntil: "hydration",
+      });
+      const answer = page
+        .locator('[data-testid="comparison-grid"] a[href*="/question/"]')
+        .first();
+      await answer.waitFor({ state: "visible", timeout: 30000 });
+      await answer.click();
+      await page
+        .locator("[data-drawer-ready]")
+        .waitFor({ state: "visible", timeout: 15000 });
+
+      await page.getByRole("link", { name: /Full page/i }).click();
+      await page.waitForURL("**/question/**", { timeout: 15000 });
+
+      await page.goBack();
+      await page.waitForURL(comparison, { timeout: 15000 });
+      await answer.waitFor({ state: "visible", timeout: 30000 });
+    } finally {
+      await page.close();
+    }
+  });
 });

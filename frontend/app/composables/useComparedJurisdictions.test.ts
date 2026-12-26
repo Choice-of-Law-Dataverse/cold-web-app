@@ -81,4 +81,20 @@ describe("useComparedJurisdictions", () => {
     await nextTick();
     expect(window.location.search).toBe("");
   });
+
+  it("keeps the router's place in the history", async () => {
+    window.history.replaceState(
+      { position: 3, current: "/jurisdiction/BRA" },
+      "",
+    );
+    const compared = compare(ref(COUNTRIES));
+
+    compared.value = COUNTRIES.slice(2);
+    await nextTick();
+
+    expect(window.history.state).toEqual({
+      position: 3,
+      current: "/jurisdiction/BRA?compare=DEU#comparison",
+    });
+  });
 });
