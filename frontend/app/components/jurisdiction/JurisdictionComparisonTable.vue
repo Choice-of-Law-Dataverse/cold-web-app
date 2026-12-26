@@ -572,6 +572,7 @@ import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelect
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import type { JurisdictionOption } from "@/types/analyzer";
 
 const { openDrawer } = useEntityDrawer();
@@ -689,8 +690,7 @@ const jurisdictions = computed(() => {
   return [props.primaryJurisdiction, ...comparisonJurisdictions.value];
 });
 
-// Hard-coded questions to render in bold
-const BOLD_QUESTIONS = new Set(["03-PA", "07-PA", "08-PA", "09-FoC"]);
+const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
 
 const isBoldQuestion = (questionId: string) => {
   return BOLD_QUESTIONS.has(questionId);

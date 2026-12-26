@@ -593,6 +593,7 @@ import {
   useAnswersByJurisdictions,
   processAnswerText,
 } from "~/composables/useAnswers";
+import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { useJurisdictions } from "@/composables/useJurisdictions";
 import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelectMenu.vue";
@@ -701,7 +702,7 @@ const removeJurisdiction = (coldId?: string) => {
 
 const hasComparison = computed(() => comparisonJurisdictions.value.length > 0);
 
-const BOLD_QUESTIONS = new Set(["03-PA", "07-PA", "08-PA", "09-FoC"]);
+const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
 const isBoldQuestion = (questionColdId: string) =>
   BOLD_QUESTIONS.has(questionColdId);
 

@@ -2,7 +2,6 @@
   <div>
     <BaseDetailLayout
       table="Jurisdictions"
-      :page-heading="pageHeading"
       :loading="isLoading"
       :error="error"
       :data="data"
@@ -97,10 +96,6 @@ const route = useRoute();
 const coldId = ref((route.params.coldId as string).toUpperCase());
 
 const { data, isLoading, error } = useEntityData("/jurisdiction", coldId);
-
-const pageHeading = computed(() =>
-  data.value?.name ? `Choice of law in ${data.value.name}` : "",
-);
 
 const jurisdictionTitle = computed(() =>
   data.value?.name ? `Choice of law in ${data.value.name}` : null,
