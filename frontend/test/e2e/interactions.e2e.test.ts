@@ -141,6 +141,28 @@ describe("search", () => {
       await page.close();
     }
   });
+
+  it("opens a result from anywhere on its card", async () => {
+    const page = await createPage(undefined, {
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      await page.goto(url("/search?q=party+autonomy"), {
+        waitUntil: "hydration",
+      });
+
+      const card = page.locator("main article").first();
+      await card.waitFor({ state: "visible", timeout: 20000 });
+      await card.click({ position: { x: 8, y: 8 } });
+
+      await page
+        .locator('[data-testid="entity-drawer"]')
+        .waitFor({ state: "visible", timeout: 15000 });
+      expect(new URL(page.url()).pathname).toBe("/search");
+    } finally {
+      await page.close();
+    }
+  });
 });
 
 describe("jurisdiction comparison", () => {

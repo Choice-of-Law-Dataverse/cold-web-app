@@ -221,7 +221,20 @@ function open(event: MouseEvent) {
   text-wrap: pretty;
 }
 
-/* The whole card opens the record; links inside it stay above this layer */
+/*
+ * The whole card opens the record: the title's link covers it, which needs the
+ * link itself unpositioned (links are `relative` site-wide). Links inside the
+ * card stay above this layer.
+ */
+.result__title a {
+  position: static;
+}
+
+.result__title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .result__title a::after {
   content: "";
   position: absolute;
