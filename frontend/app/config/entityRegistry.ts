@@ -82,7 +82,7 @@ export interface RecordFields<Field extends string = string> {
   /** Long texts quoted verbatim from a source, shown as quotations */
   quoted?: Field[];
   /** Where the record's own text can be read */
-  source?: { pdfField: Field; pdfFolder: string; urlField: Field };
+  source?: { urlField: Field; pdf?: { field: Field; folder: string } };
 }
 
 export const UNTITLED_AWARD = "Award without a case number";
@@ -360,9 +360,8 @@ export const entityRegistry: Record<string, EntityConfig> = {
         "compatibility",
       ],
       source: {
-        pdfField: "sourcePdf",
-        pdfFolder: "domestic-instruments",
         urlField: "sourceUrl",
+        pdf: { field: "sourcePdf", folder: "domestic-instruments" },
       },
     },
     labelOverrides: { compatibility: "Compatible with" },
@@ -399,9 +398,8 @@ export const entityRegistry: Record<string, EntityConfig> = {
       byline: ["abbreviation"],
       facts: ["date"],
       source: {
-        pdfField: "attachment",
-        pdfFolder: "regional-instruments",
         urlField: "url",
+        pdf: { field: "attachment", folder: "regional-instruments" },
       },
     },
     titleKey: "title",
@@ -428,9 +426,8 @@ export const entityRegistry: Record<string, EntityConfig> = {
     record: {
       facts: ["date"],
       source: {
-        pdfField: "attachment",
-        pdfFolder: "international-instruments",
         urlField: "url",
+        pdf: { field: "attachment", folder: "international-instruments" },
       },
     },
     titleKey: "name",
@@ -503,7 +500,11 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Arbitral Rule",
     collection: "arbitral-rules",
     feedbackType: "arbitral_rule",
-    record: { byline: ["arbitralInstitution"], facts: ["inForceFrom"] },
+    record: {
+      byline: ["arbitralInstitution"],
+      facts: ["inForceFrom"],
+      source: { urlField: "officialSourceUrl" },
+    },
     labelOverrides: { setOfRules: "Set of Rules" },
     titleKey: "setOfRules",
     process: processArbitralRule,

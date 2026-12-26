@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import EntityContent from "./EntityContent.vue";
+import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
+import PdfLink from "@/components/ui/PdfLink.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import type { ProcessedEntity } from "@/config/entityRegistry";
 import { NO_RELATIONS } from "@/utils/relationFixtures";
@@ -62,6 +64,28 @@ describe("EntityContent", () => {
     expect(wrapper.get("dd a").attributes("href")).toBe(
       "https://example.org/scholar",
     );
+  });
+
+  it("links the official source, with a PDF only where the type has one", () => {
+    const address = "https://example.org/text";
+    const rule = mountRecord("/arbitral-rule", {
+      coldId: "AR-1",
+      setOfRules: "Arbitration Rules",
+      officialSourceUrl: address,
+    });
+    const instrument = mountRecord("/regional-instrument", {
+      coldId: "RI-1",
+      title: "Principles",
+      url: address,
+    });
+
+    for (const record of [rule, instrument]) {
+      expect(record.getComponent(SourceExternalLink).props("sourceUrl")).toBe(
+        address,
+      );
+    }
+    expect(rule.findComponent(PdfLink).exists()).toBe(false);
+    expect(instrument.findComponent(PdfLink).exists()).toBe(true);
   });
 
   it("titles the record below the page's own heading in the side panel", () => {

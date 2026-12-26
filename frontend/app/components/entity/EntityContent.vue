@@ -8,9 +8,10 @@
       <slot name="actions">
         <template v-if="source">
           <PdfLink
-            :pdf-field="source.pdf"
+            v-if="source.pdf"
+            :pdf-field="source.pdf.file"
             :record-id="data.coldId ?? ''"
-            :folder-name="source.folder"
+            :folder-name="source.pdf.folder"
             label="Read the text (PDF)"
           />
           <SourceExternalLink
@@ -86,11 +87,11 @@ const texts = computed(() => [
 const source = computed(() => {
   const config = fields.value.source;
   if (!config) return undefined;
+  const { urlField, pdf } = config;
   const record = props.data as Record<string, unknown>;
   return {
-    pdf: record[config.pdfField],
-    folder: config.pdfFolder,
-    url: fieldText(props.data, config.urlField),
+    url: fieldText(props.data, urlField),
+    pdf: pdf && { file: record[pdf.field], folder: pdf.folder },
   };
 });
 </script>
