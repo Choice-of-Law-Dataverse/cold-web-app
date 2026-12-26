@@ -2,6 +2,7 @@ import { computed, type Ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import type createClient from "openapi-fetch";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import { useServerPrefetch } from "@/composables/useServerPrefetch";
 import type { TableName, TableDetailMap } from "@/types/api";
 import type { paths } from "@/types/api-schema";
@@ -20,7 +21,7 @@ async function fetchRecordDetails<
   const { data, error } = await client.GET("/search/details", {
     params: { query: { table, id: String(id) } },
   });
-  if (error) throw error;
+  if (error) throw toApiError(error, "Failed to load record");
   const raw = data as unknown as TableDetailMap[T];
   return process ? process(raw) : (raw as unknown as TProcessed);
 }

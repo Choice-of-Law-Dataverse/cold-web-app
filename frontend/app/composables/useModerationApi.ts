@@ -1,4 +1,5 @@
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { components } from "@/types/api-schema";
 
 type StatusMessage = components["schemas"]["StatusMessage"];
@@ -22,8 +23,8 @@ export function useModerationApi() {
     const { data, error } = await client.GET(
       "/suggestions/moderation/summary" as never,
     );
-    if (error || !data) throw error ?? new Error("Failed to fetch summary");
-    return data as ModerationSummaryItem[];
+    if (error || !data) throw toApiError(error, "Failed to fetch summary");
+    return data;
   };
 
   const listPendingSuggestions = async (
@@ -39,7 +40,7 @@ export function useModerationApi() {
         },
       },
     );
-    if (error || !data) throw error ?? new Error("Failed to fetch suggestions");
+    if (error || !data) throw toApiError(error, "Failed to fetch suggestions");
     return data;
   };
 
@@ -55,7 +56,7 @@ export function useModerationApi() {
         },
       },
     );
-    if (error || !data) throw error ?? new Error("Failed to fetch suggestion");
+    if (error || !data) throw toApiError(error, "Failed to fetch suggestion");
     return data;
   };
 
@@ -71,8 +72,7 @@ export function useModerationApi() {
         },
       },
     );
-    if (error || !data)
-      throw error ?? new Error("Failed to approve suggestion");
+    if (error || !data) throw toApiError(error, "Failed to approve suggestion");
     return data;
   };
 
@@ -88,7 +88,7 @@ export function useModerationApi() {
         },
       },
     );
-    if (error || !data) throw error ?? new Error("Failed to reject suggestion");
+    if (error || !data) throw toApiError(error, "Failed to reject suggestion");
     return data;
   };
 
@@ -104,7 +104,7 @@ export function useModerationApi() {
         },
       },
     );
-    if (error || !data) throw error ?? new Error("Failed to delete suggestion");
+    if (error || !data) throw toApiError(error, "Failed to delete suggestion");
     return data;
   };
 

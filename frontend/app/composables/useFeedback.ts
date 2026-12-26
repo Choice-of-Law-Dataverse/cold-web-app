@@ -1,5 +1,6 @@
 import { ref } from "vue";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { components } from "@/types/api-schema";
 
 type FeedbackPayload = components["schemas"]["FeedbackSubmit"];
@@ -15,7 +16,7 @@ export function useFeedback() {
       const { error } = await client.POST("/feedback", {
         body: payload,
       });
-      if (error) throw error;
+      if (error) throw toApiError(error, "Please try again later.");
       toast.add({
         title: "Feedback submitted",
         description: "Thank you for your feedback!",

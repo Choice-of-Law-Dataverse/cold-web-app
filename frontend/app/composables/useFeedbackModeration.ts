@@ -1,4 +1,5 @@
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { components } from "@/types/api-schema";
 
 type FeedbackPendingItem = components["schemas"]["FeedbackPendingItem"];
@@ -14,7 +15,7 @@ export function useFeedbackModeration() {
 
   async function listPending(): Promise<FeedbackPendingItem[]> {
     const { data, error } = await client.GET("/feedback/pending");
-    if (error || !data) throw error ?? new Error("Failed to fetch feedback");
+    if (error || !data) throw toApiError(error, "Failed to fetch feedback");
     return data;
   }
 
@@ -23,7 +24,7 @@ export function useFeedbackModeration() {
       params: { path: { feedback_id: feedbackId } },
     });
     if (error || !data)
-      throw error ?? new Error("Failed to fetch feedback detail");
+      throw toApiError(error, "Failed to fetch feedback detail");
     return data;
   }
 
@@ -36,7 +37,7 @@ export function useFeedbackModeration() {
       body: { moderationStatus: status },
     });
     if (error || !data)
-      throw error ?? new Error("Failed to update feedback status");
+      throw toApiError(error, "Failed to update feedback status");
     return data;
   }
 

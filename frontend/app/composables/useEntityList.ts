@@ -1,6 +1,7 @@
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import { useServerPrefetch } from "@/composables/useServerPrefetch";
 import type { components } from "@/types/api-schema";
 
@@ -56,6 +57,7 @@ export function useEntityList<S extends EntitySlug>(
   params: UseEntityListParams = {},
 ) {
   const { client } = useApiClient();
+  const { enabled } = params;
 
   const query = useQuery({
     queryKey: computed(() => [
@@ -84,10 +86,9 @@ export function useEntityList<S extends EntitySlug>(
           },
         },
       });
-      if (error || !data)
-        throw error ?? new Error("Empty entity list response");
+      if (error || !data) throw toApiError(error, "Empty entity list response");
       return {
-        items: data.items as EntityRelationMap[S][],
+        items: data.items,
         total: data.total,
         page: data.page,
         pageSize: data.pageSize,
@@ -95,9 +96,7 @@ export function useEntityList<S extends EntitySlug>(
     },
     placeholderData: keepPreviousData,
     enabled:
-      params.enabled !== undefined
-        ? computed(() => toValue(params.enabled!))
-        : undefined,
+      enabled !== undefined ? computed(() => toValue(enabled)) : undefined,
   });
 
   useServerPrefetch(query.suspense);

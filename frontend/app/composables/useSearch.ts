@@ -2,6 +2,7 @@ import { computed, type Ref } from "vue";
 import { useInfiniteQuery } from "@tanstack/vue-query";
 import type createClient from "openapi-fetch";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { SearchParams, SearchResponse } from "@/types/api";
 import type { paths } from "@/types/api-schema";
 
@@ -42,7 +43,7 @@ const fetchSearchResults = async (
     },
   });
 
-  if (error) throw error;
+  if (error) throw toApiError(error, "Search failed");
 
   return {
     results: data.results,

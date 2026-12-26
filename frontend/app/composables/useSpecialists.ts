@@ -1,6 +1,7 @@
 import type { Ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type { components } from "@/types/api-schema";
 
 export type Specialist = components["schemas"]["SpecialistResponse"];
@@ -17,7 +18,7 @@ async function fetchSpecialists(
       },
     },
   );
-  if (error || !data) throw error ?? new Error("No data returned");
+  if (error || !data) throw toApiError(error, "No data returned");
   return data;
 }
 

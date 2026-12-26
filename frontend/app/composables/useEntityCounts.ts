@@ -1,6 +1,7 @@
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import { useServerPrefetch } from "@/composables/useServerPrefetch";
 
 export type EntityCountKey =
@@ -39,8 +40,8 @@ export function useEntityCounts(
           },
         },
       });
-      if (error) throw error;
-      return (data.counts ?? {}) as EntityCounts;
+      if (error) throw toApiError(error, "Failed to load entity counts");
+      return data.counts ?? {};
     },
   });
 
