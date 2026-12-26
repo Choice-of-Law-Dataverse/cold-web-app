@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef } from "vue";
+import FooterFlag from "@/components/layout/FooterFlag.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
 import { useFooterOverlap } from "@/composables/useFooterOverlap";
 import { aboutNavLinks, learnNavLinks } from "@/config/navigation";
@@ -49,11 +50,7 @@ const currentYear = new Date().getFullYear();
       >
         <!-- Left: Flag + Title -->
         <div class="flex items-center gap-4">
-          <img
-            src="https://assets.cold.global/assets/cold_flag_footer.svg"
-            class="h-12 w-auto sm:h-14"
-            alt="Choice of Law Dataverse flag"
-          />
+          <FooterFlag class="h-12 w-auto sm:h-14" />
           <h2 class="footer-title leading-tight text-pretty">
             Choice of Law Dataverse
           </h2>
