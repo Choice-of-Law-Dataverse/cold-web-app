@@ -12,11 +12,12 @@
       <div v-for="(comparison, index) in comparisons" :key="index">
         <NuxtLink
           :to="`/jurisdiction/${comparison.left}?compare=${comparison.right}#questions-and-answers`"
-          class="block no-underline"
+          class="comparison-link block no-underline"
         >
           <div class="comparison-row">
             <div class="comparison-side">
               <JurisdictionFlag
+                class="comparison-flag"
                 :iso3="comparison.left"
                 size="lg"
                 :alt="`${comparison.left} flag`"
@@ -28,6 +29,7 @@
 
             <div class="comparison-side">
               <JurisdictionFlag
+                class="comparison-flag"
                 :iso3="comparison.right"
                 size="lg"
                 :alt="`${comparison.right} flag`"
@@ -83,5 +85,26 @@ withDefaults(
 
 .comparison-vs {
   @apply text-sm font-medium text-gray-400;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .comparison-flag,
+  .comparison-vs {
+    transition: transform 520ms var(--motion-spring);
+  }
+
+  .comparison-link:is(:hover, :focus-visible) {
+    .comparison-side:first-child .comparison-flag {
+      transform: translateX(52px) rotate(7deg);
+    }
+
+    .comparison-side:last-child .comparison-flag {
+      transform: translateX(-52px) rotate(-7deg);
+    }
+
+    .comparison-vs {
+      transform: translateY(12px);
+    }
+  }
 }
 </style>
