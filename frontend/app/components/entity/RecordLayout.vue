@@ -87,11 +87,12 @@ const isLong = computed(
 
 <style scoped>
 /*
- * Besides the title, a record uses two text sizes: one for reading and a small
- * one for facts, lists and, in semibold, section titles.
+ * Besides the title, a record uses a small size for facts, lists and, in
+ * semibold, section titles. Its texts have that size too in a narrow record,
+ * and a slightly larger one on a wide page.
  */
 .record {
-  --prose-size: 0.9375rem;
+  --prose-size: 0.875rem;
   --small-size: 0.875rem;
   container-type: inline-size;
   width: 100%;
@@ -192,7 +193,7 @@ const isLong = computed(
 
 @container (min-width: 36rem) {
   .record > * {
-    --prose-size: 1.0625rem;
+    --prose-size: 0.9375rem;
   }
 
   .record__heading {
@@ -220,7 +221,6 @@ const isLong = computed(
   }
 
   .record__quick-look {
-    --prose-size: 0.9375rem;
     grid-row: 1;
     grid-column: 2;
   }
