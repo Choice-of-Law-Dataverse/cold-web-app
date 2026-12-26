@@ -155,7 +155,6 @@ async function handleStatus(status: "reviewed" | "dismissed") {
       color: "success",
       duration: 3000,
     });
-    navigateTo("/moderation/feedback");
   } catch (err: unknown) {
     toast.add({
       title: "Error",
@@ -164,7 +163,9 @@ async function handleStatus(status: "reviewed" | "dismissed") {
       duration: 3000,
     });
     updating.value = false;
+    return;
   }
+  await navigateTo("/moderation/feedback");
 }
 </script>
 
