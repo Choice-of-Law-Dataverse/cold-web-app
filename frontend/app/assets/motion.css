@@ -3,10 +3,6 @@
   --motion-drawer-duration: 320ms;
 }
 
-.main-content {
-  transition: margin-right var(--motion-drawer-duration) var(--motion-ease);
-}
-
 .main-content__inner {
   transition: padding-right var(--motion-drawer-duration) var(--motion-ease);
 }
@@ -20,9 +16,9 @@
   pointer-events: none;
 }
 
-/* A panel docked beside a record has page to its right, so it fades in place */
-@media (min-width: 85.5rem) {
-  body:has(.main-content .reading-column) .entity-drawer-panel {
+/* The docked panel has page to its right, so it fades in place */
+@media (min-width: 640px) {
+  .entity-drawer-panel {
     --drawer-offset: 1.5rem;
     --drawer-hidden-opacity: 0;
   }
@@ -33,7 +29,6 @@
   overflow-anchor: none;
 }
 
-.surface-transition .main-content,
 .surface-transition .main-content__inner {
   transition: none;
 }

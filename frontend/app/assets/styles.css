@@ -543,30 +543,23 @@ textarea,
   clip-path: inset(calc(var(--nav-height) - var(--panel-top)) -4rem -4rem);
 }
 
-/* The page makes room for the open side panel at the window's right edge */
-@media (min-width: 640px) {
-  .main-content--beside-panel {
-    margin-right: var(--panel-width);
-  }
-}
-
 /*
- * A window that fits the whole container docks the panel right beside a record,
- * instead of leaving it at the far edge of a wide screen. The width is the
- * container plus the page's own side padding.
+ * The open side panel takes the right end of the page's container, on every page
+ * and at every width that shows a panel, so it lines up with the navigation and
+ * the page's left edge stays where it was. Its distance from the window is that
+ * of the container: the page's side padding, or more on a wide screen.
  */
-@media (min-width: 85.5rem) {
-  .main-content--beside-panel:has(.reading-column) {
-    margin-right: 0;
-  }
-
-  .main-content--beside-panel:has(.reading-column) .main-content__inner {
+@media (min-width: 640px) {
+  .main-content--beside-panel .main-content__inner {
     padding-right: calc(var(--panel-width) + var(--gutter-width));
   }
 
-  body:has(.main-content .reading-column) .entity-drawer-panel {
-    right: calc((100% - var(--container-width)) / 2);
-    border-radius: var(--radius-xl);
+  .entity-drawer-panel {
+    right: max(
+      var(--gutter-width),
+      (100% - var(--container-width)) / 2
+    ) !important;
+    border-radius: var(--radius-xl) !important;
   }
 }
 
