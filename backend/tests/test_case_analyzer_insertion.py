@@ -3,6 +3,9 @@
 Test case analyzer suggestion insertion into Court_Decisions table.
 """
 
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -10,7 +13,25 @@ import sqlalchemy as sa
 from sqlalchemy.orm import sessionmaker
 
 from app.services.moderation_writer import MainDBWriter
-from app.services.suggestion_approval import prepare_nocodb_data
+from app.services.suggestion_approval import normalize_case_analyzer_payload, prepare_nocodb_data
+
+type PayloadBuilder = Callable[..., dict[str, Any]]
+
+SUBMITTED_AT = datetime(2026, 4, 26, 19, 18, 49, 906107, tzinfo=UTC)
+
+
+def _nocodb_data_for(payload: dict[str, Any]) -> dict[str, Any]:
+    writer = MainDBWriter.__new__(MainDBWriter)
+    normalized = normalize_case_analyzer_payload(payload, {"id": 1, "created_at": SUBMITTED_AT})
+    return prepare_nocodb_data(writer, writer.prepare_case_analyzer_for_court_decisions(normalized))
+
+
+def _new_format(**dates: Any) -> dict[str, Any]:
+    return {"abstract": "Abstract", **dates}
+
+
+def _old_format(**dates: Any) -> dict[str, Any]:
+    return {"data": {"abstract": "Abstract", **dates}}
 
 
 class TestCaseAnalyzerInsertion:
@@ -192,6 +213,42 @@ class TestCaseAnalyzerInsertion:
             "Case Citation": "Example",
             "Court's Position": "Position",
         }
+
+
+@pytest.mark.parametrize("build_payload", [_new_format, _old_format])
+class TestDecisionDate:
+    """The date sent to NocoDB is the decision date, never the submission time."""
+
+    @pytest.mark.parametrize(
+        "dates",
+        [{}, {"decision_date": None}, {"decision_date": "", "date_edited": "  "}],
+    )
+    def test_date_is_not_sent_without_a_decision_date(self, build_payload: PayloadBuilder, dates: dict[str, Any]):
+        assert _nocodb_data_for(build_payload(**dates)) == {"Abstract": "Abstract"}
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "decision_date",
+            "date_of_judgment",
+            "date",
+            "decision_date_edited",
+            "date_of_judgment_edited",
+            "date_edited",
+        ],
+    )
+    def test_decision_date_is_sent(self, build_payload: PayloadBuilder, key: str):
+        assert _nocodb_data_for(build_payload(**{key: "2025-12-11"}))["Date"] == "2025-12-11"
+
+    def test_edited_decision_date_wins(self, build_payload: PayloadBuilder):
+        payload = build_payload(decision_date="2025-12-10", date_edited="2025-12-11")
+
+        assert _nocodb_data_for(payload)["Date"] == "2025-12-11"
+
+    def test_blank_edited_date_does_not_hide_the_decision_date(self, build_payload: PayloadBuilder):
+        payload = build_payload(decision_date_edited="", decision_date="2025-12-11")
+
+        assert _nocodb_data_for(payload)["Date"] == "2025-12-11"
 
 
 if __name__ == "__main__":

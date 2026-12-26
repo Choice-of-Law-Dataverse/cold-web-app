@@ -221,6 +221,7 @@ export function buildCaseAnalyzerPayload(
 ): CaseAnalyzerSuggestionPayload {
   const payload: CaseAnalyzerSuggestionPayload = {
     case_citation: sanitizeAnalyzerField(editedPayload.caseCitation),
+    decision_date: sanitizeAnalyzerField(editedPayload.decisionDate),
     jurisdiction: sanitizeAnalyzerField(editedPayload.jurisdiction),
     choice_of_law_sections: sanitizeAnalyzerField(
       editedPayload.choiceOfLawSections,
