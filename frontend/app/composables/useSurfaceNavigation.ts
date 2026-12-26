@@ -43,14 +43,19 @@ export function useSurfaceNavigation() {
     if (click !== latestClick) return;
     if (router.currentRoute.value.fullPath !== origin) return;
 
+    const destination = destinationFor(url);
+    const isOtherPage = url.pathname !== window.location.pathname;
+    const leaving = isOtherPage
+      ? (document.querySelector(destination) ?? undefined)
+      : undefined;
     await transitionSurface(
       isLoaded ? source : null,
       () => {
         beforeNavigate?.();
         return router.push(href);
       },
-      destinationFor(url),
-      { scrollToDestination: !!url.hash },
+      destination,
+      { scrollToDestination: !!url.hash, leaving },
     );
   }
 

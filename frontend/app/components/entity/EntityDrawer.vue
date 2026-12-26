@@ -66,7 +66,7 @@
                 size="md"
                 aria-label="Close"
                 class="drawer-header__icon-btn"
-                @click="closeDrawer"
+                @click="closeIntoPage"
               />
             </div>
           </div>
@@ -81,7 +81,7 @@
               variant="ghost"
               size="xs"
               class="drawer-header__fullpage"
-              @click="closeDrawer"
+              @click="openFullPage"
             >
               Full page
             </UButton>
@@ -128,11 +128,16 @@ import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useRecordTags } from "@/composables/useRecordTags";
 import { useRecordStepMotion } from "@/composables/useRecordStepMotion";
+import { useSurfaceNavigation } from "@/composables/useSurfaceNavigation";
+import { DRAWER_PANEL_CLASS } from "@/config/surfaceSelectors";
+import { findRecordEntry, findRecordLink } from "@/utils/recordOnPage";
+import { transitionSurface } from "@/utils/surfaceTransition";
 import { listStep } from "@/utils/listStep";
 import { getTypeColorClass } from "@/config/entityRegistry";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
 
 const route = useRoute();
+const { navigateFromElement } = useSurfaceNavigation();
 const {
   isOpen,
   entity: selectedEntity,
@@ -215,6 +220,38 @@ const fullPagePath = computed(() => {
   const bp = entity.value.basePath;
   return id.startsWith("/") ? id : `${bp}/${id}`;
 });
+
+function panelAround(event: MouseEvent): HTMLElement | null {
+  return event.target instanceof Element
+    ? event.target.closest<HTMLElement>(`.${DRAWER_PANEL_CLASS}`)
+    : null;
+}
+
+/** Folds the panel into the row its record is listed in, if that is in sight. */
+async function closeIntoPage(event: MouseEvent) {
+  const path = fullPagePath.value;
+  if (!findRecordEntry(path)) {
+    closeDrawer();
+    return;
+  }
+  await transitionSurface(
+    panelAround(event),
+    closeDrawer,
+    () => findRecordEntry(path),
+    { fixedHeight: true, patience: 100 },
+  );
+  if (!isOpen.value) findRecordLink(path)?.focus({ preventScroll: true });
+}
+
+function openFullPage(event: MouseEvent) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  return navigateFromElement(
+    panelAround(event),
+    fullPagePath.value,
+    closeDrawer,
+  );
+}
 
 const hasDetailPage = computed(() => config.value?.hasDetailPage !== false);
 

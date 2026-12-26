@@ -30,6 +30,13 @@ vi.mock("@/composables/useJurisdictions", () => ({
   }),
 }));
 
+const { navigateFromElement } = vi.hoisted(() => ({
+  navigateFromElement: vi.fn(),
+}));
+vi.mock("@/composables/useSurfaceNavigation", () => ({
+  useSurfaceNavigation: () => ({ navigateFromElement }),
+}));
+
 describe("EntityDrawer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -147,6 +154,35 @@ describe("EntityDrawer", () => {
     await closeBtn.trigger("click");
 
     expect(mockCloseDrawer).toHaveBeenCalled();
+  });
+
+  it("widens into the full page, and leaves a new tab to the browser", async () => {
+    const closeDrawer = vi.fn();
+    const wrapper = mountComponent(
+      {
+        isOpen: ref(true),
+        entity: ref({
+          coldId: "CD-1",
+          table: "Court Decisions" as const,
+          basePath: "/court-decision",
+        }),
+        closeDrawer,
+      },
+      { config: computed(() => getEntityConfig("/court-decision")) },
+    );
+    const fullPage = wrapper.findComponent(
+      '[leading-icon="i-lucide-maximize"]',
+    );
+
+    await fullPage.trigger("click", { metaKey: true });
+    expect(navigateFromElement).not.toHaveBeenCalled();
+
+    await fullPage.trigger("click");
+    expect(navigateFromElement).toHaveBeenCalledWith(
+      null,
+      "/court-decision/CD-1",
+      closeDrawer,
+    );
   });
 
   it("shows loading bar when isLoading is true", () => {

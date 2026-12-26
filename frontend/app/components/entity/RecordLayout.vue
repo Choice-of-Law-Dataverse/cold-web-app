@@ -3,9 +3,12 @@
     <header>
       <div class="record__heading" :class="{ 'record__heading--long': isLong }">
         <slot name="before-title" />
-        <component :is="inDrawer ? 'h2' : 'h1'" class="record__title">{{
-          title
-        }}</component>
+        <component
+          :is="inDrawer ? 'h2' : 'h1'"
+          class="record__title"
+          data-record-title
+          >{{ title }}</component
+        >
       </div>
       <p v-if="byline" class="record__byline">{{ byline }}</p>
       <RecordThemes :title="title" />

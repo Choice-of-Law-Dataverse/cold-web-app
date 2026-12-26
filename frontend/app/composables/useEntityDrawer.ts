@@ -1,6 +1,7 @@
 import { ref, computed, inject, type InjectionKey, type Ref } from "vue";
 import type { TableName } from "@/types/api";
 import { transitionSurface } from "@/utils/surfaceTransition";
+import { useSurfaceNavigation } from "@/composables/useSurfaceNavigation";
 import { SURFACE_DESTINATIONS } from "@/config/surfaceSelectors";
 
 export const IN_ENTITY_DRAWER_KEY: InjectionKey<boolean> =
@@ -40,6 +41,13 @@ const isOpen = ref(false);
 const entity = ref<DrawerEntity | null>(null);
 const history = ref<DrawerEntity[]>([]);
 
+/** Sets the navigation up on the click, as most record links are never used. */
+function openPageFrom(source: EventTarget, path: string): Promise<void> {
+  return useNuxtApp().runWithContext(() =>
+    useSurfaceNavigation().navigateFromElement(source, path),
+  );
+}
+
 export function useEntityDrawer() {
   const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
   const canGoBack = computed(() => history.value.length > 0);
@@ -61,7 +69,8 @@ export function useEntityDrawer() {
   ): Promise<void> {
     if (!forceDrawer && window.innerWidth < MIN_WIDTH_BESIDE_PANEL) {
       const path = coldId.startsWith("/") ? coldId : `${basePath}/${coldId}`;
-      await navigateTo(path);
+      if (source) await openPageFrom(source, path);
+      else await navigateTo(path);
       return;
     }
     if (!isOpen.value && source) {

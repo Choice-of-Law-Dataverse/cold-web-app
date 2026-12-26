@@ -45,7 +45,7 @@
   transition: none;
 }
 
-.surface-transition .entity-drawer-panel[data-state="open"],
+.surface-transition .entity-drawer-panel[data-state],
 .entity-drawer-panel[data-surface-entered][data-state="open"] {
   animation: none;
 }
@@ -60,6 +60,18 @@
   height: var(--surface-height);
   will-change: transform, clip-path;
   background: white;
+}
+
+::view-transition-group(selected-title) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--motion-ease);
+}
+
+::view-transition-old(selected-title),
+::view-transition-new(selected-title) {
+  width: auto;
+  height: 100%;
+  animation-duration: 160ms;
 }
 
 ::view-transition-old(root),

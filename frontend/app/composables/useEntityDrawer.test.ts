@@ -7,6 +7,17 @@ import { useEntityDrawer, IN_ENTITY_DRAWER_KEY } from "./useEntityDrawer";
 const mockNavigateTo = vi.fn();
 vi.stubGlobal("navigateTo", mockNavigateTo);
 
+vi.stubGlobal("useNuxtApp", () => ({
+  runWithContext: <T>(run: () => T) => run(),
+}));
+
+const { navigateFromElement } = vi.hoisted(() => ({
+  navigateFromElement: vi.fn(),
+}));
+vi.mock("@/composables/useSurfaceNavigation", () => ({
+  useSurfaceNavigation: () => ({ navigateFromElement }),
+}));
+
 describe("useEntityDrawer", () => {
   let originalInnerWidth: number;
 
@@ -74,6 +85,19 @@ describe("useEntityDrawer", () => {
 
     expect(isOpen.value).toBe(false);
     expect(mockNavigateTo).toHaveBeenCalledWith("/court-decision/123");
+  });
+
+  it("opens the page out of the row in a narrow window", async () => {
+    window.innerWidth = 500;
+    const { openDrawer } = setupDrawer(false);
+    const source = document.createElement("tr");
+
+    await openDrawer("123", "Court Decisions", "/court-decision", { source });
+
+    expect(navigateFromElement).toHaveBeenCalledWith(
+      source,
+      "/court-decision/123",
+    );
   });
 
   it("opens drawer in a narrow window if forceDrawer is true", async () => {

@@ -4,27 +4,44 @@ import { SURFACE_TRANSITION_CLASS } from "@/config/surfaceSelectors";
 let activeTransition: ViewTransition | undefined;
 let latestRequest = 0;
 
-function waitForSurface(selector: string): Promise<HTMLElement | null> {
-  const existing = document.querySelector<HTMLElement>(selector);
-  if (existing) return Promise.resolve(existing);
+const POLL_MS = 16;
+const TITLE = "[data-record-title]";
 
-  return new Promise((resolve) => {
-    const finish = (element: HTMLElement | null) => {
-      observer.disconnect();
-      window.clearTimeout(timeout);
-      resolve(element);
-    };
-    const observer = new MutationObserver(() => {
-      const element = document.querySelector<HTMLElement>(selector);
-      if (element) finish(element);
+type Destination = string | (() => HTMLElement | null);
+
+async function waitForSurface(
+  destination: Destination,
+  leaving: Element | undefined,
+  patience: number,
+): Promise<HTMLElement | null> {
+  const deadline = performance.now() + patience;
+  while (true) {
+    const element =
+      typeof destination === "string"
+        ? document.querySelector<HTMLElement>(destination)
+        : destination();
+    if (element && element !== leaving) return element;
+    if (performance.now() >= deadline) return null;
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, POLL_MS);
     });
-    const timeout = window.setTimeout(() => finish(null), 1000);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-    });
-  });
+  }
+}
+
+/** The title of a surface, when it stands whole on one line. */
+function movableTitle(surface: HTMLElement): HTMLElement | null {
+  const title = surface.querySelector<HTMLElement>(TITLE);
+  if (!title || title.scrollWidth > title.clientWidth) return null;
+  const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight);
+  return title.clientHeight < lineHeight * 1.5 ? title : null;
+}
+
+function nameElement(element: HTMLElement, name: string): () => void {
+  const original = element.style.viewTransitionName;
+  element.style.viewTransitionName = name;
+  return () => {
+    element.style.viewTransitionName = original;
+  };
 }
 
 function scrollBelowNav(target: HTMLElement) {
@@ -60,12 +77,16 @@ function computeGeometry(
 interface TransitionOptions {
   scrollToDestination?: boolean;
   fixedHeight?: boolean;
+  /** A surface that matches the destination but belongs to the page being left. */
+  leaving?: Element;
+  /** How long to look for the destination, in milliseconds. */
+  patience?: number;
 }
 
 export async function transitionSurface(
   source: EventTarget | null | undefined,
   update: () => unknown | Promise<unknown>,
-  destination: string,
+  destination: Destination,
   options: TransitionOptions = {},
 ) {
   const request = ++latestRequest;
@@ -85,9 +106,10 @@ export async function transitionSurface(
     return;
   }
 
-  const sourceName = source.style.viewTransitionName;
   const sourceRect = source.getBoundingClientRect();
-  let restoreTarget = () => {};
+  const sourceTitle = movableTitle(source);
+  const titleText = sourceTitle?.textContent?.trim();
+  const restoreTarget: Array<() => void> = [];
   const geometryProperties = new Map<string, string>();
   const setGeometry = (name: string, value: string) => {
     geometryProperties.set(
@@ -97,24 +119,29 @@ export async function transitionSurface(
     document.documentElement.style.setProperty(name, value);
   };
   document.documentElement.classList.add(SURFACE_TRANSITION_CLASS);
-  source.style.viewTransitionName = "selected-surface";
+  const restoreSource = [nameElement(source, "selected-surface")];
+  if (sourceTitle)
+    restoreSource.push(nameElement(sourceTitle, "selected-title"));
+  const restore = (names: Array<() => void>) => {
+    for (const undo of names.splice(0)) undo();
+  };
 
   try {
     const transition = document.startViewTransition(async () => {
-      source.style.viewTransitionName = sourceName;
+      restore(restoreSource);
       if (request !== latestRequest) return;
       await update();
       await nextTick();
       if (request !== latestRequest) return;
-      const target = await waitForSurface(destination);
+      const target = await waitForSurface(
+        destination,
+        options.leaving,
+        options.patience ?? 1000,
+      );
       if (!target || request !== latestRequest) {
         activeTransition?.skipTransition();
         return;
       }
-      const targetName = target.style.viewTransitionName;
-      restoreTarget = () => {
-        target.style.viewTransitionName = targetName;
-      };
       if (options.scrollToDestination) scrollBelowNav(target);
       const targetRect = target.getBoundingClientRect();
       const targetHeight = options.fixedHeight
@@ -128,14 +155,17 @@ export async function transitionSurface(
         setGeometry(name, value);
       }
       target.dataset.surfaceEntered = "true";
-      target.style.viewTransitionName = "selected-surface";
+      restoreTarget.push(nameElement(target, "selected-surface"));
+      const targetTitle = movableTitle(target);
+      if (targetTitle && targetTitle.textContent?.trim() === titleText)
+        restoreTarget.push(nameElement(targetTitle, "selected-title"));
     });
     activeTransition = transition;
     void transition.ready.catch(() => {});
     await transition.finished;
   } finally {
-    source.style.viewTransitionName = sourceName;
-    restoreTarget();
+    restore(restoreSource);
+    restore(restoreTarget);
     for (const [name, value] of geometryProperties) {
       if (value) document.documentElement.style.setProperty(name, value);
       else document.documentElement.style.removeProperty(name);

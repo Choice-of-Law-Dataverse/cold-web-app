@@ -1,6 +1,7 @@
 <template>
   <article
     ref="card"
+    data-record-entry
     class="result"
     :class="[typeColorClass, { 'result--current': isCurrent }]"
   >
@@ -13,6 +14,7 @@
           <a
             :href="href"
             :aria-current="isCurrent ? 'true' : undefined"
+            data-record-title
             @click="open"
             >{{ title }}</a
           >

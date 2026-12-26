@@ -19,7 +19,7 @@
       <div class="entity-list-table__body">
         <UTable :columns="utableColumns" :data="props.rows" :ui="utableUi">
           <template
-            v-for="col in props.columns"
+            v-for="(col, index) in props.columns"
             #[`${col.key}-cell`]="{ row }"
             :key="col.key"
           >
@@ -44,6 +44,7 @@
             >
               <slot :name="`cell-${col.key}`" :row="row.original" :column="col">
                 <span
+                  :data-record-title="index === 0 || undefined"
                   class="text-cold-night block overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap"
                 >
                   {{ row.original[col.key] || "—" }}
