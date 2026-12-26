@@ -30,6 +30,15 @@ NOCO_API_FIELD_TITLES = {
     "Relevant_Facts": "Relevant Facts",
 }
 
+DECISION_DATE_KEYS = (
+    "decision_date_edited",
+    "date_of_judgment_edited",
+    "date_edited",
+    "decision_date",
+    "date_of_judgment",
+    "date",
+)
+
 
 def norm_key_map(d: dict[str, Any]) -> dict[str, Any]:
     """Return a case- and punctuation-insensitive key map for convenient lookup."""
@@ -49,6 +58,18 @@ def first_match(d: dict[str, Any], *keys: str) -> Any:
         nk = "".join(ch.lower() for ch in k if ch.isalnum())
         if nk in km:
             return km[nk]
+    return None
+
+
+def find_decision_date(fields: dict[str, Any]) -> Any:
+    """Return the submitted decision date, edited values first, or None when every date field is blank.
+
+    The submission time is never a substitute: it would be published as the date of the court decision.
+    """
+    for key in DECISION_DATE_KEYS:
+        value = first_match(fields, key)
+        if value is not None and str(value).strip():
+            return value
     return None
 
 
@@ -93,11 +114,7 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     # Get jurisdiction info from raw_data.jurisdiction if available
     jurisdiction_info = raw_data_parsed.get("jurisdiction", {}) or {}
 
-    # Date: from created_at
-    created_at = item.get("created_at")
-    if created_at and hasattr(created_at, "isoformat"):
-        created_at = created_at.isoformat()
-    result["date"] = created_at
+    result["date"] = find_decision_date(submitted_data)
 
     # Jurisdiction (precise) - in new format, 'jurisdiction' field IS the precise jurisdiction
     # Fall back to raw_data.jurisdiction or item's analyzer.jurisdiction.result data
@@ -262,19 +279,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
             return None
         return val
 
-    # Date: prefer decision date; fallback to row created_at
-    decision_date = pref(
-        "decision_date_edited",
-        "decision_date",
-        "date_of_judgment_edited",
-        "date_of_judgment",
-        "date_edited",
-        "date",
-    )
-    created_at = item.get("created_at")
-    if created_at and hasattr(created_at, "isoformat"):
-        created_at = created_at.isoformat()
-    result["date"] = decision_date or created_at
+    result["date"] = find_decision_date(data_obj)
 
     # Jurisdiction (precise)
     result["jurisdiction"] = pref("precise_jurisdiction_edited", "precise_jurisdiction")
