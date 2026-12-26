@@ -24,7 +24,20 @@
           link-base="/court-decision"
           :total="data?.total"
           :loading="isFetching"
-        />
+        >
+          <template #cell-caseTitle="{ row }">
+            <span
+              data-record-title
+              class="text-cold-night block truncate text-sm font-medium"
+            >
+              <template v-if="row.caseTitle">{{ row.caseTitle }}</template>
+              <template v-else>
+                <span class="sm:hidden">{{ row.mobileTitle || "—" }}</span>
+                <span class="max-sm:hidden">—</span>
+              </template>
+            </span>
+          </template>
+        </EntityListTable>
       </div>
     </template>
   </BaseDetailLayout>
@@ -39,6 +52,7 @@ import EntityListTable, {
 } from "@/components/entity-list/EntityListTable.vue";
 import { useEntityList } from "@/composables/useEntityList";
 import { useEntityListState } from "@/composables/useEntityListState";
+import { courtDecisionTitle } from "@/utils/courtDecisionTitle";
 import { formatDate, sanitizeCell } from "@/utils/format";
 
 useSeoMeta({
@@ -64,7 +78,8 @@ const { data, isLoading, isFetching } = useEntityList("court-decisions", {
 
 const rows = computed(() =>
   (data.value?.items ?? []).map((item) => ({
-    caseTitle: sanitizeCell(item.caseTitle),
+    caseTitle: courtDecisionTitle(item.caseTitle),
+    mobileTitle: courtDecisionTitle(item.caseTitle, item.caseCitation),
     caseCitation: sanitizeCell(item.caseCitation),
     date:
       formatDate(sanitizeCell(item.publicationDateIso), {
