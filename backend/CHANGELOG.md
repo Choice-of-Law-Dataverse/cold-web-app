@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.4](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.3...backend-v1.4.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **search:** list arbitral awards and rules in results again ([#596](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/596)) ([746f270](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/746f27050a8e121c0670ba189399661840a0a28c))
+
 ## [1.4.3](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.2...backend-v1.4.3) (2026-12-26)
 
 
