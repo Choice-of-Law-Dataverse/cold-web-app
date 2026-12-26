@@ -89,7 +89,12 @@ const rows = computed(() =>
 
 const columns: EntityListColumn[] = [
   { key: "title", header: "Title", width: "50%", sortable: true },
-  { key: "author", header: "Author(s)", sortable: true },
+  {
+    key: "author",
+    header: "Author(s)",
+    sortable: true,
+    isHiddenOnPhones: true,
+  },
   {
     key: "publicationYear",
     header: "Year",

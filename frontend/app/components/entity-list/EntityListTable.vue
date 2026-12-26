@@ -43,22 +43,6 @@
             </component>
           </template>
 
-          <template #open-cell="{ row }">
-            <a
-              v-if="row.original.coldId"
-              :href="rowHref(row.original.coldId)"
-              class="table-row-link flex h-full items-center justify-end pr-1"
-              aria-label="Open"
-              @click="handleRowClick($event, row.original.coldId)"
-            >
-              <UIcon
-                :name="ICON_OPEN"
-                class="text-cold-night-alpha group-hover/row:text-cold-purple text-xl transition-colors group-hover/row:animate-[bounce-right_0.4s_ease-out]"
-              />
-            </a>
-            <span v-else class="text-gray-400">—</span>
-          </template>
-
           <template #empty>
             <span v-if="!props.loading">
               {{
@@ -91,23 +75,20 @@ export interface EntityListColumn {
   header: string;
   width?: string;
   sortable?: boolean | string;
+  /** Leaves a narrow window to the columns people recognise a record by. */
+  isHiddenOnPhones?: boolean;
 }
 
-const ICON_OPEN = "i-material-symbols:arrow-forward";
 const ICON_SORT_NONE = "i-material-symbols:unfold-more";
 const ICON_SORT_ASC = "i-material-symbols:arrow-upward-rounded";
 const ICON_SORT_DESC = "i-material-symbols:arrow-downward-rounded";
 
 const COL_WIDTH_CLASSES =
-  "[&_th:nth-child(1):not(:last-child)]:w-[var(--el-col-1-w,auto)] [&_td:nth-child(1):not(:last-child)]:w-[var(--el-col-1-w,auto)] " +
-  "[&_th:nth-child(2):not(:last-child)]:w-[var(--el-col-2-w,auto)] [&_td:nth-child(2):not(:last-child)]:w-[var(--el-col-2-w,auto)] " +
-  "[&_th:nth-child(3):not(:last-child)]:w-[var(--el-col-3-w,auto)] [&_td:nth-child(3):not(:last-child)]:w-[var(--el-col-3-w,auto)] " +
-  "[&_th:nth-child(4):not(:last-child)]:w-[var(--el-col-4-w,auto)] [&_td:nth-child(4):not(:last-child)]:w-[var(--el-col-4-w,auto)] " +
-  "[&_th:nth-child(5):not(:last-child)]:w-[var(--el-col-5-w,auto)] [&_td:nth-child(5):not(:last-child)]:w-[var(--el-col-5-w,auto)]";
-
-const OPEN_COL_CLASSES =
-  "[&_th:last-child]:w-16 [&_th:last-child]:min-w-16 [&_th:last-child]:max-w-16 [&_th:last-child]:pr-3 [&_th:last-child]:text-right " +
-  "[&_td:last-child]:w-16 [&_td:last-child]:min-w-16 [&_td:last-child]:max-w-16 [&_td:last-child]:pr-3 [&_td:last-child]:text-right";
+  "[&_th:nth-child(1)]:w-[var(--el-col-1-w,auto)] [&_td:nth-child(1)]:w-[var(--el-col-1-w,auto)] " +
+  "[&_th:nth-child(2)]:w-[var(--el-col-2-w,auto)] [&_td:nth-child(2)]:w-[var(--el-col-2-w,auto)] " +
+  "[&_th:nth-child(3)]:w-[var(--el-col-3-w,auto)] [&_td:nth-child(3)]:w-[var(--el-col-3-w,auto)] " +
+  "[&_th:nth-child(4)]:w-[var(--el-col-4-w,auto)] [&_td:nth-child(4)]:w-[var(--el-col-4-w,auto)] " +
+  "[&_th:nth-child(5)]:w-[var(--el-col-5-w,auto)] [&_td:nth-child(5)]:w-[var(--el-col-5-w,auto)]";
 
 const SORT_BTN_CLASSES =
   "px-1.5 py-1 -ml-1.5 rounded text-[11px] font-bold uppercase tracking-[0.06em] text-cold-night-alpha hover:bg-cold-purple-alpha hover:text-cold-night";
@@ -167,17 +148,21 @@ const sortIcon = (col: EntityListColumn) => {
 };
 
 const utableColumns = computed(() => {
-  const cols = props.columns.map((col) => {
+  return props.columns.map((col) => {
+    const visibility = col.isHiddenOnPhones ? "max-sm:hidden" : "";
+    const meta = { class: { th: visibility, td: visibility } };
     if (!col.sortable) {
       return {
         id: col.key,
         accessorKey: col.key,
+        meta,
         header: col.header,
       };
     }
     return {
       id: col.key,
       accessorKey: col.key,
+      meta,
       header: () =>
         h(UButton, {
           color: "neutral",
@@ -193,21 +178,14 @@ const utableColumns = computed(() => {
         }),
     };
   });
-  cols.push({
-    id: "open",
-    accessorKey: "coldId",
-    header: "",
-  });
-  return cols;
 });
 
 const utableUi = {
-  base: `table-fixed w-full ${COL_WIDTH_CLASSES} ${OPEN_COL_CLASSES}`,
+  base: `table-fixed w-full ${COL_WIDTH_CLASSES}`,
   thead: "border-b border-cold-gray",
   th: "overflow-hidden text-ellipsis whitespace-nowrap py-3.5 text-[11px] font-bold uppercase tracking-[0.06em] text-cold-night-alpha",
   tbody:
     "divide-cold-gray-alpha [&>tr]:h-16 [&>tr]:cursor-pointer [&>tr]:transition-colors [&>tr]:hover:bg-[image:var(--gradient-row-hover)]",
-  tr: "group/row",
   td: "overflow-hidden text-ellipsis whitespace-nowrap h-16 align-middle !p-0",
   empty: "py-12 px-6 text-center text-sm text-cold-night-alpha",
 };
@@ -221,29 +199,6 @@ const widthVars = computed<CSSProperties>(() => {
 });
 </script>
 
-<style>
-@keyframes bounce-right {
-  0% {
-    transform: translateX(0);
-  }
-  40% {
-    transform: translateX(8px);
-  }
-  65% {
-    transform: translateX(-2px);
-  }
-  100% {
-    transform: translateX(0);
-  }
-}
-
-.arrow-icon {
-  font-size: 1.5rem;
-  color: var(--color-cold-purple);
-  transition: transform 0.3s ease;
-}
-</style>
-
 <style scoped>
 .table-row-link {
   display: flex;
@@ -253,14 +208,6 @@ const widthVars = computed<CSSProperties>(() => {
   width: 100%;
   height: 100%;
   padding: 0 1rem;
-}
-
-.arrow-cell {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  height: 100%;
-  padding-right: 8px;
 }
 
 .entity-list-table--loading {
