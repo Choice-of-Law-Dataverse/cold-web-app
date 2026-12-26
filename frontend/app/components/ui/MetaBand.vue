@@ -626,8 +626,8 @@ function printPage() {
 
 <style scoped>
 .meta-band {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px 18px;
   align-items: center;
   padding: 0.625rem 1rem 0.625rem 1.5rem;
@@ -638,13 +638,11 @@ function printPage() {
 
 @media (max-width: 640px) {
   .meta-band {
-    grid-template-columns: 1fr;
     padding: 0.625rem 1rem;
   }
 }
 
 .meta-band--compact {
-  grid-template-columns: 1fr;
   padding: 0 0.875rem 0.625rem;
   background: transparent;
   border-bottom: none;
@@ -660,6 +658,7 @@ function printPage() {
 }
 
 .meta-chips {
+  flex: 1 1 18rem;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -689,12 +688,7 @@ function printPage() {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
-}
-
-@media (max-width: 640px) {
-  .meta-actions {
-    justify-self: end;
-  }
+  margin-left: auto;
 }
 
 :deep(.meta-btn) {
