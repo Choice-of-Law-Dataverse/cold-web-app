@@ -5,6 +5,10 @@ from app.schemas.responses import JurisdictionCount
 from app.services.database import Database
 
 
+class UnsupportedTableError(LookupError):
+    """Raised when records of the requested table cannot be counted by jurisdiction."""
+
+
 class StatisticsService:
     def __init__(self) -> None:
         self.db = Database()
@@ -49,6 +53,9 @@ class StatisticsService:
 
         Returns:
             List of JurisdictionCount objects with jurisdiction name and count, ordered by count descending.
+
+        Raises:
+            UnsupportedTableError: If the table is not one of the supported tables.
         """
         # Map frontend table names (with spaces) to database table names (with underscores)
         table_name_map = {
@@ -63,12 +70,12 @@ class StatisticsService:
         # Map of database table names to their m2m link table names
         link_table_map = {
             "Court_Decisions": "_nc_m2m_Jurisdictions_Court_Decisions",
-            "Domestic_Instruments": "_nc_m2m_Jurisdictions_Domestic_Instruments",
+            "Domestic_Instruments": "_nc_m2m_Jurisdictions_Domestic_Instru",
             "Literature": "_nc_m2m_Jurisdictions_Literature",
         }
 
         if db_table_name not in link_table_map:
-            return []
+            raise UnsupportedTableError(f"Unsupported table: {table_name}")
 
         link_table = link_table_map[db_table_name]
         table_id_column = f"{db_table_name}_id"
