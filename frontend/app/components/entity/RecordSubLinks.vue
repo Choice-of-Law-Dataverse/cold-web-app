@@ -34,8 +34,8 @@ const { isCurrent, open } = useDrawerList(props.basePath, props.label, () =>
   display: flex;
   flex-wrap: wrap;
   gap: 0 0.5rem;
-  padding: 0 0.5rem 0.5rem;
-  margin-top: -0.375rem;
+  padding-bottom: 0.5rem;
+  margin: -0.375rem -0.25rem 0;
   font-size: var(--small-size);
 }
 

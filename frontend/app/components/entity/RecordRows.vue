@@ -70,19 +70,21 @@ const { isCurrent, open } = useDrawerList(props.basePath, props.label, () =>
 </script>
 
 <style scoped>
-.record-rows__list {
+.record-rows__list > li + li {
   border-top: 1px solid var(--color-cold-gray);
 }
 
-.record-rows__list > li {
-  border-bottom: 1px solid var(--color-cold-gray);
-}
-
+/*
+ * The highlight reaches past the text on both sides, so the text itself stays
+ * in line with the paragraphs above and below the list.
+ */
 .record-rows__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 1rem;
   padding: 0.625rem 0.75rem;
+  margin-inline: -0.75rem;
+  border-radius: 0.25rem;
   font-size: var(--small-size);
   font-weight: 500;
   line-height: 1.5;
