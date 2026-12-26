@@ -110,10 +110,10 @@ const { isCurrent, open } = useDrawerList("/question", "key questions", () =>
   color: var(--color-cold-purple);
 }
 
-@container (min-width: 36rem) {
+@container (min-width: 28rem) {
   .key-answers__row {
     display: grid;
-    grid-template-columns: 9rem minmax(0, 1fr);
+    grid-template-columns: 6.5rem minmax(0, 1fr);
     gap: 1.25rem;
     align-items: baseline;
   }

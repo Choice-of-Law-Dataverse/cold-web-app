@@ -41,7 +41,7 @@ const relations = {
   specialists: [],
 };
 
-function mountCountry(inDrawer = false) {
+function mountCountry(inDrawer = false, overrides: Partial<Jurisdiction> = {}) {
   return mount(JurisdictionContent, {
     props: {
       data: {
@@ -51,6 +51,7 @@ function mountCountry(inDrawer = false) {
         legalFamily: "Hybrid,Common Law",
         jurisdictionalDifferentiator: "N/A",
         relations,
+        ...overrides,
       } as unknown as Jurisdiction,
     },
     global: {
@@ -117,5 +118,16 @@ describe("JurisdictionContent", () => {
     const panel = mountCountry(true);
     expect(panel.find("nav").exists()).toBe(false);
     expect(panel.find("h1").exists()).toBe(false);
+  });
+
+  it("adds a second column only when there is text to put beside the records", () => {
+    const split = ".country__columns--split";
+
+    expect(mountCountry().find(split).exists()).toBe(false);
+    expect(
+      mountCountry(false, { jurisdictionSummary: "Governed by the PILA." })
+        .find(split)
+        .exists(),
+    ).toBe(true);
   });
 });
