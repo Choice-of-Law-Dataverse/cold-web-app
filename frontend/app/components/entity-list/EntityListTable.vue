@@ -75,11 +75,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, resolveComponent, type CSSProperties } from "vue";
+import {
+  computed,
+  h,
+  reactive,
+  resolveComponent,
+  type CSSProperties,
+} from "vue";
 import EntityListPagination from "@/components/layout/EntityListPagination.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
 import { useOpenRecord } from "@/composables/useOpenRecord";
-import { getEntityConfig, getTypeColorClass } from "@/config/entityRegistry";
+import {
+  getEntityConfig,
+  getPluralNoun,
+  getTypeColorClass,
+} from "@/config/entityRegistry";
 
 export interface EntityListColumn {
   key: string;
@@ -126,6 +136,18 @@ const UButton = resolveComponent("UButton");
 const { openDrawer } = useEntityDrawer();
 const { isOpenRecord } = useOpenRecord();
 
+const listedIds = computed(() => props.rows.flatMap((row) => row.coldId || []));
+
+/** Follows the table, so the panel's arrows keep to the order it shows. */
+const drawerList = reactive({
+  label: computed(() =>
+    (props.total ?? 0) > props.pageSize
+      ? "on this page"
+      : getPluralNoun(props.linkBase),
+  ),
+  coldIds: listedIds,
+});
+
 const rowHref = (coldId: string) => `${props.linkBase}/${coldId}`;
 
 const handleRowClick = (event: MouseEvent, coldId: string) => {
@@ -137,7 +159,10 @@ const handleRowClick = (event: MouseEvent, coldId: string) => {
     event.currentTarget instanceof Element
       ? event.currentTarget.closest("tr")
       : null;
-  return openDrawer(coldId, config.table, props.linkBase, { source });
+  return openDrawer(coldId, config.table, props.linkBase, {
+    source,
+    list: drawerList,
+  });
 };
 
 const orderField = (col: EntityListColumn) =>

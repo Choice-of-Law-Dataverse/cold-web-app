@@ -183,11 +183,22 @@ export const RELATION_RENDERERS = {
 export type RelationKey = keyof typeof RELATION_RENDERERS;
 
 /** Class that sets `--type-color` to the colour of an entity type. */
-export function getTypeColorClass(basePath: string): string {
-  const relation = Object.values(RELATION_RENDERERS).find(
+function findRelationRenderer(
+  basePath: string,
+): RelationRendererConfig | undefined {
+  return Object.values(RELATION_RENDERERS).find(
     (renderer) => renderer.basePath === basePath,
   );
+}
+
+export function getTypeColorClass(basePath: string): string {
+  const relation = findRelationRenderer(basePath);
   return relation ? `type-${relation.variant}` : "";
+}
+
+/** Plural name of an entity type's records, as in "3 of 9 court decisions". */
+export function getPluralNoun(basePath: string): string {
+  return findRelationRenderer(basePath)?.noun ?? "records";
 }
 
 export interface SearchCardPdf {
