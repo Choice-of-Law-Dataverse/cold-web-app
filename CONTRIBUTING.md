@@ -6,6 +6,10 @@ covers how we branch, commit, and merge. For architecture and local setup, start
 
 ## Getting Started
 
+For a fresh checkout without database access, follow the
+[sample data quick start](README.md#try-cold-with-sample-data). If you already have
+the app configured, use the regular development commands below.
+
 ```bash
 pnpm install       # root dev tooling — also installs the git hooks
 pnpm run setup     # installs frontend (pnpm) and backend (uv) dependencies
@@ -216,7 +220,8 @@ the release PR. Do not edit them in a feature branch.
 
 ## Database Changes
 
-Only a production database exists — there is no dev or staging environment. Do not write or run
+Production is the only shared database. The disposable local sample supports jurisdiction
+testing and contains only the tables and views needed for that workflow. Do not write or run
 migrations, and do not run destructive operations against it. If your change needs a schema
 change, describe it in the pull request and leave the migration to a maintainer.
 
