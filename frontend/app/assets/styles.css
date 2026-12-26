@@ -524,6 +524,21 @@ textarea,
   margin-inline: auto;
 }
 
+/*
+ * The side panel is fixed below the navigation and ends where the footer
+ * begins. Once little of it would be left, it scrolls away with the page and is
+ * cut off at the navigation, which cannot be stacked above it.
+ */
+.entity-drawer-panel {
+  --panel-top: min(
+    var(--nav-height) + 3rem,
+    100dvh - var(--footer-overlap, 0px) - 20rem
+  );
+  top: var(--panel-top) !important;
+  bottom: var(--footer-overlap, 0px) !important;
+  clip-path: inset(calc(var(--nav-height) - var(--panel-top)) -4rem 0);
+}
+
 /* The page makes room for the open side panel at the window's right edge */
 @media (min-width: 640px) {
   .main-content--beside-panel {

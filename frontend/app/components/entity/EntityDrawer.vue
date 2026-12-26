@@ -7,7 +7,7 @@
     :dismissible="false"
     :ui="{
       content:
-        'entity-drawer-panel sm:max-w-sm max-w-full shadow-2xl ring-0 !top-[calc(var(--nav-height)+3rem)] !h-auto !bottom-0 rounded-tl-xl',
+        'entity-drawer-panel sm:max-w-sm max-w-full shadow-2xl ring-0 !h-auto rounded-tl-xl',
     }"
     @after:leave="clearClosedEntity"
   >

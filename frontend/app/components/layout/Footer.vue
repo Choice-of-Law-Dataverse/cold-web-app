@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
+import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useFooterOverlap } from "@/composables/useFooterOverlap";
 import { aboutNavLinks, learnNavLinks } from "@/config/navigation";
 import { externalLinks } from "@/utils/externalLinks";
 
 const user = useUser();
+
+const { isOpen: isDrawerOpen } = useEntityDrawer();
+useFooterOverlap(useTemplateRef<HTMLElement>("footer"), isDrawerOpen);
 
 interface SocialLink {
   label: string;
@@ -33,6 +39,7 @@ const currentYear = new Date().getFullYear();
 
 <template>
   <footer
+    ref="footer"
     class="footer-container min-h-[300px] px-6 pt-6 pb-24 sm:pt-12 md:pb-12"
   >
     <div class="max-w-container mx-auto">
