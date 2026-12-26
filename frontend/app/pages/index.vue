@@ -138,11 +138,6 @@
     <!-- Contribute & Analyze Section -->
     <div class="col-span-12">
       <section class="contribute-card">
-        <div class="contribute-card__decor" aria-hidden="true">
-          <div class="contribute-card__orb contribute-card__orb--purple" />
-          <div class="contribute-card__orb contribute-card__orb--green" />
-        </div>
-
         <div class="contribute-card__grid">
           <div class="contribute-card__intro">
             <span class="contribute-card__eyebrow">
@@ -420,9 +415,9 @@ h2 {
   @apply relative shadow-sm;
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--color-cold-purple) 14%, white),
-    color-mix(in srgb, var(--color-cold-green) 9%, white) 60%,
-    color-mix(in srgb, var(--color-cold-teal) 6%, white)
+    color-mix(in srgb, var(--color-cold-purple) 9%, white),
+    color-mix(in srgb, var(--color-cold-green) 6%, white) 60%,
+    color-mix(in srgb, var(--color-cold-teal) 4%, white)
   );
 }
 
@@ -439,7 +434,7 @@ h2 {
     135deg,
     var(--color-cold-night),
     var(--color-cold-purple),
-    var(--color-cold-green)
+    color-mix(in srgb, var(--color-cold-green) 60%, var(--color-cold-purple))
   );
   background-clip: text;
   -webkit-background-clip: text;
@@ -503,25 +498,15 @@ h2 {
 
 /* Contribute & Analyze section */
 .contribute-card {
-  position: relative;
-  overflow: hidden;
   border-radius: 1rem;
   padding: 2rem 1.5rem;
-  background:
-    radial-gradient(
-      circle at 0% 0%,
-      color-mix(in srgb, var(--color-cold-purple) 7%, transparent),
-      transparent 55%
-    ),
-    radial-gradient(
-      circle at 100% 100%,
-      color-mix(in srgb, var(--color-cold-green) 9%, transparent),
-      transparent 55%
-    ),
-    color-mix(in srgb, white 92%, var(--color-cold-cream));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-cold-purple) 5%, white),
+    white
+  );
   border: 1px solid
-    color-mix(in srgb, var(--color-cold-purple) 12%, transparent);
-  box-shadow: 0 1px 3px 0 rgb(15 0 53 / 0.04);
+    color-mix(in srgb, var(--color-cold-purple) 10%, transparent);
 }
 
 @media (min-width: 768px) {
@@ -530,37 +515,7 @@ h2 {
   }
 }
 
-.contribute-card__decor {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: inherit;
-}
-
-.contribute-card__orb {
-  position: absolute;
-  width: 18rem;
-  height: 18rem;
-  border-radius: 9999px;
-  filter: blur(64px);
-  opacity: 0.5;
-}
-
-.contribute-card__orb--purple {
-  top: -6rem;
-  left: -4rem;
-  background: color-mix(in srgb, var(--color-cold-purple) 28%, transparent);
-}
-
-.contribute-card__orb--green {
-  bottom: -6rem;
-  right: -4rem;
-  background: color-mix(in srgb, var(--color-cold-green) 36%, transparent);
-}
-
 .contribute-card__grid {
-  position: relative;
   display: grid;
   grid-template-columns: 1fr;
   gap: 2rem;
@@ -681,8 +636,8 @@ h2 {
 .contribute-card__action--featured {
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--color-cold-purple) 6%, white),
-    color-mix(in srgb, var(--color-cold-green) 8%, white)
+    color-mix(in srgb, var(--color-cold-purple) 5%, white),
+    white
   );
   border-color: color-mix(in srgb, var(--color-cold-purple) 22%, transparent);
 }

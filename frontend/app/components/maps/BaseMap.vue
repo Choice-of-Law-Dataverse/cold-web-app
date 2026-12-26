@@ -252,8 +252,8 @@ const getFeatureStyle = (feature: GeoJsonFeature): PathOptions => {
     answerCoverageMap.value?.get(isoCode?.toUpperCase()) || 0;
   const isCovered = answerCoverage > 0;
 
-  // Calculate opacity based on answer coverage (0-100 maps to 0.25-1.0)
-  const fillOpacity = isCovered ? 0.25 + (answerCoverage / 100) * 0.75 : 1;
+  // Calculate opacity based on answer coverage (0-100 maps to 0.25-0.75)
+  const fillOpacity = isCovered ? 0.25 + (answerCoverage / 100) * 0.5 : 1;
 
   return {
     fillColor: isCovered ? "var(--color-cold-purple)" : "#efefef",

@@ -1,5 +1,9 @@
 <template>
-  <NuxtLink :to="buttonLink" class="stat-card">
+  <NuxtLink
+    :to="buttonLink"
+    class="stat-card"
+    :class="getTypeColorClass(buttonLink)"
+  >
     <span v-if="!loading && !error" class="stat-number">
       {{ formatted }}
     </span>
@@ -30,6 +34,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { getTypeColorClass } from "@/config/entityRegistry";
 
 const props = defineProps<{
   title: string;
@@ -82,7 +87,7 @@ const formatted = computed(() => {
   background: linear-gradient(
     135deg,
     var(--color-cold-purple),
-    var(--color-cold-green)
+    color-mix(in srgb, var(--color-cold-green) 60%, var(--color-cold-purple))
   );
   background-clip: text;
   -webkit-background-clip: text;
@@ -101,11 +106,11 @@ const formatted = computed(() => {
 }
 
 .stat-divider {
-  width: 1px;
-  align-self: stretch;
-  background: color-mix(in srgb, var(--color-cold-night) 10%, transparent);
+  width: 3px;
+  height: 1.5rem;
+  border-radius: 1px;
+  background: var(--type-color);
   flex-shrink: 0;
-  margin-block: 0.25rem;
 }
 
 .stat-label {

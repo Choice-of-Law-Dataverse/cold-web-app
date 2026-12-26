@@ -53,14 +53,8 @@ import {
   padding: 1rem;
   border-radius: 1rem;
   text-decoration: none;
-  background: linear-gradient(
-    120deg,
-    color-mix(in srgb, var(--color-cold-purple) 8%, white),
-    color-mix(in srgb, var(--color-cold-teal) 7%, white) 70%,
-    white
-  );
-  border: 1px solid
-    color-mix(in srgb, var(--color-cold-purple) 14%, transparent);
+  background: white;
+  border: 1px solid color-mix(in srgb, var(--color-cold-night) 8%, transparent);
   transition:
     transform 180ms ease,
     border-color 180ms ease,

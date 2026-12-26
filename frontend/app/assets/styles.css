@@ -508,8 +508,8 @@ textarea,
   padding: 0.125rem 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  color: var(--color-cold-teal);
-  background: color-mix(in srgb, var(--color-cold-teal) 10%, transparent);
+  color: color-mix(in srgb, var(--type-color) 85%, var(--color-cold-night));
+  background: color-mix(in srgb, var(--type-color) 10%, transparent);
 }
 
 .landing-item-button .item-title {
