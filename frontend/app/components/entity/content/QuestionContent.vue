@@ -1,30 +1,31 @@
 <template>
   <RecordLayout :title="data.question ?? ''" sentence>
-    <div
-      v-if="answer"
-      class="question__answer"
-      :class="{ 'question__answer--missing': isUnanswered }"
-    >
-      <p v-if="jurisdiction?.name" class="question__context">
-        Answer for
-        <a
-          :href="`/jurisdiction/${jurisdiction.coldId}`"
-          @click="openJurisdiction($event, jurisdiction.coldId ?? '')"
-          >{{ jurisdiction.name }}</a
-        >
-        <InfoPopover v-if="tooltips.answer" :text="tooltips.answer" />
-      </p>
-      <p
-        class="question__value"
-        :class="{
-          'question__value--long':
-            isUnanswered || answer.length > SHORT_ANSWER_LENGTH,
-        }"
+    <template v-if="answer" #quick-look>
+      <div
+        class="question__answer"
+        :class="{ 'question__answer--missing': isUnanswered }"
       >
-        {{ answer }}
-      </p>
-      <p v-if="agreement" class="question__context">{{ agreement }}</p>
-    </div>
+        <p v-if="jurisdiction?.name" class="question__context">
+          Answer for
+          <a
+            :href="`/jurisdiction/${jurisdiction.coldId}`"
+            @click="openJurisdiction($event, jurisdiction.coldId ?? '')"
+            >{{ jurisdiction.name }}</a
+          >
+          <InfoPopover v-if="tooltips.answer" :text="tooltips.answer" />
+        </p>
+        <p
+          class="question__value"
+          :class="{
+            'question__value--long':
+              isUnanswered || answer.length > SHORT_ANSWER_LENGTH,
+          }"
+        >
+          {{ answer }}
+        </p>
+        <p v-if="agreement" class="question__context">{{ agreement }}</p>
+      </div>
+    </template>
 
     <AnswerDistribution
       v-if="!answer"

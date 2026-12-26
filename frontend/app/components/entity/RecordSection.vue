@@ -73,30 +73,4 @@ const typeColorClass = computed(() =>
   margin-left: auto;
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
-
-/*
- * A card wide enough for both sets the title beside the text, so the text keeps
- * a comfortable line length without leaving the card half empty.
- */
-@container (min-width: 50rem) {
-  .record-section {
-    display: grid;
-    grid-template-columns: 12rem minmax(0, 1fr);
-    column-gap: 2.5rem;
-    align-items: baseline;
-  }
-
-  .record-section__head {
-    display: block;
-  }
-
-  .record-section__title {
-    display: inline;
-  }
-
-  .record-section__note {
-    display: block;
-    margin-top: 0.25rem;
-  }
-}
 </style>

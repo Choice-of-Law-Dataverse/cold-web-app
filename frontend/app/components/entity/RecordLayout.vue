@@ -8,34 +8,41 @@
         }}</component>
       </div>
       <p v-if="byline" class="record__byline">{{ byline }}</p>
-      <div v-if="$slots.actions" class="record__actions">
-        <slot name="actions" />
-      </div>
       <slot name="after-heading" />
     </header>
 
-    <dl v-if="facts.length > 0" class="record__facts">
-      <div v-for="fact in facts" :key="fact.key">
-        <dt>
-          {{ fact.label }}
-          <InfoPopover v-if="fact.tooltip" :text="fact.tooltip" />
-        </dt>
-        <dd>
-          <a
-            v-if="WEB_ADDRESS.test(fact.value)"
-            :href="fact.value"
-            target="_blank"
-            rel="noopener noreferrer"
-            :aria-label="`${fact.value} (opens in new tab)`"
-            class="record__link"
-            >{{ fact.value }}</a
-          >
-          <template v-else>{{ fact.value }}</template>
-        </dd>
+    <div class="record__body">
+      <div class="record__quick-look">
+        <div v-if="$slots.actions" class="record__actions">
+          <slot name="actions" />
+        </div>
+        <slot name="quick-look" />
+        <dl v-if="facts.length > 0" class="record__facts">
+          <div v-for="fact in facts" :key="fact.key">
+            <dt>
+              {{ fact.label }}
+              <InfoPopover v-if="fact.tooltip" :text="fact.tooltip" />
+            </dt>
+            <dd>
+              <a
+                v-if="WEB_ADDRESS.test(fact.value)"
+                :href="fact.value"
+                target="_blank"
+                rel="noopener noreferrer"
+                :aria-label="`${fact.value} (opens in new tab)`"
+                class="record__link"
+                >{{ fact.value }}</a
+              >
+              <template v-else>{{ fact.value }}</template>
+            </dd>
+          </div>
+        </dl>
       </div>
-    </dl>
 
-    <slot />
+      <div class="record__main">
+        <slot />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -49,9 +56,11 @@ const LONG_TITLE_LENGTH = 80;
 const WEB_ADDRESS = /^https?:\/\/\S+$/;
 
 /**
- * The frame every record is set in, on its page and in the side panel: title,
- * byline, links to the source, short facts and then the sections. Change type
- * sizes and spacing here to change them for all records.
+ * The frame every record is set in, on its page and in the side panel: title
+ * and byline, then the sections with a quick look beside them. The quick look
+ * holds links to the source, short facts and whatever a record adds in its
+ * slot. Change type sizes, spacing and columns here to change them for all
+ * records.
  */
 const props = withDefaults(
   defineProps<{
@@ -80,10 +89,15 @@ const isLong = computed(
   --prose-size: 0.9375rem;
   --small-size: 0.875rem;
   container-type: inline-size;
+  width: 100%;
+}
+
+.record,
+.record__body,
+.record__main {
   display: flex;
   flex-direction: column;
   gap: 2rem;
-  width: 100%;
 }
 
 .record__heading {
@@ -113,11 +127,29 @@ const isLong = computed(
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
+/*
+ * The quick look is a container of its own, so what it holds adapts to its
+ * width and not to the width of the record.
+ */
+.record__quick-look {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.record__quick-look:not(:has(> :not(.record__actions), a)) {
+  display: none;
+}
+
+.record__main {
+  min-width: 0;
+}
+
 .record__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 1rem;
 }
 
 .record__actions:not(:has(a)) {
@@ -128,8 +160,6 @@ const isLong = computed(
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 3rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--color-cold-gray);
   font-size: var(--small-size);
 }
 
@@ -168,6 +198,31 @@ const isLong = computed(
     font-size: 1.75rem;
     line-height: 1.3;
     letter-spacing: -0.01em;
+  }
+}
+
+/*
+ * A record wide enough for both sets the quick look beside the text. One with
+ * nothing to show there gives its sections the full width.
+ */
+@container (min-width: 50rem) {
+  .record__body:has(> .record__quick-look > :not(.record__actions)),
+  .record__body:has(> .record__quick-look a) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    column-gap: 3rem;
+    align-items: start;
+  }
+
+  .record__quick-look {
+    --prose-size: 0.9375rem;
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .record__main {
+    grid-row: 1;
+    grid-column: 1;
   }
 }
 </style>

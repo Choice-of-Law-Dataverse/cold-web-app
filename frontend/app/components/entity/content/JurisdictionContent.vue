@@ -16,7 +16,9 @@
       </nav>
     </template>
 
-    <KeyAnswers v-if="data.coldId" :jurisdiction-code="data.coldId" />
+    <template v-if="data.coldId" #quick-look>
+      <KeyAnswers :jurisdiction-code="data.coldId" />
+    </template>
 
     <RecordSection v-if="summary" title="Summary">
       <RecordText>{{ summary }}</RecordText>
