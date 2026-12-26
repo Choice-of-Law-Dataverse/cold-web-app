@@ -18,9 +18,7 @@ function mountFooter() {
     }),
   );
   const moveTo = (top: number) =>
-    vi
-      .spyOn(wrapper.element, "getBoundingClientRect")
-      .mockReturnValue({ top });
+    vi.spyOn(wrapper.element, "getBoundingClientRect").mockReturnValue({ top });
   return { active, moveTo, wrapper };
 }
 
