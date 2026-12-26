@@ -148,9 +148,10 @@ const text = computed(
       .find(Boolean) ?? "",
 );
 
-const isOpenAccess = computed(
-  () => searchResultField(data.value, "openAccess") === true,
-);
+const isOpenAccess = computed(() => {
+  const value = searchResultField(data.value, "openAccess");
+  return typeof value === "string" && value.trim().toLowerCase() === "true";
+});
 
 const pdfField = computed(() =>
   searchCard.value?.pdf?.sourceFields

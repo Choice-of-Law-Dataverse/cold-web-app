@@ -63,6 +63,20 @@ describe("SearchResultCard", () => {
     openDrawer.mockClear();
   });
 
+  it("preserves dates at the start of titles and summaries", () => {
+    const title = "2024-01-15 judgment on party autonomy";
+    const literature = mountCard({
+      id: "L-1",
+      sourceTable: "Literature",
+      title,
+    });
+    expect(literature.get("h2").text()).toBe(title);
+
+    const choiceOfLawIssue = "2024-01-15 was the effective date.";
+    const decision = mountCard({ ...DECISION, choiceOfLawIssue });
+    expect(decision.get(".result__text").text()).toBe(choiceOfLawIssue);
+  });
+
   it("sets a court decision like the record it opens", () => {
     const wrapper = mountCard(DECISION);
 
@@ -97,6 +111,24 @@ describe("SearchResultCard", () => {
       "Tacit choice is debated.",
     );
   });
+
+  it.each([
+    ["True", true],
+    ["true", true],
+    ["False", false],
+    [null, false],
+  ] as const)(
+    "shows the open access badge for %s only when granted",
+    (openAccess, visible) => {
+      const wrapper = mountCard({
+        id: "L-1",
+        sourceTable: "Literature",
+        title: "A book",
+        openAccess,
+      });
+      expect(wrapper.find('img[alt="Open access"]').exists()).toBe(visible);
+    },
+  );
 
   it("names an arbitral award without a case number", () => {
     const wrapper = mountCard({

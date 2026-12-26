@@ -3,6 +3,14 @@ import { camelCaseToLabel } from "@/utils/camelCaseToLabel";
 import { formatDate } from "@/utils/format";
 import { cleanValue } from "@/utils/recordRows";
 
+const DATE_FIELDS = new Set([
+  "date",
+  "dateOfJudgment",
+  "entryIntoForce",
+  "inForceFrom",
+  "publicationDate",
+  "publicationDateIso",
+]);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?/;
 
 /** A record's field as readers see it; empty when the record has no value. */
@@ -10,7 +18,9 @@ export function fieldText(data: object, key: string): string {
   const value = (data as Record<string, unknown>)[key];
   if (typeof value !== "string" && typeof value !== "number") return "";
   const text = cleanValue(value);
-  return ISO_DATE.test(text) ? (formatDate(text) ?? "") : text;
+  return DATE_FIELDS.has(key) && ISO_DATE.test(text)
+    ? (formatDate(text) ?? "")
+    : text;
 }
 
 /** Spells a camel case name as words: `journalArticle` is "Journal article". */
