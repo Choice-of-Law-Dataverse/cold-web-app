@@ -559,14 +559,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from "vue";
-import { useRoute } from "vue-router";
+import { computed, ref } from "vue";
 import { useQuestions } from "@/composables/useFullTable";
 import {
   useAnswersByJurisdictions,
   processAnswerText,
 } from "~/composables/useAnswers";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
+import { useComparedJurisdictions } from "@/composables/useComparedJurisdictions";
 import { useJurisdictions } from "@/composables/useJurisdictions";
 import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelectMenu.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
@@ -594,11 +594,6 @@ const props = defineProps<{
   primaryJurisdiction: JurisdictionOption;
 }>();
 
-const route = useRoute();
-
-// Track comparison jurisdictions
-const comparisonJurisdictions = ref<JurisdictionOption[]>([]);
-
 // Track selected value for the selector (to reset after selection)
 const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
 
@@ -611,47 +606,9 @@ const {
   error: jurisdictionsError,
 } = useJurisdictions();
 
-// Initialize comparison jurisdictions from URL query params on mount
-onMounted(() => {
-  const compareParam = route.query.compare;
-  if (compareParam && allJurisdictionsData.value) {
-    const compareCodes = Array.isArray(compareParam)
-      ? compareParam
-      : [compareParam];
-    const jurisdictionsToAdd = compareCodes
-      .filter((code) => code != null)
-      .map((code) =>
-        allJurisdictionsData.value?.find(
-          (j) => j.coldId?.toUpperCase() === code.toString().toUpperCase(),
-        ),
-      )
-      .filter((j): j is NonNullable<typeof j> => Boolean(j));
-
-    comparisonJurisdictions.value = jurisdictionsToAdd;
-  }
-});
-
-// Use history API instead of router to avoid scroll-to-top
-watch(
-  comparisonJurisdictions,
-  async (newJurisdictions) => {
-    const codes = newJurisdictions
-      .map((j) => j.coldId)
-      .filter((code): code is string => Boolean(code));
-
-    const url = new URL(window.location.href);
-
-    if (codes.length > 0) {
-      url.searchParams.delete("compare");
-      codes.forEach((code) => url.searchParams.append("compare", code));
-    } else {
-      url.searchParams.delete("compare");
-    }
-
-    url.hash = "#questions-and-answers";
-    window.history.replaceState({}, "", url.toString());
-  },
-  { deep: true },
+const comparisonJurisdictions = useComparedJurisdictions(
+  allJurisdictionsData,
+  "#questions-and-answers",
 );
 
 // Primary + selected comparison jurisdictions

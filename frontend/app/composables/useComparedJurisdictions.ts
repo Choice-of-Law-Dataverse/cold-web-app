@@ -1,0 +1,56 @@
+import { onMounted, ref, watch } from "vue";
+import type { Ref } from "vue";
+import { useRoute } from "vue-router";
+import type { JurisdictionOption } from "@/types/analyzer";
+
+/**
+ * The jurisdictions added to a comparison, kept in the `compare` parameters of
+ * the address so that the comparison can be shared. A shared address names
+ * only codes, so they are looked up as soon as `available` has loaded.
+ */
+export function useComparedJurisdictions(
+  available: Readonly<Ref<JurisdictionOption[] | undefined>>,
+  hash: string,
+) {
+  const route = useRoute();
+  const compared = ref<JurisdictionOption[]>([]);
+
+  onMounted(() => {
+    const codes = [route.query.compare]
+      .flat()
+      .filter((code): code is string => Boolean(code))
+      .map((code) => code.toUpperCase());
+    if (codes.length === 0) return;
+
+    let restored = false;
+    watch(
+      available,
+      (jurisdictions) => {
+        if (restored || !jurisdictions) return;
+        restored = true;
+        compared.value = codes.flatMap(
+          (code) =>
+            jurisdictions.find((j) => j.coldId?.toUpperCase() === code) ?? [],
+        );
+      },
+      { immediate: true },
+    );
+  });
+
+  /** Uses the history API, as the router would scroll to the top. */
+  watch(
+    compared,
+    (jurisdictions) => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("compare");
+      for (const { coldId } of jurisdictions) {
+        if (coldId) url.searchParams.append("compare", coldId);
+      }
+      url.hash = hash;
+      window.history.replaceState({}, "", url.toString());
+    },
+    { deep: true },
+  );
+
+  return compared;
+}
