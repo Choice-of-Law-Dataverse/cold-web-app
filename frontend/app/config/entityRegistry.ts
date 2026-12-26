@@ -259,7 +259,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
     titleKey: "caseTitle",
     process: processCourtDecision,
     contentComponentId: "CourtDecisionContent",
-    excludeRelations: ["jurisdictions"],
+    excludeRelations: ["jurisdictions", "questions"],
     hasNewPage: true,
     variant: "court-decision",
     searchCard: {

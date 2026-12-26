@@ -130,6 +130,41 @@ describe("useEntityDrawer", () => {
     expect(drawer.canGoBack.value).toBe(false);
   });
 
+  it("steps through a list without leaving it or adding history", async () => {
+    window.innerWidth = 1024;
+    const drawer = setupDrawer(false);
+
+    await drawer.openDrawer("A", "Answers", "/question", {
+      list: { label: "related questions", coldIds: ["A", "B"] },
+    });
+    drawer.stepThroughList(1);
+
+    expect(drawer.entity.value?.coldId).toBe("B");
+    expect(drawer.listPosition.value).toEqual({
+      index: 1,
+      total: 2,
+      label: "related questions",
+    });
+    expect(drawer.canGoBack.value).toBe(false);
+
+    drawer.stepThroughList(1);
+    expect(drawer.entity.value?.coldId).toBe("B");
+  });
+
+  it("returns to the list position after following a link in the drawer", async () => {
+    window.innerWidth = 1024;
+    const drawer = setupDrawer(true);
+
+    await drawer.openDrawer("A", "Answers", "/question", {
+      list: { label: "related questions", coldIds: ["A", "B"] },
+    });
+    await drawer.openDrawer("CD-1", "Court Decisions", "/court-decision");
+    expect(drawer.listPosition.value).toBeNull();
+
+    drawer.goBack();
+    expect(drawer.listPosition.value?.index).toBe(0);
+  });
+
   it("closes the drawer and resets state", async () => {
     window.innerWidth = 1024;
     const { isOpen, entity, openDrawer, closeDrawer, canGoBack } =

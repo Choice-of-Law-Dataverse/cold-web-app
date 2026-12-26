@@ -84,12 +84,22 @@
         </div>
       </DetailRow>
     </template>
+
+    <template #after-fields>
+      <RelatedQuestions
+        class="py-3"
+        :questions="data.relations.questions"
+        :jurisdiction-code="jurisdiction?.coldId ?? undefined"
+        :jurisdiction-name="jurisdiction?.name ?? undefined"
+      />
+    </template>
   </EntityContent>
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import EntityContent from "@/components/entity/EntityContent.vue";
+import RelatedQuestions from "@/components/entity/RelatedQuestions.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import TitleWithActions from "@/components/ui/TitleWithActions.vue";
 import PdfLink from "@/components/ui/PdfLink.vue";
@@ -97,10 +107,19 @@ import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
 import type { CourtDecision } from "@/types/entities/court-decision";
 import ResultValue from "@/components/ui/ResultValue.vue";
+import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
 
-defineProps<{
+const props = defineProps<{
   data: CourtDecision;
 }>();
+
+/** The deciding country, or none when a case spans several without a primary. */
+const jurisdiction = computed(() => {
+  const { jurisdictions } = props.data.relations;
+  if (jurisdictions.length === 1) return jurisdictions[0];
+  const primary = primaryJurisdictionAlpha3(props.data);
+  return jurisdictions.find(({ coldId }) => coldId === primary);
+});
 
 const showEnglishQuote = ref(true);
 const showFullText = ref(false);

@@ -9,15 +9,23 @@ export const IN_ENTITY_DRAWER_KEY: InjectionKey<boolean> =
 const MOBILE_BREAKPOINT = 640;
 const MAX_HISTORY = 3;
 
+/** Records of one entity type that the panel's arrows step through. */
+export interface DrawerList {
+  label: string;
+  coldIds: string[];
+}
+
 interface OpenDrawerOptions {
   forceDrawer?: boolean;
   source?: EventTarget | null;
+  list?: DrawerList;
 }
 
 interface DrawerEntity {
   coldId: string;
   table: TableName;
   basePath: string;
+  list?: DrawerList;
 }
 
 const isOpen = ref(false);
@@ -28,11 +36,20 @@ export function useEntityDrawer() {
   const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
   const canGoBack = computed(() => history.value.length > 0);
 
+  const listPosition = computed(() => {
+    const current = entity.value;
+    if (!current?.list) return null;
+    const { label, coldIds } = current.list;
+    const index = coldIds.indexOf(current.coldId);
+    if (index === -1 || coldIds.length < 2) return null;
+    return { index, total: coldIds.length, label };
+  });
+
   async function openDrawer(
     coldId: string,
     table: TableName,
     basePath: string,
-    { forceDrawer = false, source }: OpenDrawerOptions = {},
+    { forceDrawer = false, source, list }: OpenDrawerOptions = {},
   ): Promise<void> {
     if (!forceDrawer && window.innerWidth < MOBILE_BREAKPOINT) {
       const path = coldId.startsWith("/") ? coldId : `${basePath}/${coldId}`;
@@ -42,16 +59,21 @@ export function useEntityDrawer() {
     if (!isOpen.value && source) {
       await transitionSurface(
         source,
-        () => setEntity(coldId, table, basePath),
+        () => setEntity(coldId, table, basePath, list),
         SURFACE_DESTINATIONS.drawer,
         { fixedHeight: true },
       );
       return;
     }
-    setEntity(coldId, table, basePath);
+    setEntity(coldId, table, basePath, list);
   }
 
-  function setEntity(coldId: string, table: TableName, basePath: string) {
+  function setEntity(
+    coldId: string,
+    table: TableName,
+    basePath: string,
+    list?: DrawerList,
+  ) {
     if (entity.value) {
       if (entity.value.coldId === coldId && entity.value.table === table) {
         return;
@@ -64,10 +86,17 @@ export function useEntityDrawer() {
     } else {
       history.value = [];
     }
-    entity.value = { coldId, table, basePath };
+    entity.value = { coldId, table, basePath, list };
     if (!isOpen.value) {
       isOpen.value = true;
     }
+  }
+
+  function stepThroughList(offset: 1 | -1) {
+    const current = entity.value;
+    if (!current?.list || !listPosition.value) return;
+    const coldId = current.list.coldIds[listPosition.value.index + offset];
+    if (coldId) entity.value = { ...current, coldId };
   }
 
   function goBack() {
@@ -83,5 +112,14 @@ export function useEntityDrawer() {
     history.value = [];
   }
 
-  return { isOpen, entity, canGoBack, openDrawer, closeDrawer, goBack };
+  return {
+    isOpen,
+    entity,
+    canGoBack,
+    listPosition,
+    openDrawer,
+    closeDrawer,
+    goBack,
+    stepThroughList,
+  };
 }

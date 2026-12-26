@@ -31,6 +31,8 @@ describe("EntityDrawer", () => {
       isOpen: ref(false),
       entity: ref(null),
       canGoBack: computed(() => false),
+      listPosition: computed(() => null),
+      stepThroughList: vi.fn(),
       closeDrawer: vi.fn(),
       goBack: vi.fn(),
       openDrawer: vi.fn(),
@@ -96,6 +98,28 @@ describe("EntityDrawer", () => {
     await backBtn.trigger("click");
 
     expect(mockGoBack).toHaveBeenCalled();
+  });
+
+  it("steps through the list the record was opened from", async () => {
+    const stepThroughList = vi.fn();
+    const wrapper = mountComponent({
+      isOpen: ref(true),
+      listPosition: computed(() => ({
+        index: 0,
+        total: 3,
+        label: "related questions",
+      })),
+      stepThroughList,
+    });
+
+    expect(wrapper.text()).toContain("1 of 3 related questions");
+    const previous = wrapper.findComponent('[icon="i-lucide-chevron-up"]');
+    expect(previous.attributes("disabled")).toBe("true");
+    await wrapper
+      .findComponent('[icon="i-lucide-chevron-down"]')
+      .trigger("click");
+
+    expect(stepThroughList).toHaveBeenCalledWith(1);
   });
 
   it("calls closeDrawer when close button is clicked", async () => {
@@ -257,6 +281,8 @@ describe("EntityDrawer", () => {
       isOpen: ref(true),
       entity: ref(null),
       canGoBack: computed(() => false),
+      listPosition: computed(() => null),
+      stepThroughList: vi.fn(),
       closeDrawer: vi.fn(),
       openDrawer: vi.fn(),
       goBack: vi.fn(),

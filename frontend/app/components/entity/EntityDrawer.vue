@@ -20,16 +20,44 @@
       >
         <header class="drawer-header">
           <div class="drawer-header__top">
-            <UButton
-              v-if="canGoBack"
-              icon="i-lucide-arrow-left"
-              variant="ghost"
-              color="neutral"
-              size="md"
-              class="drawer-header__icon-btn"
-              @click="goBack"
-            />
-            <span v-else class="drawer-header__spacer" aria-hidden="true" />
+            <div class="drawer-header__actions">
+              <UButton
+                v-if="canGoBack"
+                icon="i-lucide-arrow-left"
+                variant="ghost"
+                color="neutral"
+                size="md"
+                aria-label="Back"
+                class="drawer-header__icon-btn"
+                @click="goBack"
+              />
+              <template v-if="listPosition">
+                <UButton
+                  icon="i-lucide-chevron-up"
+                  variant="ghost"
+                  color="neutral"
+                  size="md"
+                  aria-label="Previous"
+                  class="drawer-header__icon-btn"
+                  :disabled="listPosition.index === 0"
+                  @click="stepThroughList(-1)"
+                />
+                <UButton
+                  icon="i-lucide-chevron-down"
+                  variant="ghost"
+                  color="neutral"
+                  size="md"
+                  aria-label="Next"
+                  class="drawer-header__icon-btn"
+                  :disabled="listPosition.index === listPosition.total - 1"
+                  @click="stepThroughList(1)"
+                />
+                <span class="drawer-header__position" aria-live="polite">
+                  {{ listPosition.index + 1 }} of {{ listPosition.total }}
+                  {{ listPosition.label }}
+                </span>
+              </template>
+            </div>
             <div class="drawer-header__actions">
               <UButton
                 v-if="hasDetailPage"
@@ -148,8 +176,10 @@ const {
   isOpen,
   entity: selectedEntity,
   canGoBack,
+  listPosition,
   closeDrawer,
   goBack,
+  stepThroughList,
 } = useEntityDrawer();
 const requestedEntity = shallowRef(selectedEntity.value);
 
@@ -292,10 +322,10 @@ const questionSuffix = computed(() => {
   min-height: 2.25rem;
 }
 
-.drawer-header__spacer {
-  display: block;
-  width: 1px;
-  height: 1px;
+.drawer-header__position {
+  padding-inline: 0.25rem;
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
 .drawer-header__actions {
