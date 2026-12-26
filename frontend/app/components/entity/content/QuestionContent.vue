@@ -142,7 +142,7 @@ const hasSupport = computed(
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
-  font-size: 0.875rem;
+  font-size: var(--small-size);
   color: color-mix(in srgb, var(--color-cold-night) 75%, white);
 }
 
@@ -167,7 +167,7 @@ const hasSupport = computed(
 
 .question__value--long {
   margin-block: 0.25rem 0.5rem;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   line-height: 1.4;
   letter-spacing: normal;
 }

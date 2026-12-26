@@ -99,14 +99,14 @@ const { isCurrent, open } = useDrawerList("/question", "key questions", () =>
 }
 
 .key-answers__question {
-  font-size: 0.875rem;
+  font-size: var(--small-size);
   line-height: 1.5;
 }
 
 .key-answers__answer {
-  font-size: 1.125rem;
+  font-size: var(--prose-size);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.5;
 }
 
 .key-answers__row:hover .key-answers__question,
@@ -124,7 +124,6 @@ const { isCurrent, open } = useDrawerList("/question", "key questions", () =>
 
   .key-answers__question {
     order: 1;
-    font-size: 0.9375rem;
   }
 }
 </style>

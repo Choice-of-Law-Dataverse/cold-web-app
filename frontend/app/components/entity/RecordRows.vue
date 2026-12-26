@@ -83,7 +83,7 @@ const { isCurrent, open } = useDrawerList(props.basePath, props.label, () =>
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 1rem;
   padding: 0.625rem 0.75rem;
-  font-size: 0.875rem;
+  font-size: var(--small-size);
   font-weight: 500;
   line-height: 1.5;
   color: var(--color-cold-night);

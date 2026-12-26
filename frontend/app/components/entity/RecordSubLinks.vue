@@ -36,7 +36,7 @@ const { isCurrent, open } = useDrawerList(props.basePath, props.label, () =>
   gap: 0 0.5rem;
   padding: 0 0.5rem 0.5rem;
   margin-top: -0.375rem;
-  font-size: 0.875rem;
+  font-size: var(--small-size);
 }
 
 .sub-links__link {

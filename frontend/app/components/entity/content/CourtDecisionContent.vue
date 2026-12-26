@@ -22,7 +22,7 @@
       title="Choice of law issue"
       :tooltip="tooltips.choiceOfLawIssue"
     >
-      <p class="case__issue">{{ text.issue }}</p>
+      <RecordText>{{ text.issue }}</RecordText>
     </RecordSection>
 
     <RecordSection
@@ -30,7 +30,7 @@
       title="Court's position"
       :tooltip="tooltips.courtSPosition"
     >
-      <p class="case__position">{{ text.position }}</p>
+      <RecordText class="case__position">{{ text.position }}</RecordText>
     </RecordSection>
 
     <RelatedQuestions
@@ -198,16 +198,8 @@ const jurisdiction = computed(() => {
 </script>
 
 <style scoped>
-.case__issue {
-  max-width: 38em;
-  font-size: 1.125rem;
-  font-weight: 500;
-  line-height: 1.45;
-  white-space: pre-line;
-  text-wrap: pretty;
-}
-
 .case__position {
+  max-width: none;
   padding: 1rem 1.125rem;
   border-radius: 0.5rem;
   background: color-mix(
@@ -215,8 +207,6 @@ const jurisdiction = computed(() => {
     var(--color-label-court-decision) 8%,
     transparent
   );
-  line-height: 1.6;
-  white-space: pre-line;
 }
 
 .case__translate {
@@ -227,14 +217,8 @@ const jurisdiction = computed(() => {
 }
 
 @container (min-width: 36rem) {
-  .case__issue {
-    font-size: 1.4375rem;
-    line-height: 1.38;
-  }
-
   .case__position {
     padding: 1.25rem 1.5rem;
-    font-size: 1.0625rem;
   }
 }
 </style>

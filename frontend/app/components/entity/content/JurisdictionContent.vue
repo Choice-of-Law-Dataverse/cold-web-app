@@ -96,7 +96,7 @@ const sections = computed(() =>
   margin-top: 1.25rem;
   padding-top: 1rem;
   border-top: 1px solid var(--color-cold-gray);
-  font-size: 0.875rem;
+  font-size: var(--small-size);
   font-weight: 500;
 }
 

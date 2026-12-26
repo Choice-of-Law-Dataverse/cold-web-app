@@ -66,7 +66,7 @@ const typeColorClass = computed(() =>
   top: 0;
   bottom: 0;
   left: calc(-1 * var(--card-padding));
-  width: 2px;
+  width: 1px;
   background: color-mix(in srgb, var(--type-color) 60%, transparent);
 }
 
@@ -76,17 +76,16 @@ const typeColorClass = computed(() =>
   align-items: baseline;
   gap: 0.25rem;
   margin-bottom: 0.5rem;
+  font-size: var(--small-size);
+  line-height: 1.5;
 }
 
 .record-section__title {
-  font-size: 1.125rem;
   font-weight: 600;
-  line-height: 1.35;
 }
 
 .record-section__note {
   margin-left: auto;
-  font-size: 0.875rem;
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
@@ -99,6 +98,7 @@ const typeColorClass = computed(() =>
     display: grid;
     grid-template-columns: 12rem minmax(0, 1fr);
     column-gap: 2.5rem;
+    align-items: baseline;
   }
 
   .record-section__head {

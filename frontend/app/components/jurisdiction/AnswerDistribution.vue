@@ -95,7 +95,7 @@ const total = computed(() =>
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.25rem 1rem;
   padding-block: 0.5rem;
-  font-size: 0.875rem;
+  font-size: var(--small-size);
   line-height: 1.5;
   cursor: pointer;
   list-style: none;

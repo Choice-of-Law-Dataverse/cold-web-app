@@ -7,7 +7,7 @@
   position: relative;
   max-width: 38em;
   padding-left: 1.5rem;
-  font-size: var(--prose-size, 0.9375rem);
+  font-size: var(--prose-size);
   line-height: 1.7;
   white-space: pre-line;
   overflow-wrap: break-word;

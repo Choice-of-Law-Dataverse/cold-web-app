@@ -72,7 +72,13 @@ const isLong = computed(
 </script>
 
 <style scoped>
+/*
+ * Besides the title, a record uses two text sizes: one for reading and a small
+ * one for facts, lists and, in semibold, section titles.
+ */
 .record {
+  --prose-size: 0.9375rem;
+  --small-size: 0.875rem;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -103,6 +109,7 @@ const isLong = computed(
 
 .record__byline {
   margin-top: 0.25rem;
+  font-size: var(--prose-size);
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
@@ -123,7 +130,7 @@ const isLong = computed(
   gap: 0.75rem 3rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--color-cold-gray);
-  font-size: 0.875rem;
+  font-size: var(--small-size);
 }
 
 .record__facts dt {
@@ -161,10 +168,6 @@ const isLong = computed(
     font-size: 1.75rem;
     line-height: 1.3;
     letter-spacing: -0.01em;
-  }
-
-  .record__byline {
-    font-size: 1.0625rem;
   }
 }
 </style>
