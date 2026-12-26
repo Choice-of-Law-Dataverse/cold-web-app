@@ -1,117 +1,216 @@
 <template>
-  <EntityContent base-path="/court-decision" :data="data">
-    <template #caseTitle="{ value, label, tooltip }">
-      <DetailRow :label="label" :tooltip="tooltip">
-        <TitleWithActions>
-          {{ value }}
-          <template #actions>
-            <PdfLink
-              :pdf-field="data.officialSourcePdf"
-              :record-id="String(data.coldId || '')"
-              folder-name="court-decisions"
-            />
-            <SourceExternalLink
-              :source-url="String(data.officialSourceUrl || '')"
-            />
-          </template>
-        </TitleWithActions>
-      </DetailRow>
-    </template>
+  <div class="case">
+    <header>
+      <component :is="inDrawer ? 'h2' : 'h1'" class="case__title">{{
+        data.displayTitle
+      }}</component>
+      <p v-if="byline" class="case__byline">{{ byline }}</p>
+      <div class="case__actions">
+        <PdfLink
+          :pdf-field="data.officialSourcePdf"
+          :record-id="String(data.coldId || '')"
+          folder-name="court-decisions"
+          label="Read judgment (PDF)"
+        />
+        <SourceExternalLink
+          :source-url="data.officialSourceUrl"
+          label="Official source"
+        />
+      </div>
+    </header>
 
-    <template #quote="{ label, tooltip }">
-      <DetailRow
-        v-if="data.quote || data.translatedExcerpt"
-        :label="label"
-        :tooltip="tooltip"
+    <dl v-if="facts.length > 0" class="case__facts">
+      <div v-for="fact in facts" :key="fact.label">
+        <dt>
+          {{ fact.label }}
+          <InfoPopover v-if="fact.tooltip" :text="fact.tooltip" />
+        </dt>
+        <dd>{{ fact.value }}</dd>
+      </div>
+    </dl>
+
+    <p v-if="!hasSummary" class="case__text">
+      CoLD has no summary of this case yet.
+    </p>
+
+    <section v-if="text.issue">
+      <div class="case__label">
+        <component :is="labelTag">Choice of law issue</component>
+        <InfoPopover
+          v-if="tooltips.choiceOfLawIssue"
+          :text="tooltips.choiceOfLawIssue"
+        />
+      </div>
+      <p class="case__issue">{{ text.issue }}</p>
+    </section>
+
+    <section v-if="text.position" class="case__position">
+      <div class="case__label">
+        <component :is="labelTag">Court's position</component>
+        <InfoPopover
+          v-if="tooltips.courtSPosition"
+          :text="tooltips.courtSPosition"
+        />
+      </div>
+      <p>{{ text.position }}</p>
+    </section>
+
+    <RelatedQuestions
+      :questions="data.relations.questions"
+      :jurisdiction-code="jurisdiction?.coldId ?? undefined"
+      :jurisdiction-name="jurisdiction?.name ?? undefined"
+    />
+
+    <RecordSection
+      v-if="text.abstract"
+      title="Abstract"
+      :tooltip="tooltips.abstract"
+    >
+      <p class="case__text">{{ text.abstract }}</p>
+    </RecordSection>
+
+    <template v-if="!inDrawer">
+      <RecordSection
+        v-if="text.facts"
+        title="Relevant facts"
+        :tooltip="tooltips.relevantFacts"
       >
-        <div>
-          <div
-            v-if="
-              data.hasEnglishQuoteTranslation &&
-              data.quote &&
-              String(data.quote).trim() !== ''
-            "
-            class="mb-2 flex items-center gap-1"
-          >
-            <span
-              class="label-key-provision-toggle mr-[-0px]"
-              :class="{
-                'opacity-25': showEnglishQuote,
-                'opacity-100': !showEnglishQuote,
-              }"
-            >
-              Original
-            </span>
-            <USwitch
-              v-model="showEnglishQuote"
-              size="sm"
-              checked-icon="i-material-symbols-translate"
-            />
-            <span
-              class="label-key-provision-toggle"
-              :class="{
-                'opacity-25': !showEnglishQuote,
-                'opacity-100': showEnglishQuote,
-              }"
-            >
-              English
-            </span>
-          </div>
-          <ResultValue size="sm" as="p" class="whitespace-pre-line">{{
-            showEnglishQuote &&
-            data.hasEnglishQuoteTranslation &&
-            data.quote &&
-            String(data.quote).trim() !== ""
-              ? data.translatedExcerpt
-              : data.quote || data.translatedExcerpt
-          }}</ResultValue>
-        </div>
-      </DetailRow>
+        <p class="case__text">{{ text.facts }}</p>
+      </RecordSection>
+
+      <RecordSection
+        v-if="text.provisions"
+        title="Text of the relevant legal provisions"
+        :tooltip="tooltips.textOfTheRelevantLegalProvisions"
+      >
+        <p class="case__text">{{ text.provisions }}</p>
+      </RecordSection>
+
+      <RecordSection
+        v-if="text.quote || text.translatedQuote"
+        title="Quote"
+        :tooltip="tooltips.quote"
+      >
+        <template v-if="text.quote && text.translatedQuote" #note>
+          <label class="case__translate">
+            Show in English
+            <USwitch v-model="showEnglishQuote" size="sm" />
+          </label>
+        </template>
+        <p class="case__text">{{ shownQuote }}</p>
+      </RecordSection>
+
+      <RecordSection v-if="text.fullText" title="Full text">
+        <p class="case__text">{{ shownFullText }}</p>
+        <ShowMoreLess
+          v-if="text.fullText.length > FULL_TEXT_PREVIEW_LENGTH"
+          v-model:is-expanded="showFullText"
+        />
+      </RecordSection>
     </template>
 
-    <template #originalText="{ value, label }">
-      <DetailRow v-if="value && String(value).trim() !== ''" :label="label">
-        <div>
-          <ResultValue size="sm" as="p">{{
-            showFullText || String(value).length <= 400
-              ? value
-              : String(value).slice(0, 400) + "…"
-          }}</ResultValue>
-          <ShowMoreLess
-            v-if="String(value).length > 400"
-            v-model:is-expanded="showFullText"
-          />
-        </div>
-      </DetailRow>
-    </template>
-
-    <template #after-fields>
-      <RelatedQuestions
-        class="py-3"
-        :questions="data.relations.questions"
-        :jurisdiction-code="jurisdiction?.coldId ?? undefined"
-        :jurisdiction-name="jurisdiction?.name ?? undefined"
-      />
-    </template>
-  </EntityContent>
+    <EntityRelations base-path="/court-decision" :data="data" />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import EntityContent from "@/components/entity/EntityContent.vue";
+import { computed, inject, ref } from "vue";
+import EntityRelations from "@/components/entity/EntityRelations.vue";
+import RecordSection from "@/components/entity/RecordSection.vue";
 import RelatedQuestions from "@/components/entity/RelatedQuestions.vue";
-import DetailRow from "@/components/ui/DetailRow.vue";
-import TitleWithActions from "@/components/ui/TitleWithActions.vue";
-import PdfLink from "@/components/ui/PdfLink.vue";
 import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
+import InfoPopover from "@/components/ui/InfoPopover.vue";
+import PdfLink from "@/components/ui/PdfLink.vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
+import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
+import { tooltips } from "@/config/tooltips";
 import type { CourtDecision } from "@/types/entities/court-decision";
-import ResultValue from "@/components/ui/ResultValue.vue";
+import { formatDate } from "@/utils/format";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
+
+const FULL_TEXT_PREVIEW_LENGTH = 400;
+const REPEATED_BLANK_LINES = /(?:\r?\n[^\S\n]*){3,}/g;
 
 const props = defineProps<{
   data: CourtDecision;
 }>();
+
+/** The side panel previews a case; its full page has the long texts. */
+const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
+const labelTag = inDrawer ? "h3" : "h2";
+
+const showEnglishQuote = ref(true);
+const showFullText = ref(false);
+
+const EMPTY_VALUES = new Set(["NA", "N/A"]);
+
+function clean(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
+  return EMPTY_VALUES.has(trimmed) ? "" : trimmed;
+}
+
+const text = computed(() => ({
+  issue: clean(props.data.choiceOfLawIssue),
+  position: clean(props.data.courtSPosition),
+  abstract: clean(props.data.abstract),
+  facts: clean(props.data.relevantFacts),
+  provisions: clean(props.data.textOfTheRelevantLegalProvisions),
+  quote: clean(props.data.quote),
+  translatedQuote: clean(props.data.translatedExcerpt),
+  fullText: clean(props.data.originalText).replace(
+    REPEATED_BLANK_LINES,
+    "\n\n",
+  ),
+}));
+
+const hasSummary = computed(
+  () => !!(text.value.issue || text.value.position || text.value.abstract),
+);
+
+const shownQuote = computed(() => {
+  const { quote, translatedQuote } = text.value;
+  return showEnglishQuote.value
+    ? translatedQuote || quote
+    : quote || translatedQuote;
+});
+
+const shownFullText = computed(() => {
+  const { fullText } = text.value;
+  return showFullText.value || fullText.length <= FULL_TEXT_PREVIEW_LENGTH
+    ? fullText
+    : `${fullText.slice(0, FULL_TEXT_PREVIEW_LENGTH)}…`;
+});
+
+const byline = computed(() =>
+  [clean(props.data.instance), formatDate(props.data.dateOfJudgment)]
+    .filter(Boolean)
+    .join(", "),
+);
+
+const facts = computed(() => {
+  const citation = clean(props.data.caseCitation);
+  const { publicationDateIso, dateOfJudgment } = props.data;
+  return [
+    {
+      label: "Suggested citation",
+      value: citation === props.data.displayTitle ? "" : citation,
+      tooltip: tooltips.caseCitation,
+    },
+    {
+      label: "Published",
+      value:
+        publicationDateIso === dateOfJudgment
+          ? ""
+          : (formatDate(publicationDateIso) ?? ""),
+      tooltip: tooltips.publicationDateIso,
+    },
+    {
+      label: "PIL provisions",
+      value: clean(props.data.pilProvisions),
+      tooltip: tooltips.pilProvisions,
+    },
+  ].filter((fact) => fact.value);
+});
 
 /** The deciding country, or none when a case spans several without a primary. */
 const jurisdiction = computed(() => {
@@ -120,24 +219,128 @@ const jurisdiction = computed(() => {
   const primary = primaryJurisdictionAlpha3(props.data);
   return jurisdictions.find(({ coldId }) => coldId === primary);
 });
-
-const showEnglishQuote = ref(true);
-const showFullText = ref(false);
 </script>
 
-<style>
-@reference "@/assets/styles.css";
-
-.label-key-provision-article,
-.label-key-provision-toggle {
-  @apply text-cold-night-alpha inline-flex gap-1 p-0 tracking-wider normal-case;
+<style scoped>
+.case {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  width: 100%;
+  max-width: 48.75rem;
 }
 
-.label-key-provision-article {
-  @apply text-sm font-medium;
+.case__title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
 }
 
-.label-key-provision-toggle {
-  @apply text-[0.625rem] font-semibold capitalize;
+.case__byline {
+  margin-top: 0.25rem;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
+}
+
+.case__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.case__actions:not(:has(a)) {
+  display: none;
+}
+
+.case__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-cold-gray);
+  font-size: 0.875rem;
+}
+
+.case__facts dt,
+.case__label {
+  display: flex;
+  align-items: center;
+  font-size: 0.875rem;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
+}
+
+.case__facts dd {
+  font-weight: 500;
+  white-space: pre-line;
+}
+
+.case__label {
+  font-weight: 600;
+}
+
+.case__issue {
+  margin-top: 0.25rem;
+  font-size: 1.125rem;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+
+.case__position {
+  padding: 1rem 1.125rem;
+  border-radius: 0.5rem;
+  background: color-mix(
+    in srgb,
+    var(--color-label-court-decision) 8%,
+    transparent
+  );
+}
+
+.case__position p {
+  margin-top: 0.25rem;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.case__text {
+  max-width: 72ch;
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+
+.case__translate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+@container (min-width: 36rem) {
+  .case__title {
+    font-size: 2.25rem;
+  }
+
+  .case__byline {
+    font-size: 1.0625rem;
+  }
+
+  .case__issue {
+    font-size: 1.4375rem;
+    line-height: 1.38;
+  }
+
+  .case__position {
+    padding: 1.25rem 1.5rem;
+  }
+
+  .case__position p {
+    font-size: 1.0625rem;
+  }
 }
 </style>

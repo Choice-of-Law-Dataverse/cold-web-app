@@ -169,7 +169,8 @@ export interface EntityConfig {
   collection?: string;
   /** Entity type the backend accepts for reader feedback on this record. */
   feedbackType?: EntityType;
-  fieldOrder: string[];
+  /** Fields `EntityContent` lists; omit when the content component lays them out. */
+  fieldOrder?: string[];
   labelOverrides?: Record<string, string>;
   titleKey: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -232,30 +233,6 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Court Decision",
     collection: "court-decisions",
     feedbackType: "court_decision",
-    fieldOrder: [
-      "caseTitle",
-      "caseCitation",
-      "publicationDateIso",
-      "dateOfJudgment",
-      "instance",
-      "abstract",
-      "relevantFacts",
-      "pilProvisions",
-      "domesticLegalProvisions",
-      "textOfTheRelevantLegalProvisions",
-      "choiceOfLawIssue",
-      "courtSPosition",
-      "quote",
-      "originalText",
-    ],
-    labelOverrides: {
-      caseCitation: "Suggested Case Citation",
-      publicationDateIso: "Publication Date",
-      dateOfJudgment: "Judgment Date",
-      pilProvisions: "PIL Provisions",
-      courtSPosition: "Court's Position",
-      originalText: "Full Text",
-    },
     titleKey: "caseTitle",
     process: processCourtDecision,
     contentComponentId: "CourtDecisionContent",

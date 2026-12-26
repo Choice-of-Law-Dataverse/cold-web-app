@@ -323,7 +323,7 @@ const questionSuffix = computed(() => {
 }
 
 .drawer-header__position {
-  padding-inline: 0.25rem;
+  padding-inline: 0.5rem;
   font-size: 0.8125rem;
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }

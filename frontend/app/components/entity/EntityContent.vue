@@ -22,30 +22,7 @@
 
     <slot name="after-fields" />
 
-    <template v-for="section in resolvedRelations" :key="section.key">
-      <section v-if="section.items.length > 0">
-        <DetailRow :label="section.label" :variant="section.variant">
-          <template v-if="section.items.length > 1" #label-subtitle>
-            {{ section.items.length }} items
-          </template>
-          <RelatedItemsList
-            :items="section.items"
-            :base-path="section.basePath"
-          >
-            <template
-              v-if="section.variant === 'jurisdiction'"
-              #item="{ item }"
-            >
-              <JurisdictionLink
-                :iso3="item.id"
-                :label="item.title"
-                class="-ml-2"
-              />
-            </template>
-          </RelatedItemsList>
-        </DetailRow>
-      </section>
-    </template>
+    <EntityRelations :data="data" :base-path="basePath" />
 
     <slot name="after-relations" />
   </div>
@@ -56,30 +33,15 @@ import { computed } from "vue";
 import { camelCaseToLabel } from "@/utils/camelCaseToLabel";
 import { formatDate } from "@/utils/format";
 import { tooltips } from "@/config/tooltips";
-import {
-  getEntityConfig,
-  RELATION_RENDERERS,
-  mapRelationToItem,
-  type ProcessedEntity,
-} from "@/config/entityRegistry";
+import { getEntityConfig, type ProcessedEntity } from "@/config/entityRegistry";
+import EntityRelations from "@/components/entity/EntityRelations.vue";
 import ResultValue from "@/components/ui/ResultValue.vue";
-import type { RelatedItem } from "@/types/ui";
 import DetailRow from "@/components/ui/DetailRow.vue";
-import RelatedItemsList from "@/components/ui/RelatedItemsList.vue";
-import JurisdictionLink from "@/components/ui/JurisdictionLink.vue";
 
 interface ResolvedField {
   key: string;
   label: string;
   tooltip?: string;
-}
-
-interface ResolvedRelation {
-  key: string;
-  label: string;
-  basePath: string;
-  variant?: string;
-  items: RelatedItem[];
 }
 
 const props = defineProps<{
@@ -101,32 +63,6 @@ const resolvedFields = computed<ResolvedField[]>(() => {
     label: labelOverrides[key] ?? camelCaseToLabel(key),
     tooltip: tooltips[key],
   }));
-});
-
-const resolvedRelations = computed<ResolvedRelation[]>(() => {
-  const relData = (props.data as Record<string, unknown>).relations as
-    Record<string, Record<string, unknown>[]> | undefined;
-  if (!relData) return [];
-  const exclude = new Set(entityConfig.value?.excludeRelations ?? []);
-  return Object.entries(RELATION_RENDERERS)
-    .map(([key, config]) => {
-      const rawItems = relData[key] ?? [];
-      const sorted = [...rawItems].sort(
-        (a, b) =>
-          (Number(a.rankingDisplayOrder) || 0) -
-          (Number(b.rankingDisplayOrder) || 0),
-      );
-      return {
-        key,
-        ...config,
-        items: sorted.map(mapRelationToItem).filter((item) => item.id),
-      };
-    })
-    .filter((s) => {
-      if (s.items.length === 0) return false;
-      if (!exclude.has(s.key)) return true;
-      return s.key === "jurisdictions" && s.items.length > 1;
-    });
 });
 
 function shouldDisplayValue(value: unknown): boolean {

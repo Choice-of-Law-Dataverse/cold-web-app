@@ -2,7 +2,6 @@
   <div>
     <BaseDetailLayout
       table="Court Decisions"
-      :page-heading="data?.displayTitle ?? ''"
       :loading="isLoading"
       :error="error"
       :data="data"

@@ -1,11 +1,8 @@
 <template>
-  <section v-if="rows.length > 0" class="related-questions">
-    <div class="related-questions__head">
-      <h2 class="related-questions__title">Related questions</h2>
-      <span v-if="showsAnswers" class="related-questions__note">
-        Answers for {{ jurisdictionName }}
-      </span>
-    </div>
+  <RecordSection v-if="rows.length > 0" title="Related questions">
+    <template v-if="showsAnswers" #note>
+      Answers for {{ jurisdictionName }}
+    </template>
     <ul class="related-questions__list">
       <li v-for="row in rows" :key="row.id">
         <a
@@ -21,11 +18,12 @@
         </a>
       </li>
     </ul>
-  </section>
+  </RecordSection>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import RecordSection from "@/components/entity/RecordSection.vue";
 import {
   processAnswerText,
   useAnswersByJurisdictions,
@@ -92,24 +90,11 @@ function handleClick(event: MouseEvent, id: string) {
 </script>
 
 <style scoped>
-.related-questions__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.25rem 1rem;
-  margin-bottom: 0.5rem;
-}
-
-.related-questions__title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.related-questions__note,
 .related-questions__answer {
+  max-width: 10rem;
   font-size: 0.875rem;
+  font-weight: 400;
+  text-align: right;
   color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
@@ -136,11 +121,5 @@ function handleClick(event: MouseEvent, id: string) {
 .related-questions__row[aria-current] {
   background: var(--color-label-question-alpha);
   color: var(--color-label-question);
-}
-
-.related-questions__answer {
-  max-width: 10rem;
-  font-weight: 400;
-  text-align: right;
 }
 </style>
