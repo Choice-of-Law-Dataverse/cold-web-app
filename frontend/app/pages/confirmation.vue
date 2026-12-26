@@ -3,6 +3,7 @@
     <div
       class="flex min-h-[50vh] w-full flex-col items-center justify-center text-center"
     >
+      <ReceivedStamp class="mb-10" />
       <h1>{{ confirmationMessage }}</h1>
 
       <div class="mt-6 flex flex-col gap-2">
@@ -17,6 +18,7 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
 import { useHead, useRobotsRule } from "#imports";
+import ReceivedStamp from "@/components/ui/ReceivedStamp.vue";
 import { isInternalPath } from "@/utils/internalPath";
 
 useHead({
