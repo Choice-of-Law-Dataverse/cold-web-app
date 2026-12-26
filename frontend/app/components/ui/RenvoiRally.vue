@@ -1,5 +1,5 @@
 <template>
-  <div ref="court" class="renvoi">
+  <div ref="court" class="renvoi" :inert="isStill">
     <button
       v-for="side in sides"
       :key="side.iso3"
@@ -30,7 +30,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { flagUrl } from "@/config/assets";
 import { dropFrames, planRally, throwFrames } from "@/utils/renvoiRally";
 import type { Direction } from "@/utils/renvoiRally";
@@ -46,6 +46,9 @@ const sides = [
 const court = useTemplateRef<HTMLElement>("court");
 const page = useTemplateRef<SVGElement>("page");
 const poles = useTemplateRef<HTMLElement[]>("poles");
+
+/** Without motion the flags are a picture, not buttons. */
+const isStill = ref(false);
 
 let current = 0;
 
@@ -86,7 +89,10 @@ async function rally(server: Direction) {
   page.value?.getAnimations().forEach((animation) => animation.cancel());
 }
 
-onMounted(() => void rally(1));
+onMounted(() => {
+  isStill.value = prefersReducedMotion();
+  void rally(1);
+});
 
 onBeforeUnmount(() => {
   current += 1;
@@ -175,11 +181,5 @@ onBeforeUnmount(() => {
   stroke: var(--color-cold-purple);
   stroke-width: 2.5;
   stroke-linecap: round;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .renvoi__pole {
-    pointer-events: none;
-  }
 }
 </style>
