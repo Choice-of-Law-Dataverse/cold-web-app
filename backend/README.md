@@ -91,17 +91,29 @@ View types:
 - **Search function** (`search_all_v2`): full-text search across all base views
 - **Detail function** (`get_entity_detail`): single-entity lookup returning base + relation data
 
+### SQL Style
+
+`scripts/format_migration_sql.py` runs SQLFluff over the SQL strings inside migrations, as part of
+the `pre-commit` hook, `make format` and `make check-ci`. It fixes whitespace and letter case, and
+reports anything else for you to resolve. The rules are under `[tool.sqlfluff]` in `pyproject.toml`.
+
+- Write each statement as one string literal. Use a raw string when the SQL contains a backslash, and
+  assign f-string expressions to a variable first (`{SCHEMA}`, not `{get_schema()}`).
+- To accept a finding, end that SQL line with `-- noqa: <rule code>`.
+- Function bodies between `$$` are neither formatted nor linted, because SQLFluff does not parse them.
+- Migrations written before the check was added are exempt, so they keep matching what was run.
+
 ## Before Committing
 
-The root `pre-commit` hook runs `ruff format` and `ruff check --fix` on your staged files, so you
-do not need to. Type check and test before every commit:
+The root `pre-commit` hook runs `ruff format`, `ruff check --fix` and the migration SQL formatter on
+your staged files, so you do not need to. Type check and test before every commit:
 
 ```bash
 make type-check test   # pyright, then pytest
 ```
 
 Before pushing, run `make check-ci`, the read-only suite CI enforces. `make check` runs the same
-checks but rewrites every file with ruff; use it when you mean to reformat.
+checks but rewrites files with ruff and SQLFluff; use it when you mean to reformat.
 
 ## Code Style
 
