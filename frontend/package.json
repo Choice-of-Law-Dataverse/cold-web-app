@@ -26,7 +26,7 @@
     "format": "prettier --log-level silent --write .",
     "format:check": "prettier --log-level silent --check .",
     "knip": "knip",
-    "typecheck": "vue-tsc --noEmit --pretty false -p tsconfig.json",
+    "typecheck": "vue-tsc --build --noEmit --pretty false",
     "test": "vitest",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:ui": "vitest --ui",

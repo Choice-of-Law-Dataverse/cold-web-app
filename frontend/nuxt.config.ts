@@ -99,6 +99,30 @@ const ENTITY_SITEMAPS = Object.fromEntries(
   ]),
 );
 
+/** Checks beyond `strict`, applied to the app, server, shared and node projects. */
+const STRICT_COMPILER_OPTIONS = {
+  allowUnreachableCode: false,
+  allowUnusedLabels: false,
+  noFallthroughCasesInSwitch: true,
+  noImplicitOverride: true,
+  noImplicitReturns: true,
+  noUncheckedSideEffectImports: true,
+  noUnusedLocals: true,
+  noUnusedParameters: true,
+};
+
+/**
+ * Tooling and test files outside `app/` and `server/`, relative to `.nuxt/`.
+ * No generated project includes them, so without this they go unchecked.
+ */
+const NODE_CONTEXT_FILES = [
+  "../config/**/*.ts",
+  "../content.config.ts",
+  "../content/**/*.test.ts",
+  "../test/e2e/**/*.ts",
+  "../vitest*.ts",
+];
+
 export default defineNuxtConfig({
   compatibilityDate: "2025-01-01",
   future: {
@@ -167,6 +191,8 @@ export default defineNuxtConfig({
   },
   typescript: {
     typeCheck: false,
+    tsConfig: { compilerOptions: STRICT_COMPILER_OPTIONS },
+    nodeTsConfig: { include: NODE_CONTEXT_FILES },
   },
   vite: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

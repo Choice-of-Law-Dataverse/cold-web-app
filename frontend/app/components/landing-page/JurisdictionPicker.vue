@@ -18,7 +18,7 @@
 
     <Teleport to="body">
       <div v-if="isOpen" class="picker-overlay" @click.self="isOpen = false">
-        <div ref="panelRef" class="picker-panel" :style="panelStyle">
+        <div class="picker-panel" :style="panelStyle">
           <UInput
             v-model="search"
             placeholder="Search a jurisdiction..."
@@ -77,7 +77,6 @@ const { data: jurisdictions } = useJurisdictions();
 const isOpen = ref(false);
 const search = ref("");
 const wrapperRef = ref<HTMLElement | null>(null);
-const panelRef = ref<HTMLElement | null>(null);
 const panelStyle = ref<Record<string, string>>({});
 
 const hasCoverage = (coverage?: number) => (coverage ?? 0) > 0;
