@@ -23,7 +23,7 @@
           class="desktop-logo"
           aria-label="Home"
         >
-          <ColdLogo class="logo-img h-12 w-auto" />
+          <ColdLogo class="logo-img h-12 w-auto" :is-rolling="isLoading" />
         </NuxtLink>
         <NuxtLink
           v-if="isMobile && !isExpanded && !navMenu?.showMenu"
@@ -31,7 +31,7 @@
           class="mobile-inline-logo flex items-center justify-center"
           aria-label="Home"
         >
-          <ColdLogo class="h-8 w-auto" />
+          <ColdLogo class="h-8 w-auto" :is-rolling="isLoading" />
         </NuxtLink>
 
         <NavMenu v-if="!isExpanded" ref="navMenu" :is-mobile="isMobile" />
@@ -43,12 +43,14 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
+import { useLoadingIndicator } from "#imports";
 import eventBus from "@/eventBus";
-import ColdLogo from "@/components/layout/ColdLogo.vue";
+import ColdLogo from "@/components/logo/ColdLogo.vue";
 import NavSearchBar from "@/components/layout/NavSearchBar.vue";
 import NavMenu from "@/components/layout/NavMenu.vue";
 
 const route = useRoute();
+const { isLoading } = useLoadingIndicator({ hideDelay: 0 });
 
 const searchText = ref("");
 const isExpanded = ref(false);
