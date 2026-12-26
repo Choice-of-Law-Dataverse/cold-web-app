@@ -6,15 +6,15 @@
       :data="data"
       :loading="isLoading"
       :error="error"
-    />
-
-    <div v-if="hcchAnswers.length" class="mt-8">
-      <InternationalInstrumentComparisonTable
-        :instrument-name="data?.name ?? ''"
-        :instrument-cold-id="data?.coldId ?? coldId"
-        :hcch-answers="hcchAnswers"
-      />
-    </div>
+    >
+      <div v-if="hcchAnswers.length" class="mt-8">
+        <InternationalInstrumentComparisonTable
+          :instrument-name="data?.name ?? ''"
+          :instrument-cold-id="data?.coldId ?? coldId"
+          :hcch-answers="hcchAnswers"
+        />
+      </div>
+    </RecordPage>
 
     <PageSeoMeta
       :title-candidates="[data?.name]"
