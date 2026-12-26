@@ -20,14 +20,20 @@ export function entityListStateFromQuery(
   query: LocationQuery,
 ): EntityListState {
   const page = Number(firstValue(query.page));
+  const orderBy = firstValue(query.orderBy);
   const orderDir = firstValue(query.orderDir);
   return {
     page: Number.isInteger(page) && page > 0 ? page : 1,
     jurisdiction: firstValue(query.jurisdiction)?.toUpperCase(),
     theme: firstValue(query.theme),
     caseRank: firstValue(query.caseRank),
-    orderBy: firstValue(query.orderBy),
-    orderDir: orderDir === "asc" || orderDir === "desc" ? orderDir : undefined,
+    orderBy,
+    orderDir:
+      orderDir === "asc" || orderDir === "desc"
+        ? orderDir
+        : orderBy
+          ? "asc"
+          : undefined,
   };
 }
 

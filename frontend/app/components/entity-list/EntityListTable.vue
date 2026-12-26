@@ -83,6 +83,7 @@ import {
   resolveComponent,
   useTemplateRef,
   watch,
+  watchEffect,
   type CSSProperties,
 } from "vue";
 import EntityListPagination from "@/components/layout/EntityListPagination.vue";
@@ -134,6 +135,13 @@ const props = withDefaults(
 const page = defineModel<number>("page");
 const orderBy = defineModel<string | undefined>("orderBy");
 const orderDir = defineModel<"asc" | "desc" | undefined>("orderDir");
+
+watchEffect(() => {
+  if (import.meta.server || props.loading || props.total == null || !page.value)
+    return;
+  const lastPage = Math.max(1, Math.ceil(props.total / props.pageSize));
+  if (page.value > lastPage) page.value = lastPage;
+});
 
 const UButton = resolveComponent("UButton");
 

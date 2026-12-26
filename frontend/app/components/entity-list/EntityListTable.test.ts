@@ -51,6 +51,30 @@ describe("EntityListTable", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it.each([
+    [120, 2],
+    [100, 1],
+    [0, 1],
+  ])(
+    "corrects a stale page once the total of %i is known",
+    async (total, lastPage) => {
+      const table = mount(EntityListTable, {
+        props: {
+          columns: [],
+          rows: [],
+          linkBase: "/court-decision",
+          page: 3,
+          total: 8,
+          loading: true,
+        },
+        global: { stubs: { UTable, EntityListPagination: true } },
+      });
+      expect(table.emitted("update:page")).toBeUndefined();
+      await table.setProps({ total, loading: false });
+      expect(table.emitted("update:page")).toEqual([[lastPage]]);
+    },
+  );
+
   it("lets the side panel step through its rows", async () => {
     await openFirstRow(3);
     expect(drawer.listPosition.value).toEqual({

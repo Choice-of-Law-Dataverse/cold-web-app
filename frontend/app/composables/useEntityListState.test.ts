@@ -30,6 +30,14 @@ async function openList(address: string) {
 }
 
 describe("entityListStateFromQuery", () => {
+  it("sorts an explicit column ascending when the direction is missing or invalid", () => {
+    const query = { orderBy: "affiliation" };
+    expect(entityListStateFromQuery(query).orderDir).toBe("asc");
+    expect(
+      entityListStateFromQuery({ ...query, orderDir: "sideways" }).orderDir,
+    ).toBe("asc");
+  });
+
   it("falls back to the first page and the default order", () => {
     expect(
       entityListStateFromQuery({ page: "-2", orderDir: "sideways" }),
