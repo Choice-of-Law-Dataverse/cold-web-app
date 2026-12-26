@@ -172,6 +172,8 @@ export interface EntityConfig {
   /** Fields `EntityContent` lists; omit when the content component lays them out. */
   fieldOrder?: string[];
   labelOverrides?: Record<string, string>;
+  /** Fields holding text quoted verbatim from a source, shown as quotations. */
+  quotedFields?: string[];
   titleKey: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   process: (raw: any) => any;
@@ -276,6 +278,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
       domesticLegalProvisions: "Source",
       oupBookQuote: "OUP Book Quote",
     },
+    quotedFields: ["oupBookQuote"],
     titleKey: "question",
     process: processQuestion,
     contentComponentId: "QuestionContent",
@@ -553,6 +556,10 @@ export const entityRegistry: Record<string, EntityConfig> = {
       fullTextOfTheProvisionEnglishTranslation: "English Translation",
       fullTextOfTheProvisionOriginalLanguage: "Original Text",
     },
+    quotedFields: [
+      "fullTextOfTheProvisionEnglishTranslation",
+      "fullTextOfTheProvisionOriginalLanguage",
+    ],
     titleKey: "article",
     process: processDomesticLegalProvision,
     excludeRelations: ["jurisdictions"],
@@ -567,6 +574,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
       titleOfTheProvision: "Provision",
       fullText: "Text",
     },
+    quotedFields: ["fullText"],
     titleKey: "titleOfTheProvision",
     process: processRegionalLegalProvision,
     hasDetailPage: false,
@@ -580,6 +588,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
       titleOfTheProvision: "Provision",
       fullText: "Text",
     },
+    quotedFields: ["fullText"],
     titleKey: "titleOfTheProvision",
     process: processInternationalLegalProvision,
     hasDetailPage: false,

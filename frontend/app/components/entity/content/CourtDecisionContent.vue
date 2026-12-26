@@ -83,7 +83,7 @@
         title="Text of the relevant legal provisions"
         :tooltip="tooltips.textOfTheRelevantLegalProvisions"
       >
-        <p class="case__text">{{ text.provisions }}</p>
+        <QuotedText>{{ text.provisions }}</QuotedText>
       </RecordSection>
 
       <RecordSection
@@ -97,7 +97,7 @@
             <USwitch v-model="showEnglishQuote" size="sm" />
           </label>
         </template>
-        <p class="case__text">{{ shownQuote }}</p>
+        <QuotedText>{{ shownQuote }}</QuotedText>
       </RecordSection>
 
       <RecordSection v-if="text.fullText" title="Full text">
@@ -121,6 +121,7 @@ import RelatedQuestions from "@/components/entity/RelatedQuestions.vue";
 import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
 import InfoPopover from "@/components/ui/InfoPopover.vue";
 import PdfLink from "@/components/ui/PdfLink.vue";
+import QuotedText from "@/components/ui/QuotedText.vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import { tooltips } from "@/config/tooltips";

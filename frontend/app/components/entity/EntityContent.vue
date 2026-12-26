@@ -13,7 +13,10 @@
       </template>
       <section v-else-if="shouldDisplayValue(getValue(field.key))">
         <DetailRow :label="field.label" :tooltip="field.tooltip">
-          <ResultValue size="sm" as="p" class="whitespace-pre-line">{{
+          <QuotedText v-if="field.isQuoted">{{
+            formatValue(getValue(field.key))
+          }}</QuotedText>
+          <ResultValue v-else size="sm" as="p" class="whitespace-pre-line">{{
             formatValue(getValue(field.key))
           }}</ResultValue>
         </DetailRow>
@@ -35,6 +38,7 @@ import { formatDate } from "@/utils/format";
 import { tooltips } from "@/config/tooltips";
 import { getEntityConfig, type ProcessedEntity } from "@/config/entityRegistry";
 import EntityRelations from "@/components/entity/EntityRelations.vue";
+import QuotedText from "@/components/ui/QuotedText.vue";
 import ResultValue from "@/components/ui/ResultValue.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 
@@ -42,6 +46,7 @@ interface ResolvedField {
   key: string;
   label: string;
   tooltip?: string;
+  isQuoted: boolean;
 }
 
 const props = defineProps<{
@@ -62,6 +67,7 @@ const resolvedFields = computed<ResolvedField[]>(() => {
     key,
     label: labelOverrides[key] ?? camelCaseToLabel(key),
     tooltip: tooltips[key],
+    isQuoted: entityConfig.value?.quotedFields?.includes(key) ?? false,
   }));
 });
 
