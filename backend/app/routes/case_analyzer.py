@@ -39,6 +39,23 @@ router = APIRouter(prefix="/case-analyzer", tags=["Case Analyzer"], dependencies
 
 MAX_PDF_SIZE_BYTES = 50 * 1024 * 1024
 
+ANALYSIS_FAILED_MESSAGE = "The analysis failed. Please try again."
+
+
+def _require_draft_owner(record: dict[str, Any], user: dict[str, Any], draft_id: int, action: str) -> None:
+    """Refuse a draft to anyone but its recorded owner; a draft without an owner is refused to everyone.
+
+    Raises:
+        HTTPException: 401 when the token names no user, 403 when the user does not own the draft.
+    """
+    identity = extract_user_identity(user)
+    if not identity:
+        raise HTTPException(status_code=401, detail="Unable to identify user")
+    owner = record.get("user_email")
+    if not isinstance(owner, str) or identity != owner:
+        logger.warning("User %s attempted to %s draft %d owned by %s", identity, action, draft_id, owner)
+        raise HTTPException(status_code=403, detail=f"You can only {action} your own drafts")
+
 
 def get_suggestion_service() -> SuggestionService:
     return SuggestionService()
@@ -251,13 +268,7 @@ async def analyze_document(
         logger.error("Draft not found: %d", draft_id)
         raise HTTPException(status_code=404, detail="Draft not found")
 
-    token_sub = extract_user_identity(user)
-    if not token_sub:
-        raise HTTPException(status_code=401, detail="Unable to identify user")
-    record_email = record.get("user_email")
-    if not isinstance(record_email, str) or token_sub != record_email:
-        logger.warning("User %s attempted to analyze draft %d owned by %s", token_sub, draft_id, record_email)
-        raise HTTPException(status_code=403, detail="You can only analyze your own drafts")
+    _require_draft_owner(record, user, draft_id, "analyze")
 
     jurisdiction_override: JurisdictionOutput | None = None
     if body.jurisdiction is not None:
@@ -433,12 +444,12 @@ async def analyze_document(
                             service.update_analyzer_step(
                                 draft_id,
                                 "error",
-                                {"message": str(e), "step": step_name or "unknown"},
+                                {"message": ANALYSIS_FAILED_MESSAGE, "step": step_name or "unknown"},
                             )
                     except Exception as db_error:
                         logger.exception("Failed to mark draft as failed: %s", str(db_error))
 
-                    error_event = json.dumps({"step": "error", "status": "error", "error": str(e)})
+                    error_event = json.dumps({"step": "error", "status": "error", "error": ANALYSIS_FAILED_MESSAGE})
                     yield f"data: {error_event}\n\n"
 
     return StreamingResponse(
@@ -482,6 +493,8 @@ async def submit_for_approval(
             logger.error("Draft not found: %d", body.draft_id)
             raise HTTPException(status_code=404, detail="Draft not found")
 
+        _require_draft_owner(record, user, body.draft_id, "submit")
+
         # Check that the draft is in a submittable state
         current_status = record.get("moderation_status")
         if current_status in {"pending", "approved", "rejected"}:
@@ -494,20 +507,6 @@ async def submit_for_approval(
                 status_code=400,
                 detail=f"Draft already submitted for moderation (status: {current_status})",
             )
-
-        # Verify ownership - the user submitting should be the one who created the draft
-        token_sub = extract_user_identity(user)
-        if not token_sub:
-            raise HTTPException(status_code=401, detail="Unable to identify user")
-        record_email = record.get("user_email")
-        if record_email and token_sub != record_email:
-            logger.warning(
-                "User %s attempted to submit draft %d owned by %s",
-                token_sub,
-                body.draft_id,
-                record_email,
-            )
-            raise HTTPException(status_code=403, detail="You can only submit your own drafts")
 
         try:
             service.set_submitted_data(body.draft_id, body.submitted_data)
@@ -567,11 +566,7 @@ async def get_draft_for_recovery(
     if not record:
         raise HTTPException(status_code=404, detail="Draft not found")
 
-    # Verify ownership
-    token_sub = extract_user_identity(user)
-    record_email = record.get("user_email")
-    if token_sub and record_email and token_sub != record_email:
-        raise HTTPException(status_code=403, detail="You can only access your own drafts")
+    _require_draft_owner(record, user, draft_id, "access")
 
     # Check status - don't allow recovery of already-submitted drafts
     status = record.get("moderation_status")
@@ -594,6 +589,7 @@ async def get_draft_for_recovery(
 
     legacy_data = _parse_json(record.get("data")) or {}
     analyzer_data = _parse_json(record.get("analyzer")) or {}
+    analyzer_data.pop("error", None)
 
     # Extract jurisdiction info - first from analyzer data, then legacy data
     jurisdiction_info: JurisdictionInfo | None = None

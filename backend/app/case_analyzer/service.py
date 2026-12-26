@@ -55,6 +55,8 @@ from .validation import (
 
 logger = logging.getLogger(__name__)
 
+STEP_FAILED_MESSAGE = "This analysis step failed. Please try again."
+
 _EVIDENCE_KEY = "_evidence"
 _NAVIGATION_TOOLS_KEY = "navigation_tools"
 _POLICY_VERSION_KEY = "policy_version"
@@ -206,7 +208,7 @@ async def analyze_case_streaming(
                 }
             except Exception as e:
                 logger.exception("Jurisdiction detection failed: %s", str(e))
-                yield {"step": AnalysisStep.JURISDICTION_DETECTION, "status": "error", "error": str(e)}
+                yield {"step": AnalysisStep.JURISDICTION_DETECTION, "status": "error", "error": STEP_FAILED_MESSAGE}
                 if col_task is not None:
                     col_task.cancel()
                 return
@@ -221,7 +223,7 @@ async def analyze_case_streaming(
                 col_result = col_step.output
             except Exception as e:
                 logger.exception("COL extraction failed: %s", str(e))
-                yield {"step": AnalysisStep.COL_EXTRACTION, "status": "error", "error": str(e)}
+                yield {"step": AnalysisStep.COL_EXTRACTION, "status": "error", "error": STEP_FAILED_MESSAGE}
                 return
             if not any(section.strip() for section in col_result.col_sections):
                 logger.error("COL extraction returned no sections for draft %d", draft_id)
@@ -332,8 +334,8 @@ async def analyze_case_streaming(
 
                 for task_name, result in zip(task_names, results, strict=True):
                     if isinstance(result, Exception):
-                        logger.error("%s failed: %s", task_name, str(result))
-                        yield {"step": task_name, "status": "error", "error": str(result)}
+                        logger.error("%s failed: %s", task_name, str(result), exc_info=result)
+                        yield {"step": task_name, "status": "error", "error": STEP_FAILED_MESSAGE}
                         if task_name not in NON_ABORTING_STEPS:
                             return
                         continue
@@ -354,7 +356,7 @@ async def analyze_case_streaming(
 
             except Exception as e:
                 logger.exception("Parallel task execution failed: %s", str(e))
-                yield {"step": AnalysisStep.PARALLEL_TASKS, "status": "error", "error": str(e)}
+                yield {"step": AnalysisStep.PARALLEL_TASKS, "status": "error", "error": STEP_FAILED_MESSAGE}
                 return
 
         if theme_result is None or facts_result is None or provisions_result is None:
@@ -391,7 +393,7 @@ async def analyze_case_streaming(
                 }
             except Exception as e:
                 logger.exception("COL issue extraction failed: %s", str(e))
-                yield {"step": AnalysisStep.COL_ISSUE, "status": "error", "error": str(e)}
+                yield {"step": AnalysisStep.COL_ISSUE, "status": "error", "error": STEP_FAILED_MESSAGE}
                 return
 
         obiter_result: ObiterDictaOutput | None = None
@@ -508,13 +510,13 @@ async def analyze_case_streaming(
                 results = await asyncio.gather(*(task for _, task in tasks), return_exceptions=True)
             except Exception as e:
                 logger.exception("Parallel analysis steps failed: %s", str(e))
-                yield {"step": AnalysisStep.COURTS_POSITION, "status": "error", "error": str(e)}
+                yield {"step": AnalysisStep.COURTS_POSITION, "status": "error", "error": STEP_FAILED_MESSAGE}
                 return
 
             for (step_name, _), result in zip(tasks, results, strict=True):
                 if isinstance(result, Exception):
-                    logger.error("%s extraction failed: %s", step_name, str(result))
-                    yield {"step": step_name, "status": "error", "error": str(result)}
+                    logger.error("%s extraction failed: %s", step_name, str(result), exc_info=result)
+                    yield {"step": step_name, "status": "error", "error": STEP_FAILED_MESSAGE}
                     return
 
                 step = cast(StepResult[Any], result)
@@ -563,7 +565,7 @@ async def analyze_case_streaming(
                 yield {"step": AnalysisStep.ABSTRACT, "status": "completed", "data": _step_data(abstract_step)}
             except Exception as e:
                 logger.exception("Abstract generation failed: %s", str(e))
-                yield {"step": AnalysisStep.ABSTRACT, "status": "error", "error": str(e)}
+                yield {"step": AnalysisStep.ABSTRACT, "status": "error", "error": STEP_FAILED_MESSAGE}
                 return
 
         yield {"step": AnalysisStep.ANALYSIS_COMPLETE, "status": "completed"}
