@@ -904,7 +904,7 @@ interface Verdict {
 }
 
 const isVerdictPending = computed(
-  () => !allJurisdictionsHaveAnswersLoaded.value,
+  () => !allJurisdictionsHaveAnswersLoaded.value && !answersError.value,
 );
 
 /**
@@ -912,7 +912,7 @@ const isVerdictPending = computed(
  * load, the previous verdict stays, so the score changes instead of vanishing.
  */
 const verdict = computed<Verdict | null>((previous) => {
-  if (isSingleJurisdiction.value) return null;
+  if (isSingleJurisdiction.value || answersError.value) return null;
   if (isVerdictPending.value) return previous ?? null;
   const themes = new Set(rows.value.map((row) => row.theme));
   return {
