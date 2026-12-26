@@ -70,6 +70,16 @@ describe("CourtDecisionContent", () => {
     );
   });
 
+  it("leaves out dates that are recorded as not available", () => {
+    const text = mountCase({
+      dateOfJudgment: "NA",
+      publicationDateIso: "N/A",
+    }).text();
+
+    expect(text).not.toContain("Invalid Date");
+    expect(text).not.toContain("Published");
+  });
+
   it("previews the case in the side panel without its long texts", () => {
     const wrapper = mountCase({}, true);
 

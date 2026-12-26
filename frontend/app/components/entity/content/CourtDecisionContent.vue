@@ -105,8 +105,8 @@ import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import { tooltips } from "@/config/tooltips";
 import type { CourtDecision } from "@/types/entities/court-decision";
-import { formatDate } from "@/utils/format";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
+import { fieldText } from "@/utils/recordFields";
 import { cleanValue } from "@/utils/recordRows";
 
 const FULL_TEXT_PREVIEW_LENGTH = 400;
@@ -155,7 +155,7 @@ const shownFullText = computed(() => {
 });
 
 const byline = computed(() =>
-  [cleanValue(props.data.instance), formatDate(props.data.dateOfJudgment)]
+  [cleanValue(props.data.instance), fieldText(props.data, "dateOfJudgment")]
     .filter(Boolean)
     .join(", "),
 );
@@ -176,7 +176,7 @@ const facts = computed(() => {
       value:
         publicationDateIso === dateOfJudgment
           ? ""
-          : (formatDate(publicationDateIso) ?? ""),
+          : fieldText(props.data, "publicationDateIso"),
       tooltip: tooltips.publicationDateIso,
     },
     {
