@@ -82,6 +82,25 @@
         @update:model-value="localForm.caseCitation = $event"
       />
 
+      <UFormField
+        label="Decision Date"
+        hint="Optional"
+        help="Not extracted from the document. Enter the date the court gave its decision."
+      >
+        <UPopover :popper="{ placement: 'bottom-start' }">
+          <ColdDateTrigger
+            icon="i-heroicons-calendar-days-20-solid"
+            :label="
+              decisionDate ? format(decisionDate, 'dd MMMM yyyy') : 'Add date'
+            "
+            :disabled="isSubmitted"
+          />
+          <template #content="{ close }">
+            <DatePicker v-model="decisionDate" @close="close" />
+          </template>
+        </UPopover>
+      </UFormField>
+
       <AnalysisFormField
         label="Relevant Facts"
         :model-value="localForm.caseRelevantFacts"
@@ -231,12 +250,15 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { format, parseISO } from "date-fns";
 import type {
   EditedAnalysisValues,
   JurisdictionOption,
 } from "~/types/analyzer";
 import CardFooterModern from "@/components/ui/CardFooterModern.vue";
 import AppButtonGradient from "@/components/ui/AppButtonGradient.vue";
+import ColdDateTrigger from "@/components/ui/ColdDateTrigger.vue";
+import DatePicker from "@/components/ui/DatePicker.vue";
 import type { SSEEventStatus } from "~/utils/sseStream";
 import AnalysisFormField from "@/components/case-analyzer/AnalysisFormField.vue";
 import DocumentDisplay from "@/components/case-analyzer/DocumentDisplay.vue";
@@ -298,6 +320,16 @@ const pendingLegalSystem = ref<string | null>(null);
 const pendingJurisdiction = ref<JurisdictionOption | undefined>(undefined);
 
 const localForm = computed(() => props.editableForm);
+
+const decisionDate = computed({
+  get: () =>
+    localForm.value.decisionDate
+      ? parseISO(localForm.value.decisionDate)
+      : undefined,
+  set: (date: Date | null | undefined) => {
+    localForm.value.decisionDate = date ? format(date, "yyyy-MM-dd") : "";
+  },
+});
 
 function isFieldDisabled(fieldName: keyof EditedAnalysisValues): boolean {
   if (props.isSubmitted) return true;
