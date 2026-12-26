@@ -88,17 +88,26 @@
           </div>
         </header>
 
-        <div
-          :key="`${entity?.table}:${entity?.coldId}`"
-          class="overflow-x-hidden overflow-y-auto"
-        >
-          <div v-if="isLoading" class="p-6">
-            <LoadingBar />
-          </div>
-          <InlineError v-else-if="error" :error="error" class="p-6" />
-          <div v-else-if="entityData && basePath" class="px-5 py-5">
-            <RecordContent :base-path="basePath" :data="entityData" />
-          </div>
+        <div class="flex min-h-0 flex-col overflow-hidden">
+          <Transition
+            mode="out-in"
+            :css="false"
+            @enter="enterRecord"
+            @leave="leaveRecord"
+          >
+            <div
+              :key="`${entity?.table}:${entity?.coldId}`"
+              class="overflow-x-hidden overflow-y-auto"
+            >
+              <div v-if="isLoading" class="p-6">
+                <LoadingBar />
+              </div>
+              <InlineError v-else-if="error" :error="error" class="p-6" />
+              <div v-else-if="entityData && basePath" class="px-5 py-5">
+                <RecordContent :base-path="basePath" :data="entityData" />
+              </div>
+            </div>
+          </Transition>
         </div>
       </div>
     </template>
@@ -118,6 +127,8 @@ import RecordContent from "@/components/entity/RecordContent.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useRecordTags } from "@/composables/useRecordTags";
+import { useRecordStepMotion } from "@/composables/useRecordStepMotion";
+import { listStep } from "@/utils/listStep";
 import { getTypeColorClass } from "@/config/entityRegistry";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
 
@@ -161,6 +172,11 @@ const displayed = shallowRef<{
   config: typeof requestedConfig.value;
 } | null>(null);
 
+let step: ReturnType<typeof listStep> = 0;
+const { enter: enterRecord, leave: leaveRecord } = useRecordStepMotion(
+  () => step,
+);
+
 function clearClosedEntity() {
   if (!isOpen.value) {
     requestedEntity.value = null;
@@ -173,6 +189,7 @@ watch(
   () => {
     if (!requestedEntity.value || isPending.value) return;
     if (!requestedData.value && !requestedError.value) return;
+    step = listStep(displayed.value?.entity, requestedEntity.value);
     displayed.value = {
       entity: requestedEntity.value,
       data: requestedData.value,
