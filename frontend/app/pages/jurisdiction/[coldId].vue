@@ -1,16 +1,12 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Jurisdictions"
-      reading
+    <RecordPage
+      base-path="/jurisdiction"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.name ?? undefined"
-    >
-      <JurisdictionContent v-if="data" :data="data" />
-    </BaseDetailLayout>
+    />
     <ClientOnly>
       <div class="mt-8">
         <JurisdictionComparisonTable
@@ -83,8 +79,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import JurisdictionContent from "@/components/entity/content/JurisdictionContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import JurisdictionComparisonTable from "@/components/jurisdiction/JurisdictionComparisonTable.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";

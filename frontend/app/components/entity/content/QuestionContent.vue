@@ -1,9 +1,5 @@
 <template>
-  <div class="question">
-    <component :is="inDrawer ? 'h2' : 'h1'" class="question__title">{{
-      data.question
-    }}</component>
-
+  <RecordLayout :title="data.question ?? ''" sentence>
     <div
       v-if="answer"
       class="question__answer"
@@ -36,12 +32,12 @@
       :question-suffix="questionSuffix"
     />
 
-    <p v-if="answer && !isUnanswered && !hasSupport" class="question__text">
+    <RecordText v-if="answer && !isUnanswered && !hasSupport">
       CoLD records no explanation or source for this answer yet.
-    </p>
+    </RecordText>
 
     <RecordSection v-if="explanation" title="More information">
-      <p class="question__text">{{ explanation }}</p>
+      <RecordText>{{ explanation }}</RecordText>
     </RecordSection>
 
     <RecordSection
@@ -52,30 +48,6 @@
       <QuotedText>{{ quote }}</QuotedText>
     </RecordSection>
 
-    <RecordSection
-      v-for="section in sources"
-      :key="section.basePath"
-      :title="section.title"
-      :base-path="section.basePath"
-      :tooltip="section.tooltip"
-    >
-      <RecordRows
-        :rows="section.rows"
-        :base-path="section.basePath"
-        :label="section.label"
-        :limit="inDrawer ? 5 : 8"
-      >
-        <template #after-row="{ row }">
-          <RecordSubLinks
-            v-if="legalBasis.provisionsByInstrument.has(row.id)"
-            :items="legalBasis.provisionsByInstrument.get(row.id) ?? []"
-            base-path="/domestic-legal-provision"
-            label="articles"
-          />
-        </template>
-      </RecordRows>
-    </RecordSection>
-
     <EntityRelations base-path="/question" :data="data" />
 
     <AnswerDistribution
@@ -84,15 +56,15 @@
       :question-suffix="questionSuffix"
       :answer="data.answer ?? undefined"
     />
-  </div>
+  </RecordLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import EntityRelations from "@/components/entity/EntityRelations.vue";
-import RecordRows from "@/components/entity/RecordRows.vue";
+import RecordLayout from "@/components/entity/RecordLayout.vue";
 import RecordSection from "@/components/entity/RecordSection.vue";
-import RecordSubLinks from "@/components/entity/RecordSubLinks.vue";
+import RecordText from "@/components/entity/RecordText.vue";
 import AnswerDistribution from "@/components/jurisdiction/AnswerDistribution.vue";
 import InfoPopover from "@/components/ui/InfoPopover.vue";
 import QuotedText from "@/components/ui/QuotedText.vue";
@@ -106,11 +78,8 @@ import {
 } from "@/composables/useQuestionJurisdictions";
 import { tooltips } from "@/config/tooltips";
 import type { Question } from "@/types/entities/question";
-import {
-  cleanValue,
-  toCourtDecisionRows,
-  toLegalBasis,
-} from "@/utils/recordRows";
+import { cleanValue } from "@/utils/recordRows";
+import { toRelationSections } from "@/utils/relationSections";
 
 const SHORT_ANSWER_LENGTH = 24;
 
@@ -148,54 +117,16 @@ const agreement = computed(() => {
     : `Same answer in ${same} of ${total} jurisdictions`;
 });
 
-const legalBasis = computed(() => toLegalBasis(props.data.relations));
-
-const sources = computed(() =>
-  [
-    {
-      title: "Domestic instruments",
-      label: "domestic instruments",
-      basePath: "/domestic-instrument",
-      rows: legalBasis.value.instruments,
-    },
-    {
-      title: "Domestic legal provisions",
-      label: "domestic legal provisions",
-      tooltip: tooltips.domesticLegalProvisions,
-      basePath: "/domestic-legal-provision",
-      rows: legalBasis.value.looseProvisions,
-    },
-    {
-      title: "Court decisions",
-      label: "court decisions",
-      tooltip: tooltips.courtDecisionsId,
-      basePath: "/court-decision",
-      rows: toCourtDecisionRows(props.data.relations.courtDecisions),
-    },
-  ].filter((section) => section.rows.length > 0),
-);
-
 const hasSupport = computed(
-  () => !!(explanation.value || quote.value) || sources.value.length > 0,
+  () =>
+    !!(explanation.value || quote.value) ||
+    toRelationSections("/question", props.data.relations).some(
+      ({ key }) => key !== "jurisdictions",
+    ),
 );
 </script>
 
 <style scoped>
-.question {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 1.75rem;
-  width: 100%;
-}
-
-.question__title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  line-height: 1.4;
-  text-wrap: pretty;
-}
-
 .question__answer {
   padding: 1rem 1.125rem;
   border-radius: 0.5rem;
@@ -241,25 +172,7 @@ const hasSupport = computed(
   letter-spacing: normal;
 }
 
-.question__text {
-  max-width: 38em;
-  font-size: var(--prose-size, 0.9375rem);
-  line-height: 1.7;
-  white-space: pre-line;
-  overflow-wrap: break-word;
-}
-
 @container (min-width: 36rem) {
-  .question > * {
-    --prose-size: 1.0625rem;
-  }
-
-  .question__title {
-    font-size: 1.75rem;
-    line-height: 1.3;
-    letter-spacing: -0.01em;
-  }
-
   .question__answer {
     padding: 1.25rem 1.5rem;
   }

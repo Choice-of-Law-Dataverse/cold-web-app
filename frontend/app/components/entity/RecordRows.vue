@@ -9,6 +9,13 @@
           @click="open($event, row.id)"
         >
           <span>
+            <JurisdictionFlag
+              v-if="row.flag"
+              :iso3="row.flag"
+              alt=""
+              size="xs"
+              class="mr-1 inline-block align-[-0.1em]"
+            />
             {{ row.title }}
             <span v-if="row.badge" class="record-rows__badge">{{
               row.badge
@@ -33,6 +40,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
 import { useDrawerList } from "@/composables/useDrawerList";
 import { getTypeColorClass } from "@/config/entityRegistry";

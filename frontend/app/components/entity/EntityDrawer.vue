@@ -106,22 +106,8 @@
             <LoadingBar />
           </div>
           <InlineError v-else-if="error" :error="error" class="p-6" />
-          <div
-            v-else-if="entityData && config"
-            class="flex flex-col gap-4 px-5 py-5"
-          >
-            <component
-              :is="customContentComponent"
-              v-if="customContentComponent"
-              :data="entityData"
-            />
-            <EntityContent v-else :base-path="basePath!" :data="entityData" />
-
-            <section v-if="isJurisdiction && jurisdictionCode">
-              <DetailRow label="Questions & Answers" variant="jurisdiction">
-                <JurisdictionDrawerQA :jurisdiction-code="jurisdictionCode" />
-              </DetailRow>
-            </section>
+          <div v-else-if="entityData && basePath" class="px-5 py-5">
+            <RecordContent :base-path="basePath" :data="entityData" />
           </div>
         </div>
       </div>
@@ -130,39 +116,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, provide, shallowRef, type Component } from "vue";
+import { computed, watch, provide, shallowRef } from "vue";
 import {
   useEntityDrawer,
   IN_ENTITY_DRAWER_KEY,
 } from "@/composables/useEntityDrawer";
 import { useEntityData } from "@/composables/useEntityData";
-import DetailRow from "@/components/ui/DetailRow.vue";
-import EntityContent from "@/components/entity/EntityContent.vue";
-import CourtDecisionContent from "@/components/entity/content/CourtDecisionContent.vue";
-import LiteratureContent from "@/components/entity/content/LiteratureContent.vue";
-import DomesticInstrumentContent from "@/components/entity/content/DomesticInstrumentContent.vue";
-import SpecialistContent from "@/components/entity/content/SpecialistContent.vue";
-import RegionalInstrumentContent from "@/components/entity/content/RegionalInstrumentContent.vue";
-import InternationalInstrumentContent from "@/components/entity/content/InternationalInstrumentContent.vue";
-import QuestionContent from "@/components/entity/content/QuestionContent.vue";
-import JurisdictionContent from "@/components/entity/content/JurisdictionContent.vue";
+import RecordContent from "@/components/entity/RecordContent.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
-import JurisdictionDrawerQA from "@/components/jurisdiction/JurisdictionDrawerQA.vue";
 import MetaBand from "@/components/ui/MetaBand.vue";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
-
-const contentComponents: Record<string, Component> = {
-  CourtDecisionContent,
-  LiteratureContent,
-  DomesticInstrumentContent,
-  SpecialistContent,
-  RegionalInstrumentContent,
-  InternationalInstrumentContent,
-  QuestionContent,
-  JurisdictionContent,
-};
 
 const route = useRoute();
 const {
@@ -235,11 +200,6 @@ const error = computed(() =>
 const basePath = computed(() => entity.value?.basePath);
 const isLoading = computed(() => !displayed.value && isPending.value);
 
-const customContentComponent = computed(() => {
-  const id = config.value?.contentComponentId;
-  return id ? contentComponents[id] : undefined;
-});
-
 const fullPagePath = computed(() => {
   if (!entity.value) return "/";
   const id = entity.value.coldId;
@@ -280,11 +240,6 @@ const headerSourceTable = computed(() => config.value?.singularLabel ?? "");
 const isJurisdiction = computed(
   () => entity.value?.basePath === "/jurisdiction",
 );
-
-const jurisdictionCode = computed(() => {
-  if (!isJurisdiction.value || !entity.value) return undefined;
-  return entity.value.coldId;
-});
 </script>
 
 <style scoped>

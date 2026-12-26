@@ -1,0 +1,170 @@
+<template>
+  <div class="record">
+    <header>
+      <div class="record__heading" :class="{ 'record__heading--long': isLong }">
+        <slot name="before-title" />
+        <component :is="inDrawer ? 'h2' : 'h1'" class="record__title">{{
+          title
+        }}</component>
+      </div>
+      <p v-if="byline" class="record__byline">{{ byline }}</p>
+      <div v-if="$slots.actions" class="record__actions">
+        <slot name="actions" />
+      </div>
+      <slot name="after-heading" />
+    </header>
+
+    <dl v-if="facts.length > 0" class="record__facts">
+      <div v-for="fact in facts" :key="fact.key">
+        <dt>
+          {{ fact.label }}
+          <InfoPopover v-if="fact.tooltip" :text="fact.tooltip" />
+        </dt>
+        <dd>
+          <a
+            v-if="WEB_ADDRESS.test(fact.value)"
+            :href="fact.value"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="`${fact.value} (opens in new tab)`"
+            class="record__link"
+            >{{ fact.value }}</a
+          >
+          <template v-else>{{ fact.value }}</template>
+        </dd>
+      </div>
+    </dl>
+
+    <slot />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, inject } from "vue";
+import InfoPopover from "@/components/ui/InfoPopover.vue";
+import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
+import type { RecordFact } from "@/types/ui";
+
+const LONG_TITLE_LENGTH = 80;
+const WEB_ADDRESS = /^https?:\/\/\S+$/;
+
+/**
+ * The frame every record is set in, on its page and in the side panel: title,
+ * byline, links to the source, short facts and then the sections. Change type
+ * sizes and spacing here to change them for all records.
+ */
+const props = withDefaults(
+  defineProps<{
+    title: string;
+    byline?: string;
+    facts?: RecordFact[];
+    /** Sets the title at the size of a sentence, as for a question */
+    sentence?: boolean;
+  }>(),
+  { byline: "", facts: () => [], sentence: false },
+);
+
+const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
+
+const isLong = computed(
+  () => props.sentence || props.title.length > LONG_TITLE_LENGTH,
+);
+</script>
+
+<style scoped>
+.record {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  width: 100%;
+}
+
+.record__heading {
+  display: flex;
+  gap: 0.75rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.record__heading--long {
+  font-size: 1.125rem;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+
+.record__title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.record__byline {
+  margin-top: 0.25rem;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
+}
+
+.record__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.record__actions:not(:has(a)) {
+  display: none;
+}
+
+.record__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-cold-gray);
+  font-size: 0.875rem;
+}
+
+.record__facts dt {
+  display: flex;
+  align-items: center;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
+}
+
+.record__facts dd {
+  max-width: 38em;
+  font-weight: 500;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.record__link {
+  color: var(--color-cold-purple);
+}
+
+.record__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+@container (min-width: 36rem) {
+  .record > * {
+    --prose-size: 1.0625rem;
+  }
+
+  .record__heading {
+    font-size: 2.25rem;
+  }
+
+  .record__heading--long {
+    font-size: 1.75rem;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+
+  .record__byline {
+    font-size: 1.0625rem;
+  }
+}
+</style>

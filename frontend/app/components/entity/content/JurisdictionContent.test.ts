@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import JurisdictionContent from "./JurisdictionContent.vue";
 import RecordRows from "@/components/entity/RecordRows.vue";
+import { NO_RELATIONS } from "@/utils/relationFixtures";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import type { Jurisdiction } from "@/types/entities/jurisdiction";
 
 const relations = {
+  ...NO_RELATIONS,
   courtDecisions: [
     { id: 1, coldId: "CD-1", caseTitle: "Undated", date: "NA" },
     { id: 2, coldId: "CD-2", caseTitle: "Older", date: "28.05.2018" },
@@ -36,9 +38,6 @@ const relations = {
     { id: 3, coldId: "DI-DEU-68 Art. 5", article: "Art. 5" },
   ],
   arbitralAwards: [{ id: 1, coldId: "AA-64", caseNumber: "NA", year: 2018 }],
-  arbitralInstitutions: [],
-  literature: [],
-  specialists: [],
 };
 
 function mountCountry(inDrawer = false) {
@@ -55,7 +54,11 @@ function mountCountry(inDrawer = false) {
     },
     global: {
       provide: { [IN_ENTITY_DRAWER_KEY as symbol]: inDrawer },
-      stubs: { EntityRelations: true, InfoPopover: true, KeyAnswers: true },
+      stubs: {
+        InfoPopover: true,
+        KeyAnswers: true,
+        JurisdictionDrawerQA: true,
+      },
     },
   });
 }
@@ -117,5 +120,6 @@ describe("JurisdictionContent", () => {
     const panel = mountCountry(true);
     expect(panel.find("nav").exists()).toBe(false);
     expect(panel.find("h1").exists()).toBe(false);
+    expect(panel.text()).toContain("All questions");
   });
 });

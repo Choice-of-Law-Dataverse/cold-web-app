@@ -1,37 +1,21 @@
 <template>
-  <div class="case">
-    <header>
-      <component :is="inDrawer ? 'h2' : 'h1'" class="case__title">{{
-        data.displayTitle
-      }}</component>
-      <p v-if="byline" class="case__byline">{{ byline }}</p>
-      <div class="case__actions">
-        <PdfLink
-          :pdf-field="data.officialSourcePdf"
-          :record-id="String(data.coldId || '')"
-          folder-name="court-decisions"
-          label="Read judgment (PDF)"
-        />
-        <SourceExternalLink
-          :source-url="data.officialSourceUrl"
-          label="Official source"
-        />
-      </div>
-    </header>
+  <RecordLayout :title="data.displayTitle" :byline="byline" :facts="facts">
+    <template #actions>
+      <PdfLink
+        :pdf-field="data.officialSourcePdf"
+        :record-id="String(data.coldId || '')"
+        folder-name="court-decisions"
+        label="Read judgment (PDF)"
+      />
+      <SourceExternalLink
+        :source-url="data.officialSourceUrl"
+        label="Official source"
+      />
+    </template>
 
-    <dl v-if="facts.length > 0" class="case__facts">
-      <div v-for="fact in facts" :key="fact.label">
-        <dt>
-          {{ fact.label }}
-          <InfoPopover v-if="fact.tooltip" :text="fact.tooltip" />
-        </dt>
-        <dd>{{ fact.value }}</dd>
-      </div>
-    </dl>
-
-    <p v-if="!hasSummary" class="case__text">
+    <RecordText v-if="!hasSummary">
       CoLD has no summary of this case yet.
-    </p>
+    </RecordText>
 
     <RecordSection
       v-if="text.issue"
@@ -60,7 +44,7 @@
       title="Abstract"
       :tooltip="tooltips.abstract"
     >
-      <p class="case__text">{{ text.abstract }}</p>
+      <RecordText>{{ text.abstract }}</RecordText>
     </RecordSection>
 
     <template v-if="!inDrawer">
@@ -69,7 +53,7 @@
         title="Relevant facts"
         :tooltip="tooltips.relevantFacts"
       >
-        <p class="case__text">{{ text.facts }}</p>
+        <RecordText>{{ text.facts }}</RecordText>
       </RecordSection>
 
       <RecordSection
@@ -95,7 +79,7 @@
       </RecordSection>
 
       <RecordSection v-if="text.fullText" title="Full text">
-        <p class="case__text">{{ shownFullText }}</p>
+        <RecordText>{{ shownFullText }}</RecordText>
         <ShowMoreLess
           v-if="text.fullText.length > FULL_TEXT_PREVIEW_LENGTH"
           v-model:is-expanded="showFullText"
@@ -104,16 +88,17 @@
     </template>
 
     <EntityRelations base-path="/court-decision" :data="data" />
-  </div>
+  </RecordLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, inject, ref } from "vue";
 import EntityRelations from "@/components/entity/EntityRelations.vue";
+import RecordLayout from "@/components/entity/RecordLayout.vue";
 import RecordSection from "@/components/entity/RecordSection.vue";
+import RecordText from "@/components/entity/RecordText.vue";
 import RelatedQuestions from "@/components/entity/RelatedQuestions.vue";
 import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
-import InfoPopover from "@/components/ui/InfoPopover.vue";
 import PdfLink from "@/components/ui/PdfLink.vue";
 import QuotedText from "@/components/ui/QuotedText.vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
@@ -122,6 +107,7 @@ import { tooltips } from "@/config/tooltips";
 import type { CourtDecision } from "@/types/entities/court-decision";
 import { formatDate } from "@/utils/format";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
+import { cleanValue } from "@/utils/recordRows";
 
 const FULL_TEXT_PREVIEW_LENGTH = 400;
 const REPEATED_BLANK_LINES = /(?:\r?\n[^\S\n]*){3,}/g;
@@ -136,22 +122,15 @@ const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
 const showEnglishQuote = ref(true);
 const showFullText = ref(false);
 
-const EMPTY_VALUES = new Set(["NA", "N/A"]);
-
-function clean(value: string | null | undefined): string {
-  const trimmed = value?.trim() ?? "";
-  return EMPTY_VALUES.has(trimmed) ? "" : trimmed;
-}
-
 const text = computed(() => ({
-  issue: clean(props.data.choiceOfLawIssue),
-  position: clean(props.data.courtSPosition),
-  abstract: clean(props.data.abstract),
-  facts: clean(props.data.relevantFacts),
-  provisions: clean(props.data.textOfTheRelevantLegalProvisions),
-  quote: clean(props.data.quote),
-  translatedQuote: clean(props.data.translatedExcerpt),
-  fullText: clean(props.data.originalText).replace(
+  issue: cleanValue(props.data.choiceOfLawIssue),
+  position: cleanValue(props.data.courtSPosition),
+  abstract: cleanValue(props.data.abstract),
+  facts: cleanValue(props.data.relevantFacts),
+  provisions: cleanValue(props.data.textOfTheRelevantLegalProvisions),
+  quote: cleanValue(props.data.quote),
+  translatedQuote: cleanValue(props.data.translatedExcerpt),
+  fullText: cleanValue(props.data.originalText).replace(
     REPEATED_BLANK_LINES,
     "\n\n",
   ),
@@ -176,21 +155,23 @@ const shownFullText = computed(() => {
 });
 
 const byline = computed(() =>
-  [clean(props.data.instance), formatDate(props.data.dateOfJudgment)]
+  [cleanValue(props.data.instance), formatDate(props.data.dateOfJudgment)]
     .filter(Boolean)
     .join(", "),
 );
 
 const facts = computed(() => {
-  const citation = clean(props.data.caseCitation);
+  const citation = cleanValue(props.data.caseCitation);
   const { publicationDateIso, dateOfJudgment } = props.data;
   return [
     {
+      key: "citation",
       label: "Suggested citation",
       value: citation === props.data.displayTitle ? "" : citation,
       tooltip: tooltips.caseCitation,
     },
     {
+      key: "published",
       label: "Published",
       value:
         publicationDateIso === dateOfJudgment
@@ -199,8 +180,9 @@ const facts = computed(() => {
       tooltip: tooltips.publicationDateIso,
     },
     {
+      key: "pilProvisions",
       label: "PIL provisions",
-      value: clean(props.data.pilProvisions),
+      value: cleanValue(props.data.pilProvisions),
       tooltip: tooltips.pilProvisions,
     },
   ].filter((fact) => fact.value);
@@ -216,59 +198,6 @@ const jurisdiction = computed(() => {
 </script>
 
 <style scoped>
-.case {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-  width: 100%;
-}
-
-.case__title {
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
-}
-
-.case__byline {
-  margin-top: 0.25rem;
-  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
-}
-
-.case__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1rem;
-}
-
-.case__actions:not(:has(a)) {
-  display: none;
-}
-
-.case__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 3rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--color-cold-gray);
-  font-size: 0.875rem;
-}
-
-.case__facts dt {
-  display: flex;
-  align-items: center;
-  font-size: 0.875rem;
-  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
-}
-
-.case__facts dd {
-  font-weight: 500;
-  white-space: pre-line;
-}
-
 .case__issue {
   max-width: 38em;
   font-size: 1.125rem;
@@ -290,14 +219,6 @@ const jurisdiction = computed(() => {
   white-space: pre-line;
 }
 
-.case__text {
-  max-width: 38em;
-  font-size: var(--prose-size, 0.9375rem);
-  line-height: 1.7;
-  white-space: pre-line;
-  overflow-wrap: break-word;
-}
-
 .case__translate {
   display: inline-flex;
   align-items: center;
@@ -306,18 +227,6 @@ const jurisdiction = computed(() => {
 }
 
 @container (min-width: 36rem) {
-  .case__title {
-    font-size: 2.25rem;
-  }
-
-  .case > * {
-    --prose-size: 1.0625rem;
-  }
-
-  .case__byline {
-    font-size: 1.0625rem;
-  }
-
   .case__issue {
     font-size: 1.4375rem;
     line-height: 1.38;

@@ -4,6 +4,7 @@ import { ref } from "vue";
 import QuestionContent from "./QuestionContent.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import * as comparisonModule from "@/composables/useQuestionJurisdictions";
+import { NO_RELATIONS } from "@/utils/relationFixtures";
 import type { Question } from "@/types/entities/question";
 
 const country = (code: string) => ({ code, name: code, region: "Europe" });
@@ -36,10 +37,8 @@ function mountQuestion(
         question: "Is party autonomy accepted?",
         answer: "Yes",
         relations: {
+          ...NO_RELATIONS,
           jurisdictions: [switzerland],
-          courtDecisions: [],
-          domesticInstruments: [],
-          domesticLegalProvisions: [],
           ...relations,
         },
         ...overrides,

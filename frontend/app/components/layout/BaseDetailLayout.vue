@@ -1,9 +1,5 @@
 <template>
-  <div
-    data-detail-surface
-    :data-surface-ready="!props.loading || undefined"
-    :class="{ 'reading-column': props.reading }"
-  >
+  <div data-detail-surface :data-surface-ready="!props.loading || undefined">
     <h1 v-if="props.pageHeading" class="sr-only">{{ props.pageHeading }}</h1>
     <DetailDisplay
       :loading="props.loading"
@@ -66,8 +62,6 @@ const props = withDefaults(
     entityId?: string;
     entityTitle?: string;
     pageHeading?: string;
-    /** Sets the card in the centred column that leaves room for the side panel */
-    reading?: boolean;
   }>(),
   {
     error: undefined,
@@ -85,7 +79,6 @@ const props = withDefaults(
     entityId: "",
     entityTitle: "",
     pageHeading: "",
-    reading: false,
   },
 );
 

@@ -1,16 +1,12 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="International Instruments"
-      :page-heading="data?.name ?? ''"
+    <RecordPage
+      base-path="/international-instrument"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.name ?? undefined"
-    >
-      <InternationalInstrumentContent v-if="data" :data="data" />
-    </BaseDetailLayout>
+    />
 
     <div v-if="hcchAnswers.length" class="mt-8">
       <InternationalInstrumentComparisonTable
@@ -33,8 +29,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import InternationalInstrumentContent from "@/components/entity/content/InternationalInstrumentContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import InternationalInstrumentComparisonTable from "@/components/international-instrument/InternationalInstrumentComparisonTable.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
 import { useEntityData } from "@/composables/useEntityData";

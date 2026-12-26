@@ -1,18 +1,16 @@
 <template>
-  <div class="reading-column">
-    <BaseDetailLayout
-      table="Questions"
+  <div>
+    <RecordPage
+      base-path="/question"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.question ?? undefined"
     >
-      <QuestionContent v-if="data" :data="data" />
-    </BaseDetailLayout>
-    <div id="comparison" class="mt-8 scroll-mt-24">
-      <QuestionAnswerMap :question-suffix="questionSuffix" />
-    </div>
+      <div id="comparison" class="mt-8 scroll-mt-24">
+        <QuestionAnswerMap :question-suffix="questionSuffix" />
+      </div>
+    </RecordPage>
 
     <PageSeoMeta
       :title-candidates="[questionTitle, data?.question]"
@@ -27,8 +25,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import QuestionContent from "@/components/entity/content/QuestionContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import QuestionAnswerMap from "@/components/jurisdiction/QuestionAnswerMap.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
 import { useEntityData } from "@/composables/useEntityData";

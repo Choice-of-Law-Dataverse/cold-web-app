@@ -1,18 +1,12 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Arbitral Institutions"
-      :page-heading="data?.institution ?? ''"
+    <RecordPage
+      base-path="/arbitral-institution"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-    >
-      <EntityContent
-        v-if="data"
-        base-path="/arbitral-institution"
-        :data="data"
-      />
-    </BaseDetailLayout>
+    />
 
     <PageSeoMeta
       :title-candidates="[data?.institution, data?.abbreviation]"
@@ -27,8 +21,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import EntityContent from "@/components/entity/EntityContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import { useEntityData } from "@/composables/useEntityData";
 import { buildArbitralInstitutionNode } from "@/utils/structuredData";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
