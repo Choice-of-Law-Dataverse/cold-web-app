@@ -70,6 +70,7 @@ import PdfLink from "@/components/ui/PdfLink.vue";
 import SchipTheme from "@/components/ui/SchipTheme.vue";
 import { processAnswerText } from "@/composables/useAnswers";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useOpenRecord } from "@/composables/useOpenRecord";
 import { UNANSWERED } from "@/composables/useQuestionJurisdictions";
 import { themeSearchPath, useRecordTags } from "@/composables/useRecordTags";
 import { ASSET_BASE_URL } from "@/config/assets";
@@ -94,7 +95,8 @@ const props = defineProps<{
 }>();
 
 const card = ref<HTMLElement | null>(null);
-const { isOpen, entity, openDrawer } = useEntityDrawer();
+const { openDrawer } = useEntityDrawer();
+const { isOpenRecord } = useOpenRecord();
 
 const table = computed(() => String(props.result.sourceTable ?? ""));
 const basePath = computed(() => getBasePathForTable(table.value) ?? "");
@@ -154,12 +156,7 @@ const pdfField = computed(() =>
     .find(Boolean),
 );
 
-const isCurrent = computed(
-  () =>
-    isOpen.value &&
-    entity.value?.basePath === basePath.value &&
-    entity.value.coldId === coldId.value,
-);
+const isCurrent = computed(() => isOpenRecord(basePath.value, coldId.value));
 
 function open(event: MouseEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey) return;

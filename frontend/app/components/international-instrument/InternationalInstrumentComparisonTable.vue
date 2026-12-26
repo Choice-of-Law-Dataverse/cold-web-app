@@ -182,6 +182,11 @@
                   <a
                     :href="`/hcch-answer/${item.row.hcchColdId}`"
                     class="answer-button max-w-full truncate"
+                    :aria-current="
+                      isOpenRecord('/hcch-answer', item.row.hcchColdId)
+                        ? 'true'
+                        : undefined
+                    "
                     @click="handleHcchClick($event, item.row.hcchColdId)"
                   >
                     <template v-if="shouldShowDash(item.row.instrumentAnswer)">
@@ -346,6 +351,11 @@
                       <a
                         :href="`/hcch-answer/${item.row.hcchColdId}`"
                         class="answer-button"
+                        :aria-current="
+                          isOpenRecord('/hcch-answer', item.row.hcchColdId)
+                            ? 'true'
+                            : undefined
+                        "
                         @click="handleHcchClick($event, item.row.hcchColdId)"
                       >
                         <template
@@ -395,6 +405,14 @@
                           )
                         "
                         class="answer-button"
+                        :aria-current="
+                          isAnswerOpen(
+                            jurisdiction.coldId,
+                            item.row.questionColdId,
+                          )
+                            ? 'true'
+                            : undefined
+                        "
                         @click="
                           handleAnswerClick(
                             $event,
@@ -500,6 +518,11 @@
                     v-if="item.row.instrumentAnswer"
                     :href="`/hcch-answer/${item.row.hcchColdId}`"
                     class="answer-button !inline-flex max-w-[10rem] items-center gap-2"
+                    :aria-current="
+                      isOpenRecord('/hcch-answer', item.row.hcchColdId)
+                        ? 'true'
+                        : undefined
+                    "
                     @click="handleHcchClick($event, item.row.hcchColdId)"
                   >
                     <UIcon
@@ -547,6 +570,14 @@
                         )
                       "
                       class="answer-button !inline-flex max-w-[10rem] items-center gap-2"
+                      :aria-current="
+                        isAnswerOpen(
+                          jurisdiction.coldId,
+                          item.row.questionColdId,
+                        )
+                          ? 'true'
+                          : undefined
+                      "
                       @click="
                         handleAnswerClick(
                           $event,
@@ -600,6 +631,7 @@ import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelect
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useOpenRecord } from "@/composables/useOpenRecord";
 import type { JurisdictionOption } from "@/types/analyzer";
 
 interface HcchAnswerRow {
@@ -616,6 +648,7 @@ const props = defineProps<{
 }>();
 
 const { openDrawer } = useEntityDrawer();
+const { isOpenRecord } = useOpenRecord();
 
 const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
 const showCaveats = ref(false);
@@ -905,6 +938,10 @@ const matchStats = computed(() => {
   return aggregateMatchStats(rows.value);
 });
 
+function isAnswerOpen(coldId: string, questionId: string): boolean {
+  return isOpenRecord("/question", `${coldId}_${questionId}`);
+}
+
 function handleAnswerClick(
   event: MouseEvent,
   coldId: string,
@@ -1144,6 +1181,12 @@ function handleHcchClick(event: MouseEvent, hcchColdId: string) {
   cursor: pointer;
   text-align: center;
   vertical-align: middle;
+}
+
+.answer-button[aria-current] {
+  background: color-mix(in srgb, var(--color-label-question) 14%, white);
+  color: var(--color-label-question);
+  box-shadow: inset 0 0 0 1.5px var(--color-label-question);
 }
 
 .answer-button:hover {

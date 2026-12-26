@@ -222,6 +222,11 @@
                   <a
                     :href="item.row.answerLink"
                     class="answer-button max-w-full truncate"
+                    :aria-current="
+                      isAnswerOpen(jurisdictionCodes[0]!, item.row.id)
+                        ? 'true'
+                        : undefined
+                    "
                     @click="
                       handleAnswerClick(
                         $event,
@@ -407,6 +412,11 @@
                       <a
                         :href="getAnswerLink(jurisdiction.coldId, item.row.id)"
                         class="answer-button"
+                        :aria-current="
+                          isAnswerOpen(jurisdiction.coldId, item.row.id)
+                            ? 'true'
+                            : undefined
+                        "
                         @click="
                           handleAnswerClick(
                             $event,
@@ -521,6 +531,11 @@
                       "
                       :href="getAnswerLink(jurisdiction.coldId, item.row.id)"
                       class="answer-button !inline-flex max-w-[10rem] items-center gap-2"
+                      :aria-current="
+                        isAnswerOpen(jurisdiction.coldId, item.row.id)
+                          ? 'true'
+                          : undefined
+                      "
                       @click="
                         handleAnswerClick(
                           $event,
@@ -575,10 +590,16 @@ import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelect
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useOpenRecord } from "@/composables/useOpenRecord";
 import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import type { JurisdictionOption } from "@/types/analyzer";
 
 const { openDrawer } = useEntityDrawer();
+const { isOpenRecord } = useOpenRecord();
+
+function isAnswerOpen(coldId: string, questionId: string): boolean {
+  return isOpenRecord("/question", `${coldId}_${questionId}`);
+}
 
 function handleAnswerClick(
   event: MouseEvent,
@@ -1133,6 +1154,12 @@ const groupedRows = computed<GroupedRow[]>(() => {
   cursor: pointer;
   text-align: center;
   vertical-align: middle;
+}
+
+.answer-button[aria-current] {
+  background: color-mix(in srgb, var(--color-label-question) 14%, white);
+  color: var(--color-label-question);
+  box-shadow: inset 0 0 0 1.5px var(--color-label-question);
 }
 
 .answer-button:hover {

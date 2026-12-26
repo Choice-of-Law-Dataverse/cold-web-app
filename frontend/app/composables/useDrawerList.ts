@@ -1,5 +1,6 @@
 import { toValue, type MaybeRefOrGetter } from "vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useOpenRecord } from "@/composables/useOpenRecord";
 import { getEntityConfig } from "@/config/entityRegistry";
 
 /**
@@ -11,14 +12,11 @@ export function useDrawerList(
   label: string,
   coldIds: MaybeRefOrGetter<string[]>,
 ) {
-  const { isOpen, entity, openDrawer } = useEntityDrawer();
+  const { openDrawer } = useEntityDrawer();
+  const { isOpenRecord } = useOpenRecord();
 
   function isCurrent(coldId: string): boolean {
-    return (
-      isOpen.value &&
-      entity.value?.basePath === basePath &&
-      entity.value.coldId === coldId
-    );
+    return isOpenRecord(basePath, coldId);
   }
 
   function open(event: MouseEvent, coldId: string) {

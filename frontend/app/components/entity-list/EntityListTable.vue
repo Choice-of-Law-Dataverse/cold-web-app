@@ -2,7 +2,10 @@
   <div class="w-full">
     <div
       class="entity-list-table border-cold-gray relative border-y"
-      :class="{ 'entity-list-table--loading': props.loading }"
+      :class="[
+        getTypeColorClass(props.linkBase),
+        { 'entity-list-table--loading': props.loading },
+      ]"
       :style="widthVars"
       :aria-busy="props.loading || undefined"
     >
@@ -26,6 +29,12 @@
                 row.original.coldId ? rowHref(row.original.coldId) : undefined
               "
               data-testid="entity-row-link"
+              :aria-current="
+                row.original.coldId &&
+                isOpenRecord(props.linkBase, row.original.coldId)
+                  ? 'true'
+                  : undefined
+              "
               class="table-row-link"
               :class="row.original.coldId ? '' : 'text-gray-400'"
               @click="
@@ -68,7 +77,8 @@
 import { computed, h, resolveComponent, type CSSProperties } from "vue";
 import EntityListPagination from "@/components/layout/EntityListPagination.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
-import { getEntityConfig } from "@/config/entityRegistry";
+import { useOpenRecord } from "@/composables/useOpenRecord";
+import { getEntityConfig, getTypeColorClass } from "@/config/entityRegistry";
 
 export interface EntityListColumn {
   key: string;
@@ -113,6 +123,7 @@ const orderDir = defineModel<"asc" | "desc" | undefined>("orderDir");
 const UButton = resolveComponent("UButton");
 
 const { openDrawer } = useEntityDrawer();
+const { isOpenRecord } = useOpenRecord();
 
 const rowHref = (coldId: string) => `${props.linkBase}/${coldId}`;
 
@@ -208,6 +219,19 @@ const widthVars = computed<CSSProperties>(() => {
   width: 100%;
   height: 100%;
   padding: 0 1rem;
+}
+
+.entity-list-table :deep(tr:has([aria-current])) {
+  background: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 10%,
+    transparent
+  );
+}
+
+.table-row-link[aria-current],
+.table-row-link[aria-current] :deep(*) {
+  color: var(--type-color, var(--color-cold-purple));
 }
 
 .entity-list-table--loading {
