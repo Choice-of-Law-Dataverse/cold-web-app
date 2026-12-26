@@ -5,7 +5,7 @@ import EntityDrawer from "./EntityDrawer.vue";
 import * as entityDrawerModule from "@/composables/useEntityDrawer";
 import * as entityDataModule from "@/composables/useEntityData";
 import {
-  DRAWER_THEMES_KEY,
+  RECORD_THEMES_KEY,
   IN_ENTITY_DRAWER_KEY,
 } from "@/composables/useEntityDrawer";
 import { getEntityConfig, type ProcessedEntity } from "@/config/entityRegistry";
@@ -241,7 +241,7 @@ describe("EntityDrawer", () => {
       },
       {
         setup() {
-          themes = toValue(inject(DRAWER_THEMES_KEY));
+          themes = toValue(inject(RECORD_THEMES_KEY));
           return () => null;
         },
       },

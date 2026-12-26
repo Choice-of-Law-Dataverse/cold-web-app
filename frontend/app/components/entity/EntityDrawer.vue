@@ -109,7 +109,7 @@
 import { computed, watch, provide, shallowRef } from "vue";
 import {
   useEntityDrawer,
-  DRAWER_THEMES_KEY,
+  RECORD_THEMES_KEY,
   IN_ENTITY_DRAWER_KEY,
 } from "@/composables/useEntityDrawer";
 import { useEntityData } from "@/composables/useEntityData";
@@ -243,7 +243,7 @@ const { type, jurisdictions, themes } = useRecordTags(() => ({
   jurisdictionNames: headerJurisdictions.value,
 }));
 
-provide(DRAWER_THEMES_KEY, themes);
+provide(RECORD_THEMES_KEY, themes);
 </script>
 
 <style scoped>

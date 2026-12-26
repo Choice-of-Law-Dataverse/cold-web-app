@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { ref } from "vue";
 import RecordThemes from "./RecordThemes.vue";
-import { DRAWER_THEMES_KEY } from "@/composables/useEntityDrawer";
+import { RECORD_THEMES_KEY } from "@/composables/useEntityDrawer";
 
 function mountThemes(themes?: string[]) {
   return mount(RecordThemes, {
     props: { title: "Preamble" },
     global: {
-      provide: themes ? { [DRAWER_THEMES_KEY as symbol]: ref(themes) } : {},
+      provide: themes ? { [RECORD_THEMES_KEY as symbol]: ref(themes) } : {},
       stubs: {
         SchipTheme: {
           props: ["to"],
@@ -20,7 +20,7 @@ function mountThemes(themes?: string[]) {
 }
 
 describe("RecordThemes", () => {
-  it("links the themes of the panel's record to a search, except its title", () => {
+  it("links the themes of the record to a search, except its title", () => {
     const pills = mountThemes(["Preamble", "Party autonomy"]).findAll("i");
 
     expect(
@@ -28,7 +28,7 @@ describe("RecordThemes", () => {
     ).toEqual([["Party autonomy", "/search?theme=Party+autonomy"]]);
   });
 
-  it("shows nothing on a record's own page", () => {
+  it("shows nothing without themes", () => {
     expect(mountThemes().find("div").exists()).toBe(false);
   });
 });

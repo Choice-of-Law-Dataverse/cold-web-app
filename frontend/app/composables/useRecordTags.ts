@@ -16,8 +16,6 @@ interface RecordTagsSource {
   cardType: string;
   /** Used instead of the jurisdictions found in the data, if there are any */
   jurisdictionNames?: string[];
-  /** Used instead of the themes found in the data, if there are any */
-  themeNames?: string[];
 }
 
 interface ResolvedJurisdiction {
@@ -84,9 +82,6 @@ export function useRecordTags(input: MaybeRefOrGetter<RecordTagsSource>) {
   });
 
   const themes = computed<string[]>(() => {
-    const fromProps = source.value.themeNames ?? [];
-    if (fromProps.length > 0) return fromProps;
-
     const relations = (source.value.data as { relations?: unknown }).relations;
     const relationThemes =
       relations &&

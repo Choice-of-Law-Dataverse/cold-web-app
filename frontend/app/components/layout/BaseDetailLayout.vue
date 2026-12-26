@@ -9,7 +9,6 @@
       :base-path="basePath"
       :formatted-source-table="props.table"
       :formatted-jurisdiction="props.formattedJurisdiction"
-      :formatted-theme="props.formattedTheme"
       :show-header="true"
       :show-cite="props.showCite"
       :show-json="props.showJson"
@@ -51,7 +50,6 @@ const props = withDefaults(
     data?: ProcessedEntity | null;
     exportData?: unknown;
     formattedJurisdiction?: string[];
-    formattedTheme?: string[];
     headerMode?: string;
     showNotificationBanner?: boolean;
     notificationBannerMessage?: string;
@@ -68,7 +66,6 @@ const props = withDefaults(
     data: null,
     exportData: undefined,
     formattedJurisdiction: () => [],
-    formattedTheme: () => [],
     headerMode: "default",
     showNotificationBanner: false,
     notificationBannerMessage: "",

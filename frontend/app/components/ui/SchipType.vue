@@ -1,27 +1,17 @@
 <template>
-  <SchipShell
-    ref="shell"
-    :to="to"
-    :as-button="asButton"
-    :is-static="isStatic"
-    :tone="tone"
-  >
-    <span v-if="!asButton" class="schip-tag" aria-hidden="true">
+  <SchipShell :to="to" :is-static="isStatic" :tone="tone">
+    <span class="schip-tag" aria-hidden="true">
       <UIcon name="i-lucide:tag" />
     </span>
     <slot />
-    <span
-      v-if="!asButton && !isStatic"
-      class="schip-affordance"
-      aria-hidden="true"
-    >
+    <span v-if="!isStatic" class="schip-affordance" aria-hidden="true">
       <UIcon name="i-material-symbols:arrow-forward" />
     </span>
   </SchipShell>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import SchipShell from "@/components/ui/SchipShell.vue";
 
 const TYPE_TONE: Record<string, string> = {
@@ -38,13 +28,11 @@ const props = withDefaults(
   defineProps<{
     colorClass?: string;
     to?: string;
-    asButton?: boolean;
     isStatic?: boolean;
   }>(),
   {
     colorClass: "",
     to: "",
-    asButton: false,
     isStatic: false,
   },
 );
@@ -52,8 +40,4 @@ const props = withDefaults(
 const tone = computed(
   () => TYPE_TONE[props.colorClass] ?? "var(--color-cold-purple)",
 );
-
-const shell = ref<InstanceType<typeof SchipShell> | null>(null);
-const rootEl = computed(() => shell.value?.rootEl ?? null);
-defineExpose({ rootEl });
 </script>

@@ -6,9 +6,9 @@ import { SURFACE_DESTINATIONS } from "@/config/surfaceSelectors";
 export const IN_ENTITY_DRAWER_KEY: InjectionKey<boolean> =
   Symbol("in-entity-drawer");
 
-/** Themes of the record that the side panel shows. */
-export const DRAWER_THEMES_KEY: InjectionKey<Readonly<Ref<string[]>>> =
-  Symbol("drawer-themes");
+/** Themes of the record shown, provided by its page or by the side panel. */
+export const RECORD_THEMES_KEY: InjectionKey<Readonly<Ref<string[]>>> =
+  Symbol("record-themes");
 
 /**
  * Narrower windows open a record's own page, because a page has too little room

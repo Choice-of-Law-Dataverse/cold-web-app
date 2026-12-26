@@ -19,19 +19,16 @@
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import SchipTheme from "@/components/ui/SchipTheme.vue";
-import { DRAWER_THEMES_KEY } from "@/composables/useEntityDrawer";
+import { RECORD_THEMES_KEY } from "@/composables/useEntityDrawer";
 import { themeSearchPath } from "@/composables/useRecordTags";
 
-/**
- * The themes of a record in the side panel, whose header has no room for them.
- * On its page they are in the band above the record.
- */
+/** The themes of a record, under its title on its page and in the side panel. */
 const props = defineProps<{
   /** Title of the record; a provision's theme often only repeats it */
   title: string;
 }>();
 
-const provided = inject(DRAWER_THEMES_KEY, undefined);
+const provided = inject(RECORD_THEMES_KEY, undefined);
 const themes = computed(
   () => provided?.value.filter((theme) => theme !== props.title) ?? [],
 );

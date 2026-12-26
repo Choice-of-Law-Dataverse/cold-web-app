@@ -23,7 +23,6 @@
             :export-data="exportData"
             :card-type="formattedSourceTable"
             :formatted-jurisdiction="formattedJurisdiction"
-            :formatted-theme="formattedTheme"
             :header-mode="headerMode"
             :show-cite="showCite"
             :show-json="showJson"
@@ -37,7 +36,7 @@
 
         <slot name="full-width" />
 
-        <GradientTopBorder />
+        <GradientTopBorder v-if="headerMode === 'new'" />
 
         <div class="flex">
           <div
@@ -84,7 +83,6 @@ interface Props {
   showJson?: boolean;
   showPrint?: boolean;
   formattedJurisdiction?: string[];
-  formattedTheme?: string[];
   headerMode?: string;
   showNotificationBanner?: boolean;
   notificationBannerMessage?: string;
@@ -105,7 +103,6 @@ const props = withDefaults(defineProps<Props>(), {
   showJson: true,
   showPrint: true,
   formattedJurisdiction: () => [],
-  formattedTheme: () => [],
   headerMode: "default",
   showNotificationBanner: false,
   notificationBannerMessage: "",

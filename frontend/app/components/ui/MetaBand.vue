@@ -2,9 +2,7 @@
   <section
     v-if="isVisible"
     class="meta-band"
-    :class="{
-      'meta-band--new': headerMode === 'new',
-    }"
+    :class="headerMode === 'new' ? 'meta-band--new' : typeColorClass"
   >
     <div class="meta-chips">
       <template v-if="headerMode === 'new'">
@@ -26,47 +24,23 @@
         </div>
       </template>
       <template v-else>
-        <div v-if="hasFirstLine || resolvedTheme.length > 0" class="meta-line">
-          <SchipType
-            v-if="typeChip && isJurisdictionType"
-            ref="typeChipRef"
-            as-button
-            :color-class="typeChip.colorClass"
+        <div v-if="hasKind" class="meta-line">
+          <button
+            v-if="type && isJurisdictionType"
+            ref="pickerButton"
+            type="button"
+            class="meta-picker-button"
             :aria-expanded="pickerOpen"
             aria-haspopup="listbox"
             @click="togglePicker"
           >
-            {{ typeChip.label }}
-          </SchipType>
-          <SchipType
-            v-else-if="typeChip && typeChip.to"
-            :color-class="typeChip.colorClass"
-            :to="typeChip.to"
-          >
-            {{ typeChip.label }}
-          </SchipType>
-          <SchipType
-            v-else-if="typeChip"
-            is-static
-            :color-class="typeChip.colorClass"
-          >
-            {{ typeChip.label }}
-          </SchipType>
-          <SchipJurisdiction
-            v-for="(j, idx) in resolvedJurisdiction"
-            :key="`jur-${idx}`"
-            :iso3="j.coldId"
-            :to="`/jurisdiction/${j.coldId}`"
-          >
-            {{ j.name }}
-          </SchipJurisdiction>
-          <SchipTheme
-            v-for="theme in resolvedTheme"
-            :key="`theme-${theme}`"
-            :to="themeSearchPath(theme)"
-          >
-            {{ theme }}
-          </SchipTheme>
+            {{ type.label }}
+            <UIcon name="i-lucide-chevron-down" aria-hidden="true" />
+          </button>
+          <RecordKind
+            :type="isJurisdictionType ? null : type"
+            :jurisdictions="jurisdictions"
+          />
         </div>
       </template>
     </div>
@@ -233,17 +207,17 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 import EntityFeedback from "@/components/ui/EntityFeedback.vue";
-import SchipType from "@/components/ui/SchipType.vue";
-import SchipTheme from "@/components/ui/SchipTheme.vue";
-import SchipJurisdiction from "@/components/ui/SchipJurisdiction.vue";
+import RecordKind from "@/components/entity/RecordKind.vue";
 import type { EntityType } from "@/types/api";
 import { useJurisdictions } from "@/composables/useJurisdictions";
-import { themeSearchPath, useRecordTags } from "@/composables/useRecordTags";
+import { useRecordTags } from "@/composables/useRecordTags";
 import {
+  getBasePathForCard,
   getEditPathForCard,
   getIndexPathForCard,
   getNewEntityTypes,
   getNewPathForCard,
+  getTypeColorClass,
 } from "@/config/entityRegistry";
 
 const LazyCiteModal = defineAsyncComponent(
@@ -256,7 +230,6 @@ const props = withDefaults(
     exportData?: unknown;
     cardType?: string;
     formattedJurisdiction?: string[];
-    formattedTheme?: string[];
     headerMode?: string;
     showCite?: boolean;
     showJson?: boolean;
@@ -271,7 +244,6 @@ const props = withDefaults(
     exportData: undefined,
     cardType: "",
     formattedJurisdiction: () => [],
-    formattedTheme: () => [],
     headerMode: "default",
     showCite: true,
     showJson: true,
@@ -361,24 +333,23 @@ const gatedActions = computed<GatedAction[]>(() => {
   return actions;
 });
 
-const {
-  type: typeChip,
-  jurisdictions: resolvedJurisdiction,
-  themes: resolvedTheme,
-} = useRecordTags(() => ({
+const { type, jurisdictions } = useRecordTags(() => ({
   data: props.resultData,
   cardType: resolvedCardType.value,
   jurisdictionNames: props.formattedJurisdiction,
-  themeNames: props.formattedTheme,
 }));
 
+const typeColorClass = computed(() =>
+  getTypeColorClass(getBasePathForCard(resolvedCardType.value) ?? ""),
+);
+
 const isJurisdictionType = computed(
-  () => typeChip.value?.colorClass === "label-jurisdiction",
+  () => type.value?.colorClass === "label-jurisdiction",
 );
 
 const { data: allJurisdictions } = useJurisdictions(isJurisdictionType);
 
-const typeChipRef = ref<InstanceType<typeof SchipType> | null>(null);
+const pickerButton = ref<HTMLButtonElement | null>(null);
 const pickerOpen = ref(false);
 const pickerSearch = ref("");
 const pickerStyle = ref<Record<string, string>>({});
@@ -414,7 +385,7 @@ function togglePicker() {
 }
 
 function positionPicker() {
-  const el = typeChipRef.value?.rootEl ?? null;
+  const el = pickerButton.value;
   if (!el) return;
   const rect = el.getBoundingClientRect();
   const offset = 4;
@@ -435,17 +406,11 @@ function selectPickerJurisdiction(item: { coldId?: string }) {
   void router.push(`/jurisdiction/${item.coldId.toUpperCase()}`);
 }
 
-const hasFirstLine = computed(
-  () => !!typeChip.value || resolvedJurisdiction.value.length > 0,
-);
-
-const hasAnyChips = computed(
-  () => hasFirstLine.value || resolvedTheme.value.length > 0,
-);
+const hasKind = computed(() => !!type.value || jurisdictions.value.length > 0);
 
 const isVisible = computed(() => {
   if (props.headerMode === "new") return true;
-  return hasActions.value || hasAnyChips.value;
+  return hasActions.value || hasKind.value;
 });
 
 const hasActions = computed(() => {
@@ -515,12 +480,21 @@ function printPage() {
 </script>
 
 <style scoped>
+/* As in the side panel, the header has the colour of the record's type */
 .meta-band {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
   align-items: center;
   padding: 0.625rem 1rem 0.625rem 1.5rem;
+  background: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 12%,
+    white
+  );
+}
+
+.meta-band--new {
   background: var(--gradient-subtle);
   border-bottom: 1px solid
     color-mix(in srgb, var(--color-cold-gray) 70%, transparent);
@@ -546,6 +520,25 @@ function printPage() {
   align-items: center;
   gap: 6px 12px;
   min-height: 22px;
+  font-size: 0.8125rem;
+}
+
+.meta-picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 600;
+  color: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 80%,
+    black
+  );
+  cursor: pointer;
+}
+
+.meta-picker-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .meta-label {
@@ -566,12 +559,18 @@ function printPage() {
   margin-left: auto;
 }
 
+@media (max-width: 640px) {
+  .meta-actions {
+    margin-left: -0.5rem;
+  }
+}
+
 :deep(.meta-btn) {
   background: transparent;
 }
 
 :deep(.meta-btn:hover) {
-  background: color-mix(in srgb, var(--color-cold-purple) 6%, white);
+  background: color-mix(in srgb, var(--color-cold-night) 6%, transparent);
 }
 
 .login-popover {

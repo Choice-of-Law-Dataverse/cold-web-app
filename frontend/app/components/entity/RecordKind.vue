@@ -22,8 +22,8 @@
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 
 /**
- * What kind of record this is and its country, in the header of the side panel
- * and on search results. The row around it sets `--type-color` and lays it out.
+ * What kind of record this is and its country, in the header of its page and of
+ * the side panel, and on search results. The row around it sets `--type-color` and lays it out.
  */
 defineProps<{
   type: { label: string; to: string } | null;

@@ -7,7 +7,6 @@
       :loading="isLoading"
       :error="error"
       :formatted-jurisdiction="jurisdictionNames"
-      :formatted-theme="themeNames"
     />
 
     <PageSeoMeta
@@ -42,13 +41,6 @@ const jurisdictionNames = computed(() => {
   if (names.length !== 1) return [];
   return names;
 });
-
-const themeNames = computed(
-  () =>
-    data.value?.relations.themes
-      .map((t) => t.theme)
-      .filter((t): t is string => Boolean(t)) ?? [],
-);
 
 const caseNumberTitle = computed(() => {
   const cn = data.value?.caseNumber;

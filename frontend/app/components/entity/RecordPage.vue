@@ -16,9 +16,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, provide } from "vue";
 import RecordContent from "@/components/entity/RecordContent.vue";
 import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
+import { RECORD_THEMES_KEY } from "@/composables/useEntityDrawer";
+import { useRecordTags } from "@/composables/useRecordTags";
 import {
   getEntityConfig,
   type EntityBasePath,
@@ -41,4 +43,11 @@ const props = defineProps<{
 }>();
 
 const table = computed(() => getEntityConfig(props.basePath)?.table ?? "");
+
+const { themes } = useRecordTags(() => ({
+  data: props.data ?? {},
+  cardType: table.value,
+}));
+
+provide(RECORD_THEMES_KEY, themes);
 </script>
