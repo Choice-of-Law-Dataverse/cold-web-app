@@ -542,7 +542,7 @@ function positionPicker() {
 function selectPickerJurisdiction(item: { coldId?: string }) {
   pickerOpen.value = false;
   if (!item.coldId) return;
-  router.push(`/jurisdiction/${item.coldId.toUpperCase()}`);
+  void router.push(`/jurisdiction/${item.coldId.toUpperCase()}`);
 }
 
 const hasFirstLine = computed(
@@ -578,7 +578,7 @@ const selectedNewType = ref("");
 watch(selectedNewType, (val, old) => {
   if (props.headerMode === "new" && val && val !== old) {
     const newPath = getNewPathForCard(val);
-    if (newPath) router.push(newPath);
+    if (newPath) void router.push(newPath);
   }
 });
 

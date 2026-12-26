@@ -83,8 +83,8 @@
             class="flex flex-col gap-4 px-5 py-5"
           >
             <component
-              v-if="customContentComponent"
               :is="customContentComponent"
+              v-if="customContentComponent"
               :data="entityData"
             />
             <EntityContent v-else :base-path="basePath!" :data="entityData" />
@@ -246,9 +246,7 @@ const headerJurisdictions = computed<string[]>(() => {
     const name = filtered[0]?.name;
     return name ? [name] : [];
   }
-  const primary = primaryJurisdictionAlpha3(
-    data as Record<string, unknown>,
-  ).toUpperCase();
+  const primary = primaryJurisdictionAlpha3(data).toUpperCase();
   if (!primary) return [];
   const match = filtered.find((j) => j.coldId?.toUpperCase() === primary);
   return match?.name ? [match.name] : [];

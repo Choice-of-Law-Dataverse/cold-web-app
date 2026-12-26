@@ -4,7 +4,7 @@ import { agentSkillAssetKey } from "./agentSkills";
  * Loads a published skill from the bundled server assets.
  */
 export async function loadAgentSkill(name: string): Promise<string> {
-  const raw = await useStorage("assets:server").getItemRaw(
+  const raw = await useStorage("assets:server").getItemRaw<string | Uint8Array>(
     agentSkillAssetKey(name),
   );
 

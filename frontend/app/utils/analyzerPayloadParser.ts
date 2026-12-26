@@ -137,7 +137,7 @@ export function parseRawAnalyzerSnapshot(
     }
   }
   if (typeof raw === "object") {
-    return raw as StoredAnalyzerSnapshot;
+    return raw;
   }
   return null;
 }
@@ -264,7 +264,7 @@ export function extractErrorMessage(err: unknown): string | null {
   if (err && typeof err === "object") {
     const data = (err as { data?: { detail?: unknown } }).data;
     if (data && typeof data === "object" && "detail" in data) {
-      const detail = (data as { detail?: unknown }).detail;
+      const detail = data.detail;
       if (typeof detail === "string") {
         return detail;
       }

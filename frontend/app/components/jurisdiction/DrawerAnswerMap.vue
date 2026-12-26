@@ -16,8 +16,8 @@
       <div class="flex flex-wrap items-center gap-4">
         <JurisdictionLink
           v-for="jurisdiction in answerGroups.get(answer)"
-          :key="jurisdiction.code"
           :id="`${jurisdiction.code}${questionSuffix}`"
+          :key="jurisdiction.code"
           :iso3="jurisdiction.code"
           :label="jurisdiction.code"
           base-path="/question"

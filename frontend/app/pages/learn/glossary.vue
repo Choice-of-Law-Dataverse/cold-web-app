@@ -13,7 +13,7 @@ import { useHead, useRuntimeConfig, useSeoMeta } from "#imports";
 import ContentPageLayout from "@/components/layout/ContentPageLayout.vue";
 import { learnNavLinks } from "@/config/navigation";
 import { buildDefinedTermSet, buildJsonLdGraph } from "@/utils/structuredData";
-import { extractHeadingSections, type ContentNode } from "@/utils/contentAst";
+import { extractHeadingSections } from "@/utils/contentAst";
 
 useSeoMeta({
   title: "Glossary — CoLD",
@@ -31,9 +31,7 @@ const { data: page } = await useAsyncData("glossary", () =>
 const config = useRuntimeConfig();
 
 const glossaryJsonLd = computed(() => {
-  const sections = extractHeadingSections(
-    page.value?.body?.value as ContentNode[] | undefined,
-  );
+  const sections = extractHeadingSections(page.value?.body?.value);
   const node = buildDefinedTermSet(
     String(config.public.siteUrl ?? ""),
     "/learn/glossary",

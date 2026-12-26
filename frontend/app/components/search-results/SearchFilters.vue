@@ -304,7 +304,7 @@ const internalValue = computed({
     }
 
     if (!Array.isArray(newValue)) return;
-    const arrayValue = newValue as FilterOption[];
+    const arrayValue = newValue;
 
     if (!isObjectOptions.value) {
       const firstLabel = props.options?.[0];

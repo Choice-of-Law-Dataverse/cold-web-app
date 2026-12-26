@@ -71,8 +71,8 @@ export function useEntityDrawer() {
   }
 
   function goBack() {
-    if (history.value.length === 0) return;
-    const previous = history.value[history.value.length - 1]!;
+    const previous = history.value.at(-1);
+    if (!previous) return;
     history.value = history.value.slice(0, -1);
     entity.value = previous;
   }

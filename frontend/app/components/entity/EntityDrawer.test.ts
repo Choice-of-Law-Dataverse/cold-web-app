@@ -37,9 +37,7 @@ describe("EntityDrawer", () => {
       ...drawerState,
     };
     vi.spyOn(entityDrawerModule, "useEntityDrawer").mockReturnValue(
-      mockUseEntityDrawer as unknown as ReturnType<
-        typeof entityDrawerModule.useEntityDrawer
-      >,
+      mockUseEntityDrawer,
     );
 
     const mockUseEntityData = {
@@ -264,9 +262,7 @@ describe("EntityDrawer", () => {
       goBack: vi.fn(),
     };
     vi.spyOn(entityDrawerModule, "useEntityDrawer").mockReturnValue(
-      mockUseEntityDrawer as unknown as ReturnType<
-        typeof entityDrawerModule.useEntityDrawer
-      >,
+      mockUseEntityDrawer,
     );
     vi.spyOn(entityDataModule, "useEntityData").mockReturnValue({
       data: ref(null),

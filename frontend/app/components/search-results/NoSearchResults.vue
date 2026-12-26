@@ -80,7 +80,7 @@ const queryContainsJurisdiction = computed(() => {
 function removeJurisdictionFilter() {
   const newQuery = { ...route.query };
   delete newQuery.jurisdiction;
-  navigateTo({ path: route.path, query: newQuery }, { replace: true });
+  void navigateTo({ path: route.path, query: newQuery }, { replace: true });
 }
 </script>
 

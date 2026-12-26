@@ -225,7 +225,7 @@ const widthVars = computed<CSSProperties>(() => {
   props.columns.forEach((col, idx) => {
     if (col.width) vars[`--el-col-${idx + 1}-w`] = col.width;
   });
-  return vars as CSSProperties;
+  return vars;
 });
 </script>
 

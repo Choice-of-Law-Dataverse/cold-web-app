@@ -54,11 +54,9 @@ function processAnswers(
 
     uniqueAnswers.add(answer);
 
-    if (!answerGroups.has(answer)) {
-      answerGroups.set(answer, []);
-    }
-
-    answerGroups.get(answer)!.push({
+    const group = answerGroups.get(answer) ?? [];
+    answerGroups.set(answer, group);
+    group.push({
       name: record.jurisdictions || "",
       code: record.jurisdictionsAlpha3Code || "",
       region: record.jurisdictionsRegion || "",
