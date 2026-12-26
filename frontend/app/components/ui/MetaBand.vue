@@ -2,10 +2,7 @@
   <section
     v-if="isVisible"
     class="meta-band"
-    :class="{
-      'meta-band--new': headerMode === 'new',
-      'meta-band--compact': compact,
-    }"
+    :class="headerMode === 'new' ? 'meta-band--new' : typeColorClass"
   >
     <div class="meta-chips">
       <template v-if="headerMode === 'new'">
@@ -27,52 +24,23 @@
         </div>
       </template>
       <template v-else>
-        <div v-if="hasFirstLine || resolvedTheme.length > 0" class="meta-line">
-          <SchipType
-            v-if="typeChip && isJurisdictionType"
-            ref="typeChipRef"
-            as-button
-            :color-class="typeChip.colorClass"
-            :compact="compact"
+        <div v-if="hasKind" class="meta-line">
+          <button
+            v-if="type && isJurisdictionType"
+            ref="pickerButton"
+            type="button"
+            class="meta-picker-button"
             :aria-expanded="pickerOpen"
             aria-haspopup="listbox"
             @click="togglePicker"
           >
-            {{ typeChip.label }}
-          </SchipType>
-          <SchipType
-            v-else-if="typeChip && typeChip.to"
-            :color-class="typeChip.colorClass"
-            :to="typeChip.to"
-            :compact="compact"
-          >
-            {{ typeChip.label }}
-          </SchipType>
-          <SchipType
-            v-else-if="typeChip"
-            is-static
-            :color-class="typeChip.colorClass"
-            :compact="compact"
-          >
-            {{ typeChip.label }}
-          </SchipType>
-          <SchipJurisdiction
-            v-for="(j, idx) in resolvedJurisdiction"
-            :key="`jur-${idx}`"
-            :iso3="j.coldId"
-            :to="`/jurisdiction/${j.coldId}`"
-            :compact="compact"
-          >
-            {{ j.name }}
-          </SchipJurisdiction>
-          <SchipTheme
-            v-for="theme in resolvedTheme"
-            :key="`theme-${theme}`"
-            :to="`/search?theme=${searchParam(theme)}`"
-            :compact="compact"
-          >
-            {{ theme }}
-          </SchipTheme>
+            {{ type.label }}
+            <UIcon name="i-lucide-chevron-down" aria-hidden="true" />
+          </button>
+          <RecordKind
+            :type="isJurisdictionType ? null : type"
+            :jurisdictions="jurisdictions"
+          />
         </div>
       </template>
     </div>
@@ -92,7 +60,6 @@
             color="neutral"
             size="xs"
             :leading-icon="action.icon"
-            :trailing-icon="action.icon"
             class="meta-btn"
           >
             {{ action.label }}
@@ -106,7 +73,6 @@
               color="neutral"
               size="xs"
               leading-icon="i-material-symbols:lock-outline"
-              trailing-icon="i-material-symbols:lock-outline"
               class="meta-btn"
               :aria-label="action.signInLabel"
             >
@@ -140,7 +106,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-material-symbols:verified-outline"
-          trailing-icon="i-material-symbols:verified-outline"
           class="meta-btn"
           @click.prevent="isCiteOpen = true"
         >
@@ -152,7 +117,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-material-symbols:data-object"
-          trailing-icon="i-material-symbols:data-object"
           class="meta-btn"
           @click.prevent="exportJSON"
         >
@@ -164,7 +128,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-material-symbols:print-outline"
-          trailing-icon="i-material-symbols:print-outline"
           class="meta-btn"
           @click.prevent="printPage"
         >
@@ -239,25 +202,17 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 import EntityFeedback from "@/components/ui/EntityFeedback.vue";
-import SchipType from "@/components/ui/SchipType.vue";
-import SchipTheme from "@/components/ui/SchipTheme.vue";
-import SchipJurisdiction from "@/components/ui/SchipJurisdiction.vue";
+import RecordKind from "@/components/entity/RecordKind.vue";
 import type { EntityType } from "@/types/api";
+import { useJurisdictions } from "@/composables/useJurisdictions";
+import { useRecordTags } from "@/composables/useRecordTags";
 import {
-  useJurisdictionLookup,
-  useJurisdictions,
-} from "@/composables/useJurisdictions";
-import {
-  parseJurisdictionString,
-  primaryJurisdictionAlpha3,
-} from "@/utils/jurisdictionParser";
-import {
+  getBasePathForCard,
   getEditPathForCard,
   getIndexPathForCard,
-  getLabelColorClass,
   getNewEntityTypes,
   getNewPathForCard,
-  getSingularLabel,
+  getTypeColorClass,
 } from "@/config/entityRegistry";
 
 const LazyCiteModal = defineAsyncComponent(
@@ -270,7 +225,6 @@ const props = withDefaults(
     exportData?: unknown;
     cardType?: string;
     formattedJurisdiction?: string[];
-    formattedTheme?: string[];
     headerMode?: string;
     showCite?: boolean;
     showJson?: boolean;
@@ -279,14 +233,12 @@ const props = withDefaults(
     entityType?: string;
     entityId?: string;
     entityTitle?: string;
-    compact?: boolean;
   }>(),
   {
     resultData: () => ({}),
     exportData: undefined,
     cardType: "",
     formattedJurisdiction: () => [],
-    formattedTheme: () => [],
     headerMode: "default",
     showCite: true,
     showJson: true,
@@ -295,7 +247,6 @@ const props = withDefaults(
     entityType: "",
     entityId: "",
     entityTitle: "",
-    compact: false,
   },
 );
 
@@ -306,8 +257,6 @@ const emit = defineEmits<{
 const route = useRoute();
 const router = useRouter();
 const user = useUser();
-const { findJurisdictionByCode, findJurisdictionByName } =
-  useJurisdictionLookup();
 
 const isCiteOpen = ref(false);
 const isNewMode = computed(() => props.headerMode === "new");
@@ -379,116 +328,23 @@ const gatedActions = computed<GatedAction[]>(() => {
   return actions;
 });
 
-const searchParam = (value: string) =>
-  encodeURIComponent(value).replace(/%20/g, "+");
+const { type, jurisdictions } = useRecordTags(() => ({
+  data: props.resultData,
+  cardType: resolvedCardType.value,
+  jurisdictionNames: props.formattedJurisdiction,
+}));
 
-interface ResolvedJurisdiction {
-  name: string;
-  coldId: string;
-}
-
-const resolvedJurisdiction = computed<ResolvedJurisdiction[]>(() => {
-  const fromProps = props.formattedJurisdiction ?? [];
-  if (fromProps.length > 0) {
-    return fromProps
-      .map((name) => {
-        const match = findJurisdictionByName(name);
-        return {
-          name,
-          coldId: match?.coldId ?? "",
-        };
-      })
-      .filter((j) => j.coldId);
-  }
-  const jurisdictionString = String(
-    props.resultData.jurisdictionName ||
-      props.resultData.jurisdictionNames ||
-      props.resultData.nameFromJurisdiction ||
-      props.resultData.jurisdiction ||
-      props.resultData.jurisdictions ||
-      props.resultData.instrument ||
-      "",
-  );
-  const parsed = jurisdictionString
-    ? parseJurisdictionString(jurisdictionString)
-    : [];
-
-  if (parsed.length === 1) {
-    const single = parsed[0];
-    if (single == null) return [];
-    const match = findJurisdictionByName(single);
-    return match?.coldId ? [{ name: single, coldId: match.coldId }] : [];
-  }
-
-  const primary = findJurisdictionByCode(
-    primaryJurisdictionAlpha3(props.resultData),
-  );
-  if (primary?.name && primary.coldId) {
-    if (parsed.length === 0) {
-      return [{ name: primary.name, coldId: primary.coldId }];
-    }
-    const match = parsed.find(
-      (name) => name.toLowerCase() === primary.name.toLowerCase(),
-    );
-    if (match) return [{ name: match, coldId: primary.coldId }];
-  }
-  return [];
-});
-
-const resolvedTheme = computed<string[]>(() => {
-  const fromProps = props.formattedTheme ?? [];
-  if (fromProps.length > 0) return fromProps;
-
-  const relations = (props.resultData as { relations?: unknown }).relations;
-  const relationThemes =
-    relations &&
-    typeof relations === "object" &&
-    Array.isArray((relations as { themes?: unknown }).themes)
-      ? (relations as { themes: Array<{ theme?: string | null }> }).themes
-          .map((t) => t?.theme?.trim())
-          .filter((t): t is string => !!t && t !== "null" && t !== "None")
-      : [];
-  if (relationThemes.length > 0) return [...new Set(relationThemes)];
-
-  if (props.cardType === "Literature" && props.resultData.themes) {
-    return String(props.resultData.themes)
-      .split(/[,|]/)
-      .map((theme) => theme.trim())
-      .filter((t) => t && t !== "null" && t !== "None");
-  }
-  const themes =
-    props.resultData.titleOfTheProvision ?? props.resultData.themes;
-  if (!themes || themes === "None" || themes === "null") return [];
-  return [
-    ...new Set(
-      String(themes)
-        .split(/[,|]/)
-        .map((theme) => theme.trim())
-        .filter((t) => t && t !== "null" && t !== "None"),
-    ),
-  ];
-});
-
-const typeChip = computed(() => {
-  if (!resolvedCardType.value) return null;
-  const colorClass = getLabelColorClass(resolvedCardType.value);
-  if (colorClass === "hidden") return null;
-  const label = getSingularLabel(resolvedCardType.value);
-  if (!label) return null;
-  return {
-    label,
-    colorClass,
-    to: getIndexPathForCard(resolvedCardType.value) ?? "",
-  };
-});
+const typeColorClass = computed(() =>
+  getTypeColorClass(getBasePathForCard(resolvedCardType.value) ?? ""),
+);
 
 const isJurisdictionType = computed(
-  () => typeChip.value?.colorClass === "label-jurisdiction",
+  () => type.value?.colorClass === "label-jurisdiction",
 );
 
 const { data: allJurisdictions } = useJurisdictions(isJurisdictionType);
 
-const typeChipRef = ref<InstanceType<typeof SchipType> | null>(null);
+const pickerButton = ref<HTMLButtonElement | null>(null);
 const pickerOpen = ref(false);
 const pickerSearch = ref("");
 const pickerStyle = ref<Record<string, string>>({});
@@ -524,7 +380,7 @@ function togglePicker() {
 }
 
 function positionPicker() {
-  const el = typeChipRef.value?.rootEl ?? null;
+  const el = pickerButton.value;
   if (!el) return;
   const rect = el.getBoundingClientRect();
   const offset = 4;
@@ -545,17 +401,11 @@ function selectPickerJurisdiction(item: { coldId?: string }) {
   void router.push(`/jurisdiction/${item.coldId.toUpperCase()}`);
 }
 
-const hasFirstLine = computed(
-  () => !!typeChip.value || resolvedJurisdiction.value.length > 0,
-);
-
-const hasAnyChips = computed(
-  () => hasFirstLine.value || resolvedTheme.value.length > 0,
-);
+const hasKind = computed(() => !!type.value || jurisdictions.value.length > 0);
 
 const isVisible = computed(() => {
   if (props.headerMode === "new") return true;
-  return hasActions.value || hasAnyChips.value;
+  return hasActions.value || hasKind.value;
 });
 
 const hasActions = computed(() => {
@@ -625,12 +475,21 @@ function printPage() {
 </script>
 
 <style scoped>
+/* As in the side panel, the header has the colour of the record's type */
 .meta-band {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px 18px;
   align-items: center;
   padding: 0.625rem 1rem 0.625rem 1.5rem;
+  background: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 12%,
+    white
+  );
+}
+
+.meta-band--new {
   background: var(--gradient-subtle);
   border-bottom: 1px solid
     color-mix(in srgb, var(--color-cold-gray) 70%, transparent);
@@ -638,28 +497,12 @@ function printPage() {
 
 @media (max-width: 640px) {
   .meta-band {
-    grid-template-columns: 1fr;
     padding: 0.625rem 1rem;
   }
 }
 
-.meta-band--compact {
-  grid-template-columns: 1fr;
-  padding: 0 0.875rem 0.625rem;
-  background: transparent;
-  border-bottom: none;
-}
-
-.meta-band--compact .meta-chips {
-  gap: 5px;
-}
-
-.meta-band--compact .meta-line {
-  gap: 5px 7px;
-  min-height: 0;
-}
-
 .meta-chips {
+  flex: 1 1 18rem;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -672,6 +515,25 @@ function printPage() {
   align-items: center;
   gap: 6px 12px;
   min-height: 22px;
+  font-size: 0.8125rem;
+}
+
+.meta-picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 600;
+  color: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 80%,
+    black
+  );
+  cursor: pointer;
+}
+
+.meta-picker-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .meta-label {
@@ -689,11 +551,12 @@ function printPage() {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 @media (max-width: 640px) {
   .meta-actions {
-    justify-self: end;
+    margin-left: -0.5rem;
   }
 }
 
@@ -702,7 +565,7 @@ function printPage() {
 }
 
 :deep(.meta-btn:hover) {
-  background: color-mix(in srgb, var(--color-cold-purple) 6%, white);
+  background: color-mix(in srgb, var(--color-cold-night) 6%, transparent);
 }
 
 .login-popover {

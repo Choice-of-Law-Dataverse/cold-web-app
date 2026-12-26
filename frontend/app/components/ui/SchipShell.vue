@@ -1,57 +1,35 @@
 <template>
   <component
     :is="rootTag"
-    ref="rootRef"
-    :type="asButton ? 'button' : undefined"
-    :to="!asButton && to ? to : undefined"
+    :to="to || undefined"
     :style="{ '--schip-color': tone }"
-    :class="[
-      'schip',
-      isStatic && 'schip--static',
-      asButton && 'schip--button',
-      compact && 'schip--compact',
-    ]"
+    :class="['schip', isStatic && 'schip--static', compact && 'schip--compact']"
   >
     <slot />
   </component>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, resolveComponent } from "vue";
+import { computed, resolveComponent } from "vue";
 
 const props = withDefaults(
   defineProps<{
     to?: string;
-    asButton?: boolean;
     isStatic?: boolean;
     compact?: boolean;
     tone?: string;
   }>(),
   {
     to: "",
-    asButton: false,
     isStatic: false,
     compact: false,
     tone: "var(--color-cold-purple)",
   },
 );
 
-const rootTag = computed(() => {
-  if (props.asButton) return "button";
-  if (props.to) return resolveComponent("NuxtLink");
-  return "span";
-});
-
-const rootRef = ref<HTMLElement | { $el: HTMLElement } | null>(null);
-
-const rootEl = computed<HTMLElement | null>(() => {
-  const r = rootRef.value;
-  if (!r) return null;
-  if (r instanceof HTMLElement) return r;
-  return r.$el ?? null;
-});
-
-defineExpose({ rootEl });
+const rootTag = computed(() =>
+  props.to ? resolveComponent("NuxtLink") : "span",
+);
 </script>
 
 <style>
@@ -63,8 +41,6 @@ defineExpose({ rootEl });
   --schip-gap: 5px;
   --schip-font-size: 11px;
   --schip-icon-size: 11px;
-  --schip-flag-w: 16px;
-  --schip-flag-h: 11px;
 
   @apply inline-flex items-center rounded-full border border-transparent font-mono font-semibold tracking-wider whitespace-nowrap uppercase no-underline transition-[background,border-color,color] duration-150;
   gap: var(--schip-gap);
@@ -80,8 +56,6 @@ defineExpose({ rootEl });
   --schip-gap: 4px;
   --schip-font-size: 10px;
   --schip-icon-size: 10px;
-  --schip-flag-w: 14px;
-  --schip-flag-h: 10px;
 
   letter-spacing: 0.04em;
 }
@@ -94,43 +68,6 @@ defineExpose({ rootEl });
 
 .schip--static {
   @apply cursor-default;
-}
-
-.schip--button {
-  @apply m-0 cursor-pointer appearance-none;
-}
-
-.schip-flag-wrap,
-.schip-arrow-wrap {
-  @apply inline-flex flex-shrink-0 items-center justify-center overflow-hidden transition-[width,opacity] duration-150;
-  width: var(--schip-flag-w);
-  height: var(--schip-flag-h);
-}
-
-.schip-flag {
-  @apply object-contain;
-  width: var(--schip-flag-w);
-  height: var(--schip-flag-h);
-}
-
-.schip-arrow-wrap {
-  @apply opacity-0;
-  width: 0;
-  font-size: 12px;
-}
-
-.schip--compact .schip-arrow-wrap {
-  font-size: var(--schip-icon-size);
-}
-
-.schip:not(.schip--static):hover .schip-flag-wrap {
-  @apply opacity-0;
-  width: 0;
-}
-
-.schip:not(.schip--static):hover .schip-arrow-wrap {
-  @apply opacity-90;
-  width: var(--schip-flag-w);
 }
 
 .schip-tag,

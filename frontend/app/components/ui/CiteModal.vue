@@ -3,11 +3,19 @@
   <UModal v-model:open="isOpen" title="Cite This Page" :ui="{ content: 'p-6' }">
     <template #content>
       <h2 class="mb-4">Cite This Page</h2>
-      <!-- eslint-disable-next-line vue/no-v-html -->
-      <p
-        class="result-value-small-citation leading-relaxed break-words"
-        v-html="citationTextDisplay"
-      />
+      <div class="citation">
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <p
+          class="result-value-small-citation leading-relaxed break-words"
+          v-html="citationTextDisplay"
+        />
+        <Transition name="citation-marks">
+          <div v-if="copied" class="citation__marks" aria-hidden="true">
+            <span class="citation__mark citation__mark--open">“</span>
+            <span class="citation__mark citation__mark--close">”</span>
+          </div>
+        </Transition>
+      </div>
       <div class="mt-2">
         <button
           type="button"
@@ -184,3 +192,64 @@ async function copyToClipboard() {
   }
 }
 </script>
+
+<style scoped>
+.citation {
+  position: relative;
+}
+
+.citation__marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.citation__mark {
+  position: absolute;
+  height: 1.5rem;
+  font-size: 3.5rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-cold-purple);
+}
+
+.citation__mark--open {
+  top: -0.75rem;
+  left: -0.625rem;
+}
+
+.citation__mark--close {
+  right: -0.625rem;
+  bottom: -0.75rem;
+}
+
+.citation-marks-leave-active {
+  transition: opacity 260ms ease;
+}
+
+.citation-marks-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .citation__mark {
+    animation: citation-mark-in 420ms cubic-bezier(0.3, 1.7, 0.5, 1) both;
+  }
+
+  .citation__mark--open {
+    --mark-from: translate(-26px, -14px) rotate(-24deg);
+  }
+
+  .citation__mark--close {
+    --mark-from: translate(26px, 14px) rotate(24deg);
+    animation-delay: 70ms;
+  }
+}
+
+@keyframes citation-mark-in {
+  from {
+    opacity: 0;
+    transform: var(--mark-from);
+  }
+}
+</style>

@@ -117,8 +117,10 @@ async function selectItem(event: MouseEvent, item: ProcessedJurisdiction) {
   await navigateFromElement(
     event.currentTarget,
     `/jurisdiction/${item.coldId.toUpperCase()}`,
-    () => {
-      isOpen.value = false;
+    {
+      beforeNavigate: () => {
+        isOpen.value = false;
+      },
     },
   );
 }

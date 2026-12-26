@@ -6,7 +6,11 @@
       <div
         class="max-w-container mx-auto flex min-h-[50vh] w-full flex-col items-center justify-center text-center"
       >
+        <RenvoiRally v-if="isNotFound" class="mb-6" />
         <h1>{{ heading }}</h1>
+        <p v-if="isNotFound" class="mt-2">
+          Each legal system referred it to the other.
+        </p>
         <p v-if="detail" class="text-cold-night-alpha mt-2 text-sm">
           {{ detail }}
         </p>
@@ -33,15 +37,17 @@ import { useRoute } from "vue-router";
 import { useRobotsRule, useSeoMeta } from "#imports";
 import Nav from "@/components/layout/Nav.vue";
 import Footer from "@/components/layout/Footer.vue";
+import RenvoiRally from "@/components/ui/RenvoiRally.vue";
 
 const props = defineProps<{ error: NuxtError }>();
 const route = useRoute();
 
 const isAuthFailure = computed(() => route.path?.startsWith("/auth/") ?? false);
 
+const isNotFound = computed(() => props.error?.statusCode === 404);
+
 const heading = computed(() => {
-  const code = props.error?.statusCode;
-  if (code === 404) {
+  if (isNotFound.value) {
     return "Sorry, we can’t find the page you’re looking for.";
   }
   if (isAuthFailure.value) {
@@ -51,9 +57,7 @@ const heading = computed(() => {
 });
 
 const pageTitle = computed(() =>
-  props.error?.statusCode === 404
-    ? "Page not found — CoLD"
-    : "Something went wrong — CoLD",
+  isNotFound.value ? "Page not found — CoLD" : "Something went wrong — CoLD",
 );
 
 useSeoMeta({ title: pageTitle });

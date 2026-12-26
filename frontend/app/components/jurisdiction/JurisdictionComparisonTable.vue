@@ -7,7 +7,7 @@
     }"
   >
     <template #header>
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 class="comparison-title">Comparison</h3>
         <span class="flex flex-wrap gap-1.5">
           <UButton
@@ -16,7 +16,6 @@
             variant="ghost"
             size="xs"
             leading-icon="i-material-symbols:school-outline"
-            trailing-icon="i-material-symbols:arrow-forward"
           >
             Methodology
           </UButton>
@@ -26,7 +25,6 @@
             variant="ghost"
             size="xs"
             leading-icon="i-material-symbols:dictionary-outline"
-            trailing-icon="i-material-symbols:arrow-forward"
           >
             Glossary
           </UButton>
@@ -69,20 +67,24 @@
             </div>
           </div>
 
-          <div v-if="matchStats" class="comparison-match-stats-wrapper">
-            <div class="comparison-match-stats">
+          <div v-if="verdict?.stats" class="comparison-match-stats-wrapper">
+            <div
+              class="comparison-match-stats"
+              :aria-busy="isVerdictPending || undefined"
+            >
               <UIcon
                 name="i-material-symbols:check-circle-rounded"
                 class="comparison-match-stats__icon"
               />
-              <span class="comparison-match-stats__value">
-                {{ matchStats.percentage }}%
-              </span>
+              <RollingPercentage
+                class="comparison-match-stats__value"
+                :value="verdict.stats.percentage"
+              />
               <span class="comparison-match-stats__label">
                 matching answers
                 <span class="comparison-match-stats__detail">
-                  ({{ matchStats.matching }} of {{ matchStats.total }}
-                  {{ matchStats.total === 1 ? "question" : "questions" }})
+                  ({{ verdict.stats.matching }} of {{ verdict.stats.total }}
+                  {{ verdict.stats.total === 1 ? "question" : "questions" }})
                 </span>
               </span>
               <span
@@ -104,7 +106,7 @@
             </div>
           </div>
           <div
-            v-if="matchStats && showCaveats"
+            v-if="verdict?.stats && showCaveats"
             class="comparison-caveats__body"
           >
             <p>A few caveats should be expressed at the outset:</p>
@@ -218,6 +220,11 @@
                   <a
                     :href="item.row.answerLink"
                     class="answer-button max-w-full truncate"
+                    :aria-current="
+                      isAnswerOpen(jurisdictionCodes[0]!, item.row.id)
+                        ? 'true'
+                        : undefined
+                    "
                     @click="
                       handleAnswerClick(
                         $event,
@@ -238,7 +245,7 @@
           </template>
         </div>
 
-        <div v-else>
+        <div v-else ref="comparison">
           <div class="mb-6 flex flex-wrap gap-2 md:hidden">
             <UBadge
               v-for="(jurisdiction, index) in jurisdictions"
@@ -283,6 +290,7 @@
             <div
               data-testid="comparison-grid"
               class="comparison-grid"
+              :class="{ 'comparison-grid--making-room': isMakingRoom }"
               :style="{ gridTemplateColumns }"
             >
               <div
@@ -294,6 +302,8 @@
               <div
                 v-for="(jurisdiction, index) in jurisdictions"
                 :key="'h-' + (jurisdiction.coldId || jurisdiction.name)"
+                :data-column="jurisdiction.coldId"
+                data-column-header
                 class="comparison-header-cell sticky top-0 bg-white py-3 text-center"
                 :class="index === 0 && isScrollable ? 'sticky-col-2' : ''"
                 :style="
@@ -342,7 +352,11 @@
                   class="comparison-theme-header"
                 >
                   <span class="theme-header__name">{{ item.theme }}</span>
-                  <span v-if="item.stats" class="theme-header__stats">
+                  <span
+                    v-if="item.stats"
+                    class="theme-header__stats pending-verdict"
+                    :aria-busy="isVerdictPending || undefined"
+                  >
                     {{ item.stats.percentage }}% match
                     <span class="theme-header__stats-detail">
                       ({{ item.stats.matching }} of {{ item.stats.total }})
@@ -365,6 +379,7 @@
                   <div
                     v-for="(jurisdiction, jIndex) in jurisdictions"
                     :key="jurisdiction.coldId || jurisdiction.name"
+                    :data-column="jurisdiction.coldId"
                     class="comparison-cell comparison-cell--answer"
                     :class="{ 'sticky-col-2': jIndex === 0 && isScrollable }"
                     :style="
@@ -395,6 +410,11 @@
                       <a
                         :href="getAnswerLink(jurisdiction.coldId, item.row.id)"
                         class="answer-button"
+                        :aria-current="
+                          isAnswerOpen(jurisdiction.coldId, item.row.id)
+                            ? 'true'
+                            : undefined
+                        "
                         @click="
                           handleAnswerClick(
                             $event,
@@ -424,21 +444,16 @@
                     class="comparison-cell comparison-cell--match"
                     :class="isScrollable ? 'sticky-col-match' : ''"
                   >
+                    <MatchIndicator
+                      v-if="verdict && item.row.matchStatus !== 'na'"
+                      class="pending-verdict"
+                      :aria-busy="isVerdictPending || undefined"
+                      :is-match="verdict.matchingQuestions.has(item.row.id)"
+                      :jurisdiction-count="verdict.jurisdictionCount"
+                    />
                     <USkeleton
-                      v-if="!allJurisdictionsHaveAnswersLoaded"
+                      v-else-if="!verdict"
                       class="h-4 w-4 rounded-full"
-                    />
-                    <UIcon
-                      v-else-if="item.row.matchStatus === 'match'"
-                      name="i-material-symbols:check-circle-rounded"
-                      class="match-indicator match-indicator--match"
-                      :title="`All ${jurisdictions.length} jurisdictions agree`"
-                    />
-                    <UIcon
-                      v-else-if="item.row.matchStatus === 'mismatch'"
-                      name="i-material-symbols:remove-rounded"
-                      class="match-indicator match-indicator--mismatch"
-                      title="Answers differ"
                     />
                   </div>
                 </div>
@@ -450,7 +465,11 @@
             <template v-for="item in groupedRows" :key="item.key">
               <div v-if="item.type === 'theme-header'" class="theme-header">
                 <span class="theme-header__name">{{ item.theme }}</span>
-                <span v-if="item.stats" class="theme-header__stats">
+                <span
+                  v-if="item.stats"
+                  class="theme-header__stats pending-verdict"
+                  :aria-busy="isVerdictPending || undefined"
+                >
                   {{ item.stats.percentage }}% match
                   <span class="theme-header__stats-detail">
                     ({{ item.stats.matching }} of {{ item.stats.total }})
@@ -470,25 +489,16 @@
                   :class="{ 'font-semibold': isBoldQuestion(item.row.id) }"
                 >
                   <span class="min-w-0 flex-1">{{ item.row.question }}</span>
-                  <UIcon
-                    v-if="
-                      allJurisdictionsHaveAnswersLoaded &&
-                      item.row.matchStatus === 'match'
-                    "
-                    name="i-material-symbols:check-circle-rounded"
-                    class="match-indicator match-indicator--match mt-0.5 shrink-0"
-                  />
-                  <UIcon
-                    v-else-if="
-                      allJurisdictionsHaveAnswersLoaded &&
-                      item.row.matchStatus === 'mismatch'
-                    "
-                    name="i-material-symbols:remove-rounded"
-                    class="match-indicator match-indicator--mismatch mt-0.5 shrink-0"
+                  <MatchIndicator
+                    v-if="verdict && item.row.matchStatus !== 'na'"
+                    class="pending-verdict mt-0.5 shrink-0"
+                    :aria-busy="isVerdictPending || undefined"
+                    :is-match="verdict.matchingQuestions.has(item.row.id)"
+                    :jurisdiction-count="verdict.jurisdictionCount"
                   />
                   <span
                     v-else
-                    class="match-indicator match-indicator--spacer shrink-0"
+                    class="size-[1.125rem] shrink-0"
                     aria-hidden="true"
                   />
                 </div>
@@ -497,6 +507,7 @@
                   <div
                     v-for="jurisdiction in jurisdictions"
                     :key="jurisdiction.coldId || jurisdiction.name"
+                    :data-column="jurisdiction.coldId"
                     class="flex items-center gap-2"
                   >
                     <div
@@ -521,6 +532,11 @@
                       "
                       :href="getAnswerLink(jurisdiction.coldId, item.row.id)"
                       class="answer-button !inline-flex max-w-[10rem] items-center gap-2"
+                      :aria-current="
+                        isAnswerOpen(jurisdiction.coldId, item.row.id)
+                          ? 'true'
+                          : undefined
+                      "
                       @click="
                         handleAnswerClick(
                           $event,
@@ -559,22 +575,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from "vue";
-import { useRoute } from "vue-router";
+import { computed, ref } from "vue";
 import { useQuestions } from "@/composables/useFullTable";
 import {
   useAnswersByJurisdictions,
   processAnswerText,
 } from "~/composables/useAnswers";
+import { useComparisonMotion } from "@/composables/useComparisonMotion";
+import MatchIndicator from "@/components/jurisdiction/MatchIndicator.vue";
+import RollingPercentage from "@/components/ui/RollingPercentage.vue";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
+import { useComparedJurisdictions } from "@/composables/useComparedJurisdictions";
 import { useJurisdictions } from "@/composables/useJurisdictions";
 import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelectMenu.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useOpenRecord } from "@/composables/useOpenRecord";
+import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import type { JurisdictionOption } from "@/types/analyzer";
 
 const { openDrawer } = useEntityDrawer();
+const { isOpenRecord } = useOpenRecord();
+
+function isAnswerOpen(coldId: string, questionId: string): boolean {
+  return isOpenRecord("/question", `${coldId}_${questionId}`);
+}
 
 function handleAnswerClick(
   event: MouseEvent,
@@ -593,11 +619,6 @@ const props = defineProps<{
   primaryJurisdiction: JurisdictionOption;
 }>();
 
-const route = useRoute();
-
-// Track comparison jurisdictions
-const comparisonJurisdictions = ref<JurisdictionOption[]>([]);
-
 // Track selected value for the selector (to reset after selection)
 const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
 
@@ -610,47 +631,10 @@ const {
   error: jurisdictionsError,
 } = useJurisdictions();
 
-// Initialize comparison jurisdictions from URL query params on mount
-onMounted(() => {
-  const compareParam = route.query.compare;
-  if (compareParam && allJurisdictionsData.value) {
-    const compareCodes = Array.isArray(compareParam)
-      ? compareParam
-      : [compareParam];
-    const jurisdictionsToAdd = compareCodes
-      .filter((code) => code != null)
-      .map((code) =>
-        allJurisdictionsData.value?.find(
-          (j) => j.coldId?.toUpperCase() === code.toString().toUpperCase(),
-        ),
-      )
-      .filter((j): j is NonNullable<typeof j> => Boolean(j));
-
-    comparisonJurisdictions.value = jurisdictionsToAdd;
-  }
-});
-
-// Use history API instead of router to avoid scroll-to-top
-watch(
-  comparisonJurisdictions,
-  async (newJurisdictions) => {
-    const codes = newJurisdictions
-      .map((j) => j.coldId)
-      .filter((code): code is string => Boolean(code));
-
-    const url = new URL(window.location.href);
-
-    if (codes.length > 0) {
-      url.searchParams.delete("compare");
-      codes.forEach((code) => url.searchParams.append("compare", code));
-    } else {
-      url.searchParams.delete("compare");
-    }
-
-    url.hash = "#questions-and-answers";
-    window.history.replaceState({}, "", url.toString());
-  },
-  { deep: true },
+const comparisonJurisdictions = useComparedJurisdictions(
+  allJurisdictionsData,
+  "#questions-and-answers",
+  props.primaryJurisdiction.coldId,
 );
 
 // Primary + selected comparison jurisdictions
@@ -672,6 +656,7 @@ const handleAddJurisdiction = (
   );
 
   if (!alreadySelected) {
+    awaitArrival(jurisdiction.coldId);
     comparisonJurisdictions.value.push(jurisdiction);
     selectedJurisdiction.value = undefined;
   }
@@ -689,8 +674,7 @@ const jurisdictions = computed(() => {
   return [props.primaryJurisdiction, ...comparisonJurisdictions.value];
 });
 
-// Hard-coded questions to render in bold
-const BOLD_QUESTIONS = new Set(["03-PA", "07-PA", "08-PA", "09-FoC"]);
+const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
 
 const isBoldQuestion = (questionId: string) => {
   return BOLD_QUESTIONS.has(questionId);
@@ -781,6 +765,14 @@ const hasAnswersForJurisdiction = (coldId?: string) => {
 const allJurisdictionsHaveAnswersLoaded = computed(() =>
   jurisdictionCodes.value.every((code) => hasAnswersForJurisdiction(code)),
 );
+
+const comparison = ref<HTMLElement | null>(null);
+
+const { isMakingRoom, awaitArrival } = useComparisonMotion({
+  table: comparison,
+  codes: jurisdictionCodes,
+  isLoaded: hasAnswersForJurisdiction,
+});
 
 type MatchStatus = "match" | "mismatch" | "na";
 
@@ -908,6 +900,42 @@ const rows = computed<Row[]>(() => {
   });
 });
 
+interface Verdict {
+  jurisdictionCount: number;
+  matchingQuestions: Set<string>;
+  stats: MatchStats | null;
+  statsByTheme: Map<string, MatchStats | null>;
+}
+
+const isVerdictPending = computed(
+  () => !allJurisdictionsHaveAnswersLoaded.value && !answersError.value,
+);
+
+/**
+ * How far the compared jurisdictions agree. While the answers of an added one
+ * load, the previous verdict stays, so the score changes instead of vanishing.
+ */
+const verdict = computed<Verdict | null>((previous) => {
+  if (isSingleJurisdiction.value || answersError.value) return null;
+  if (isVerdictPending.value) return previous ?? null;
+  const themes = new Set(rows.value.map((row) => row.theme));
+  return {
+    jurisdictionCount: jurisdictions.value.length,
+    matchingQuestions: new Set(
+      rows.value
+        .filter((row) => row.matchStatus === "match")
+        .map((row) => row.id),
+    ),
+    stats: aggregateMatchStats(rows.value),
+    statsByTheme: new Map(
+      [...themes].map((theme) => [
+        theme,
+        aggregateMatchStats(rows.value.filter((row) => row.theme === theme)),
+      ]),
+    ),
+  };
+});
+
 const groupedRows = computed<GroupedRow[]>(() => {
   const groups = new Map<string, Row[]>();
   for (const row of rows.value) {
@@ -922,14 +950,12 @@ const groupedRows = computed<GroupedRow[]>(() => {
     return ai - bi;
   });
 
-  const showStats =
-    !isSingleJurisdiction.value && allJurisdictionsHaveAnswersLoaded.value;
   const out: GroupedRow[] = [];
   for (const [theme, themeRows] of ordered) {
     out.push({
       type: "theme-header",
       theme,
-      stats: showStats ? aggregateMatchStats(themeRows) : null,
+      stats: verdict.value?.statsByTheme.get(theme) ?? null,
       key: `theme:${theme}`,
     });
     for (const row of themeRows) {
@@ -937,12 +963,6 @@ const groupedRows = computed<GroupedRow[]>(() => {
     }
   }
   return out;
-});
-
-const matchStats = computed(() => {
-  if (isSingleJurisdiction.value) return null;
-  if (!allJurisdictionsHaveAnswersLoaded.value) return null;
-  return aggregateMatchStats(rows.value);
 });
 </script>
 
@@ -1138,6 +1158,12 @@ const matchStats = computed(() => {
   vertical-align: middle;
 }
 
+.answer-button[aria-current] {
+  background: color-mix(in srgb, var(--color-label-question) 14%, white);
+  color: var(--color-label-question);
+  box-shadow: inset 0 0 0 1.5px var(--color-label-question);
+}
+
 .answer-button:hover {
   @apply shadow;
   background: var(--gradient-subtle-emphasis);
@@ -1155,21 +1181,18 @@ const matchStats = computed(() => {
   padding: 0.75rem 0;
 }
 
-.match-indicator {
-  width: 1.125rem;
-  height: 1.125rem;
+.pending-verdict,
+.comparison-match-stats {
+  transition: opacity 0.2s ease;
 }
 
-.match-indicator--match {
-  color: var(--color-emerald-500, #10b981);
+.pending-verdict[aria-busy],
+.comparison-match-stats[aria-busy] {
+  opacity: 0.45;
 }
 
-.match-indicator--mismatch {
-  color: var(--color-amber-500, #f59e0b);
-}
-
-.match-indicator--spacer {
-  display: inline-block;
+.comparison-grid--making-room .comparison-cell {
+  overflow: visible;
 }
 
 .sticky-col-match {

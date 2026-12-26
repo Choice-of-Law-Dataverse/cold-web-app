@@ -94,6 +94,37 @@ describe("surface transitions", () => {
     expect(captures).toEqual([["BUTTON"], ["ASIDE"]]);
   });
 
+  it("does not mistake the page being left for the one arriving", async () => {
+    const { captures } = mockTransitions();
+    const leaving = document.createElement("article");
+    const arriving = document.createElement("section");
+    leaving.className = arriving.className = "record-page";
+    document.body.append(leaving);
+
+    await transitionSurface(
+      createSource(),
+      () => {
+        window.setTimeout(() => leaving.replaceWith(arriving), 0);
+      },
+      ".record-page",
+      { leaving },
+    );
+
+    expect(captures).toEqual([["BUTTON"], ["SECTION"]]);
+  });
+
+  it("goes to a destination that a function finds", async () => {
+    const { captures } = mockTransitions();
+    const row = document.createElement("li");
+    document.body.append(row);
+    await transitionSurface(
+      createSource(),
+      () => {},
+      () => row,
+    );
+    expect(captures).toEqual([["BUTTON"], ["LI"]]);
+  });
+
   it("keeps navigation working without native view transitions", async () => {
     const update = vi.fn();
     await transitionSurface(createSource(), update, "#drawer");

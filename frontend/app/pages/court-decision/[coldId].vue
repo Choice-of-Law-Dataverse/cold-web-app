@@ -1,20 +1,12 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Court Decisions"
-      :page-heading="data?.displayTitle ?? ''"
+    <RecordPage
+      base-path="/court-decision"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.caseTitle ?? undefined"
-    >
-      <CourtDecisionContent v-if="data" :data="data" />
-    </BaseDetailLayout>
-
-    <UAlert v-if="error" type="error" class="max-w-container mx-auto mt-4">
-      {{ error }}
-    </UAlert>
+    />
 
     <PageSeoMeta
       :title-candidates="[
@@ -32,8 +24,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import CourtDecisionContent from "@/components/entity/content/CourtDecisionContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
 import { useEntityData } from "@/composables/useEntityData";
 import { buildCourtDecisionNode } from "@/utils/structuredData";

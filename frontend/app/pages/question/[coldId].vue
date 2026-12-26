@@ -1,22 +1,16 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Questions"
-      :page-heading="data?.question ?? ''"
+    <RecordPage
+      base-path="/question"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.question ?? undefined"
     >
-      <QuestionContent v-if="data" :data="data" />
-    </BaseDetailLayout>
-    <div class="mt-8">
-      <QuestionAnswerMap
-        v-if="questionSuffix"
-        :question-suffix="questionSuffix"
-      />
-    </div>
+      <div id="comparison" class="mt-8 scroll-mt-24">
+        <QuestionAnswerMap :question-suffix="questionSuffix" />
+      </div>
+    </RecordPage>
 
     <PageSeoMeta
       :title-candidates="[questionTitle, data?.question]"
@@ -31,11 +25,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import QuestionContent from "@/components/entity/content/QuestionContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import QuestionAnswerMap from "@/components/jurisdiction/QuestionAnswerMap.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
 import { useEntityData } from "@/composables/useEntityData";
+import { questionSuffixOf } from "@/composables/useQuestionJurisdictions";
 
 const route = useRoute();
 const coldId = ref(route.params.coldId as string);
@@ -85,14 +79,5 @@ const breadcrumbs = computed(() => {
   return trail;
 });
 
-const questionSuffix = computed(() => {
-  const id = coldId.value;
-  if (!id || typeof id !== "string") return null;
-
-  const parts = id.split("_");
-  if (parts.length > 1) {
-    return "_" + parts.slice(1).join("_");
-  }
-  return "_" + id;
-});
+const questionSuffix = computed(() => questionSuffixOf(coldId.value));
 </script>

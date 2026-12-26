@@ -7,7 +7,6 @@ export type InternationalInstrumentDetailResponse =
 
 export type InternationalInstrument = InternationalInstrumentDetailResponse & {
   displayTitle: string;
-  displayUrl: string;
 };
 
 export function processInternationalInstrument(
@@ -16,6 +15,5 @@ export function processInternationalInstrument(
   return {
     ...raw,
     displayTitle: raw.name || "",
-    displayUrl: raw.url || "",
   };
 }

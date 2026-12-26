@@ -93,7 +93,6 @@ async function handleSubmit() {
       color="neutral"
       size="xs"
       leading-icon="i-material-symbols:rate-review-outline"
-      trailing-icon="i-material-symbols:rate-review-outline"
       class="meta-btn"
       aria-label="Give feedback"
     >

@@ -36,7 +36,7 @@ function handleSuggestionClick(event: MouseEvent, suggestion: string) {
   return navigateFromElement(
     event.currentTarget,
     `/search?q=${encodeURIComponent(suggestion)}`,
-    () => eventBus.emit("update-search", suggestion),
+    { beforeNavigate: () => eventBus.emit("update-search", suggestion) },
   );
 }
 </script>

@@ -43,6 +43,7 @@ import {
   processAnswerText,
 } from "@/composables/useAnswers";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 
@@ -52,7 +53,7 @@ const props = defineProps<{
 
 const { openDrawer } = useEntityDrawer();
 
-const BOLD_QUESTIONS = new Set(["03-PA", "07-PA", "08-PA", "09-FoC"]);
+const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
 const DASH_ANSWERS = new Set([
   "Not applicable",
   "Jurisdiction does not cover this question",

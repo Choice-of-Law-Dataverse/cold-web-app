@@ -6,11 +6,10 @@
     :export-data="data"
   >
     <template #full-width>
-      <GradientTopBorder />
       <div class="w-full px-6 py-6">
         <EntityListFilters
-          v-model:jurisdiction="selectedJurisdiction"
-          v-model:theme="selectedTheme"
+          v-model:jurisdiction="jurisdiction"
+          v-model:theme="theme"
           :filters="['jurisdiction', 'theme']"
           :count="data?.total"
           :loading="isFetching"
@@ -25,24 +24,36 @@
           link-base="/court-decision"
           :total="data?.total"
           :loading="isFetching"
-        />
+        >
+          <template #cell-caseTitle="{ row }">
+            <span
+              data-record-title
+              class="text-cold-night block truncate text-sm font-medium"
+            >
+              <template v-if="row.caseTitle">{{ row.caseTitle }}</template>
+              <template v-else>
+                <span class="sm:hidden">{{ row.mobileTitle || "—" }}</span>
+                <span class="max-sm:hidden">—</span>
+              </template>
+            </span>
+          </template>
+        </EntityListTable>
       </div>
     </template>
   </BaseDetailLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { computed } from "vue";
 import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
 import EntityListFilters from "@/components/entity-list/EntityListFilters.vue";
 import EntityListTable, {
   type EntityListColumn,
 } from "@/components/entity-list/EntityListTable.vue";
-import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { useEntityList } from "@/composables/useEntityList";
+import { useEntityListState } from "@/composables/useEntityListState";
+import { courtDecisionTitle } from "@/utils/courtDecisionTitle";
 import { formatDate, sanitizeCell } from "@/utils/format";
-import type { JurisdictionOption } from "@/types/analyzer";
 
 useSeoMeta({
   title: "Court Decisions — CoLD",
@@ -53,33 +64,13 @@ useSeoMeta({
     "Court decisions on choice of law in international commercial contracts from over 200 jurisdictions, each with the facts, the choice of law issue and the court's position.",
 });
 
-const route = useRoute();
-
-const page = ref(1);
-
-const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
-const selectedTheme = ref<string | undefined>(undefined);
-const orderBy = ref<string | undefined>(undefined);
-const orderDir = ref<"asc" | "desc" | undefined>(undefined);
-
-const jurisdictionCode = computed(
-  () => selectedJurisdiction.value?.coldId?.toUpperCase() || "",
-);
-
-const caseRank = computed(() => {
-  const raw = route.query.caseRank;
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  return value ? String(value) : undefined;
-});
-
-watch([jurisdictionCode, selectedTheme, caseRank], () => {
-  page.value = 1;
-});
+const { page, jurisdiction, theme, caseRank, orderBy, orderDir } =
+  useEntityListState();
 
 const { data, isLoading, isFetching } = useEntityList("court-decisions", {
   page,
-  jurisdiction: jurisdictionCode,
-  theme: selectedTheme,
+  jurisdiction,
+  theme,
   caseRank,
   orderBy,
   orderDir,
@@ -87,7 +78,8 @@ const { data, isLoading, isFetching } = useEntityList("court-decisions", {
 
 const rows = computed(() =>
   (data.value?.items ?? []).map((item) => ({
-    caseTitle: sanitizeCell(item.caseTitle),
+    caseTitle: courtDecisionTitle(item.caseTitle),
+    mobileTitle: courtDecisionTitle(item.caseTitle, item.caseCitation),
     caseCitation: sanitizeCell(item.caseCitation),
     date:
       formatDate(sanitizeCell(item.publicationDateIso), {
@@ -99,13 +91,17 @@ const rows = computed(() =>
 
 const columns: EntityListColumn[] = [
   { key: "caseTitle", header: "Case Title", width: "50%", sortable: true },
-  { key: "caseCitation", header: "Citation", sortable: true },
+  {
+    key: "caseCitation",
+    header: "Citation",
+    sortable: true,
+    isHiddenOnPhones: true,
+  },
   {
     key: "date",
     header: "Date",
     width: "140px",
     sortable: "publicationDateIso",
-    align: "right",
   },
 ];
 </script>

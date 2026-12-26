@@ -1,20 +1,13 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Arbitral Awards"
-      :page-heading="
-        data?.caseNumber ? `Arbitral Award: ${data.caseNumber}` : ''
-      "
+    <RecordPage
+      base-path="/arbitral-award"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
       :formatted-jurisdiction="jurisdictionNames"
-      :formatted-theme="themeNames"
-      :entity-id="coldId"
-      :entity-title="caseNumberTitle ?? undefined"
-    >
-      <EntityContent v-if="data" base-path="/arbitral-award" :data="data" />
-    </BaseDetailLayout>
+    />
 
     <PageSeoMeta
       :title-candidates="[caseNumberTitle]"
@@ -29,8 +22,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import EntityContent from "@/components/entity/EntityContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import { useEntityData } from "@/composables/useEntityData";
 import { buildArbitralAwardNode } from "@/utils/structuredData";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
@@ -49,13 +41,6 @@ const jurisdictionNames = computed(() => {
   if (names.length !== 1) return [];
   return names;
 });
-
-const themeNames = computed(
-  () =>
-    data.value?.relations.themes
-      .map((t) => t.theme)
-      .filter((t): t is string => Boolean(t)) ?? [],
-);
 
 const caseNumberTitle = computed(() => {
   const cn = data.value?.caseNumber;

@@ -6,10 +6,9 @@
     :export-data="data"
   >
     <template #full-width>
-      <GradientTopBorder />
       <div class="w-full px-6 py-6">
         <EntityListFilters
-          v-model:theme="selectedTheme"
+          v-model:theme="theme"
           :filters="['theme']"
           :count="data?.total"
           :loading="isFetching"
@@ -43,14 +42,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
 import EntityListFilters from "@/components/entity-list/EntityListFilters.vue";
 import EntityListTable, {
   type EntityListColumn,
 } from "@/components/entity-list/EntityListTable.vue";
-import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { useEntityList } from "@/composables/useEntityList";
+import { useEntityListState } from "@/composables/useEntityListState";
 import { sanitizeCell } from "@/utils/format";
 
 useSeoMeta({
@@ -62,19 +61,11 @@ useSeoMeta({
     "Scholarly literature on choice of law and party autonomy in international commercial contracts, indexed by jurisdiction and theme.",
 });
 
-const page = ref(1);
-
-const selectedTheme = ref<string | undefined>(undefined);
-const orderBy = ref<string | undefined>(undefined);
-const orderDir = ref<"asc" | "desc" | undefined>(undefined);
-
-watch(selectedTheme, () => {
-  page.value = 1;
-});
+const { page, theme, orderBy, orderDir } = useEntityListState();
 
 const { data, isLoading, isFetching } = useEntityList("literature", {
   page,
-  theme: selectedTheme,
+  theme,
   orderBy,
   orderDir,
 });
@@ -91,13 +82,17 @@ const rows = computed(() =>
 
 const columns: EntityListColumn[] = [
   { key: "title", header: "Title", width: "50%", sortable: true },
-  { key: "author", header: "Author(s)", sortable: true },
+  {
+    key: "author",
+    header: "Author(s)",
+    sortable: true,
+    isHiddenOnPhones: true,
+  },
   {
     key: "publicationYear",
     header: "Year",
     width: "120px",
     sortable: true,
-    align: "right",
   },
 ];
 </script>

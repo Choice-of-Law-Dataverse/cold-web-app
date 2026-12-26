@@ -69,6 +69,37 @@ describe("entity list", () => {
       await page.close();
     }
   });
+
+  it("keeps its order and page when a reader comes back from a record", async () => {
+    const page = await createPage(undefined, {
+      viewport: { width: 800, height: 900 },
+    });
+    const rows = page.locator('[data-testid="entity-row-link"]');
+    try {
+      await page.goto(url("/court-decision?orderBy=caseTitle&orderDir=desc"), {
+        waitUntil: "hydration",
+      });
+      await page.getByRole("button", { name: "Page 2", exact: true }).click();
+      await page.waitForURL((address) => address.searchParams.has("page"));
+      await page
+        .locator('.entity-list-table:not([aria-busy="true"])')
+        .waitFor({ timeout: 20000 });
+      const title = await rows.first().innerText();
+
+      await rows.first().click();
+      await page.waitForURL("**/court-decision/**", { timeout: 15000 });
+      await page.goBack();
+      await page.waitForURL((address) => address.searchParams.has("page"));
+
+      await rows.first().waitFor({ timeout: 20000 });
+      expect(new URL(page.url()).search).toBe(
+        "?orderBy=caseTitle&orderDir=desc&page=2",
+      );
+      expect(await rows.first().innerText()).toBe(title);
+    } finally {
+      await page.close();
+    }
+  });
 });
 
 describe("entity drawer", () => {
@@ -141,6 +172,28 @@ describe("search", () => {
       await page.close();
     }
   });
+
+  it("opens a result from anywhere on its card", async () => {
+    const page = await createPage(undefined, {
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      await page.goto(url("/search?q=party+autonomy"), {
+        waitUntil: "hydration",
+      });
+
+      const card = page.locator("main article").first();
+      await card.waitFor({ state: "visible", timeout: 20000 });
+      await card.click({ position: { x: 8, y: 8 } });
+
+      await page
+        .locator('[data-testid="entity-drawer"]')
+        .waitFor({ state: "visible", timeout: 15000 });
+      expect(new URL(page.url()).pathname).toBe("/search");
+    } finally {
+      await page.close();
+    }
+  });
 });
 
 describe("jurisdiction comparison", () => {
@@ -173,6 +226,34 @@ describe("jurisdiction comparison", () => {
       const gridText = await grid.innerText();
       expect(gridText).toContain("Germany");
       expect(gridText).toContain("France");
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("opens an answer in full and comes back to the same comparison", async () => {
+    const page = await createPage();
+    const comparison = /\/jurisdiction\/DEU\?compare=FRA/;
+    try {
+      await page.goto(url("/about"), { waitUntil: "hydration" });
+      await page.goto(url("/jurisdiction/DEU?compare=FRA"), {
+        waitUntil: "hydration",
+      });
+      const answer = page
+        .locator('[data-testid="comparison-grid"] a[href*="/question/"]')
+        .first();
+      await answer.waitFor({ state: "visible", timeout: 30000 });
+      await answer.click();
+      await page
+        .locator("[data-drawer-ready]")
+        .waitFor({ state: "visible", timeout: 15000 });
+
+      await page.getByRole("link", { name: /Full page/i }).click();
+      await page.waitForURL("**/question/**", { timeout: 15000 });
+
+      await page.goBack();
+      await page.waitForURL(comparison, { timeout: 15000 });
+      await answer.waitFor({ state: "visible", timeout: 30000 });
     } finally {
       await page.close();
     }

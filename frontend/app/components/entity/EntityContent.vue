@@ -1,154 +1,97 @@
 <template>
-  <div class="flex flex-col gap-2">
-    <slot name="before-fields" />
-
-    <template v-for="field in resolvedFields" :key="field.key">
-      <template v-if="$slots[field.key]">
-        <slot
-          :name="field.key"
-          :value="getValue(field.key)"
-          :label="field.label"
-          :tooltip="field.tooltip"
-        />
-      </template>
-      <section v-else-if="shouldDisplayValue(getValue(field.key))">
-        <DetailRow :label="field.label" :tooltip="field.tooltip">
-          <ResultValue size="sm" as="p" class="whitespace-pre-line">{{
-            formatValue(getValue(field.key))
-          }}</ResultValue>
-        </DetailRow>
-      </section>
+  <RecordLayout
+    :title="recordTitle(basePath, data)"
+    :byline="byline"
+    :facts="facts"
+  >
+    <template v-if="$slots.actions || source" #actions>
+      <slot name="actions">
+        <template v-if="source">
+          <PdfLink
+            v-if="source.pdf"
+            :pdf-field="source.pdf.file"
+            :record-id="data.coldId ?? ''"
+            :folder-name="source.pdf.folder"
+            label="Read the text (PDF)"
+          />
+          <SourceExternalLink
+            :source-url="source.url"
+            label="Official source"
+          />
+        </template>
+      </slot>
     </template>
 
-    <slot name="after-fields" />
+    <RecordSection
+      v-for="text in texts"
+      :key="text.key"
+      :title="text.label"
+      :tooltip="text.tooltip"
+    >
+      <QuotedText v-if="text.isQuoted">{{ text.value }}</QuotedText>
+      <RecordText v-else>{{ text.value }}</RecordText>
+    </RecordSection>
 
-    <template v-for="section in resolvedRelations" :key="section.key">
-      <section v-if="section.items.length > 0">
-        <DetailRow :label="section.label" :variant="section.variant">
-          <template v-if="section.items.length > 1" #label-subtitle>
-            {{ section.items.length }} items
-          </template>
-          <RelatedItemsList
-            :items="section.items"
-            :base-path="section.basePath"
-          >
-            <template
-              v-if="section.variant === 'jurisdiction'"
-              #item="{ item }"
-            >
-              <JurisdictionLink
-                :iso3="item.id"
-                :label="item.title"
-                class="-ml-2"
-              />
-            </template>
-          </RelatedItemsList>
-        </DetailRow>
-      </section>
-    </template>
+    <slot />
 
-    <slot name="after-relations" />
-  </div>
+    <EntityRelations :data="data" :base-path="basePath" />
+  </RecordLayout>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { camelCaseToLabel } from "@/utils/camelCaseToLabel";
-import { formatDate } from "@/utils/format";
+import EntityRelations from "@/components/entity/EntityRelations.vue";
+import RecordLayout from "@/components/entity/RecordLayout.vue";
+import RecordSection from "@/components/entity/RecordSection.vue";
+import RecordText from "@/components/entity/RecordText.vue";
+import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
+import PdfLink from "@/components/ui/PdfLink.vue";
+import QuotedText from "@/components/ui/QuotedText.vue";
+import { getEntityConfig, type ProcessedEntity } from "@/config/entityRegistry";
 import { tooltips } from "@/config/tooltips";
-import {
-  getEntityConfig,
-  RELATION_RENDERERS,
-  mapRelationToItem,
-  type ProcessedEntity,
-} from "@/config/entityRegistry";
-import ResultValue from "@/components/ui/ResultValue.vue";
-import type { RelatedItem } from "@/types/ui";
-import DetailRow from "@/components/ui/DetailRow.vue";
-import RelatedItemsList from "@/components/ui/RelatedItemsList.vue";
-import JurisdictionLink from "@/components/ui/JurisdictionLink.vue";
+import type { RecordFact } from "@/types/ui";
+import { fieldLabel, fieldText, recordTitle } from "@/utils/recordFields";
 
-interface ResolvedField {
-  key: string;
-  label: string;
-  tooltip?: string;
-}
-
-interface ResolvedRelation {
-  key: string;
-  label: string;
-  basePath: string;
-  variant?: string;
-  items: RelatedItem[];
-}
-
+/** A record whose fields the registry places, without a component of its own. */
 const props = defineProps<{
   data: ProcessedEntity;
   basePath: string;
 }>();
 
-function getValue(key: string): unknown {
-  return (props.data as Record<string, unknown>)[key];
-}
+const fields = computed(() => getEntityConfig(props.basePath)?.record ?? {});
 
-const entityConfig = computed(() => getEntityConfig(props.basePath));
-
-const resolvedFields = computed<ResolvedField[]>(() => {
-  const fieldOrder = entityConfig.value?.fieldOrder ?? [];
-  const labelOverrides = entityConfig.value?.labelOverrides ?? {};
-  return fieldOrder.map((key) => ({
-    key,
-    label: labelOverrides[key] ?? camelCaseToLabel(key),
-    tooltip: tooltips[key],
-  }));
+const byline = computed(() => {
+  const title = recordTitle(props.basePath, props.data);
+  return (fields.value.byline ?? [])
+    .map((key) => fieldText(props.data, key))
+    .filter((value) => value && value !== title)
+    .join(", ");
 });
 
-const resolvedRelations = computed<ResolvedRelation[]>(() => {
-  const relData = (props.data as Record<string, unknown>).relations as
-    Record<string, Record<string, unknown>[]> | undefined;
-  if (!relData) return [];
-  const exclude = new Set(entityConfig.value?.excludeRelations ?? []);
-  return Object.entries(RELATION_RENDERERS)
-    .map(([key, config]) => {
-      const rawItems = relData[key] ?? [];
-      const sorted = [...rawItems].sort(
-        (a, b) =>
-          (Number(a.rankingDisplayOrder) || 0) -
-          (Number(b.rankingDisplayOrder) || 0),
-      );
-      return {
-        key,
-        ...config,
-        items: sorted.map(mapRelationToItem).filter((item) => item.id),
-      };
-    })
-    .filter((s) => {
-      if (s.items.length === 0) return false;
-      if (!exclude.has(s.key)) return true;
-      return s.key === "jurisdictions" && s.items.length > 1;
-    });
+function toFacts(keys: string[] = []): RecordFact[] {
+  return keys.flatMap((key) => {
+    const value = fieldText(props.data, key);
+    if (!value) return [];
+    const label = fieldLabel(props.basePath, key);
+    return { key, label, value, tooltip: tooltips[key] };
+  });
+}
+
+const facts = computed(() => toFacts(fields.value.facts));
+
+const texts = computed(() => [
+  ...toFacts(fields.value.text).map((text) => ({ ...text, isQuoted: false })),
+  ...toFacts(fields.value.quoted).map((text) => ({ ...text, isQuoted: true })),
+]);
+
+const source = computed(() => {
+  const config = fields.value.source;
+  if (!config) return undefined;
+  const { urlField, pdf } = config;
+  const record = props.data as Record<string, unknown>;
+  return {
+    url: fieldText(props.data, urlField),
+    pdf: pdf && { file: record[pdf.field], folder: pdf.folder },
+  };
 });
-
-function shouldDisplayValue(value: unknown): boolean {
-  if (value === null || value === undefined) return false;
-  if (value === "NA" || value === "N/A") return false;
-  if (Array.isArray(value) && value.length === 0) return false;
-  if (typeof value === "string" && value.trim() === "") return false;
-  return true;
-}
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?/;
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return "\u2014";
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "\u2014";
-    if (typeof value[0] === "string") return value.join(", ");
-    return String(value.length) + " items";
-  }
-  if (typeof value === "string" && ISO_DATE_RE.test(value)) {
-    return formatDate(value, { monthStyle: "short" }) ?? "\u2014";
-  }
-  return String(value);
-}
 </script>

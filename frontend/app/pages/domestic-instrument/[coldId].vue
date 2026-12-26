@@ -1,16 +1,12 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Domestic Instruments"
-      :page-heading="data?.displayTitle ?? ''"
+    <RecordPage
+      base-path="/domestic-instrument"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.titleInEnglish ?? undefined"
-    >
-      <DomesticInstrumentContent v-if="data" :data="data" />
-    </BaseDetailLayout>
+    />
 
     <PageSeoMeta
       :title-candidates="[data?.titleInEnglish, data?.abbreviation]"
@@ -25,8 +21,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import DomesticInstrumentContent from "@/components/entity/content/DomesticInstrumentContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
 import { useEntityData } from "@/composables/useEntityData";
 import { buildLegislationNode } from "@/utils/structuredData";

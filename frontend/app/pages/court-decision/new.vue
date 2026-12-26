@@ -41,6 +41,7 @@
         <AnalysisStepTracker
           :steps="analysisSteps"
           :is-common-law="isCommonLawJurisdiction"
+          :is-analyzing="isAnalyzing"
           :current-phase="stage"
           @retry="handleRetry"
         />

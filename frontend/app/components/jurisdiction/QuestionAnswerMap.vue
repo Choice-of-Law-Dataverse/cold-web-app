@@ -6,7 +6,7 @@
     }"
   >
     <template #header>
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 class="comparison-title">Comparison</h3>
         <span class="flex flex-wrap items-center gap-2">
           <USelect
@@ -22,7 +22,6 @@
             variant="ghost"
             size="xs"
             leading-icon="i-material-symbols:school-outline"
-            trailing-icon="i-material-symbols:arrow-forward"
           >
             Methodology
           </UButton>
@@ -32,7 +31,6 @@
             variant="ghost"
             size="xs"
             leading-icon="i-material-symbols:dictionary-outline"
-            trailing-icon="i-material-symbols:arrow-forward"
           >
             Glossary
           </UButton>

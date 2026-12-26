@@ -1,8 +1,13 @@
+import { tooltips } from "@/config/tooltips";
 import type { EntityType, TableName } from "@/types/api";
+import type { components } from "@/types/api-schema";
 import type { AnySearchResult, AnySearchResultKey } from "@/types/search";
 import type { RelatedItem } from "@/types/ui";
 import type { Specialist } from "@/types/entities/specialist";
-import type { CourtDecision } from "@/types/entities/court-decision";
+import type {
+  CourtDecision,
+  CourtDecisionDetailResponse,
+} from "@/types/entities/court-decision";
 import type { Question } from "@/types/entities/question";
 import type { Literature } from "@/types/entities/literature";
 import type { DomesticInstrument } from "@/types/entities/domestic-instrument";
@@ -58,97 +63,142 @@ export type EntityBasePath = keyof ProcessedEntityMap;
 export type ProcessedEntity = ProcessedEntityMap[EntityBasePath];
 
 export interface RelationRendererConfig {
+  /** Section title */
   label: string;
+  /** Plural name of the records, as in "3 of 9 court decisions" */
+  noun: string;
   basePath: string;
-  variant?: string;
+  variant: string;
 }
 
-export const RELATION_RENDERERS: Record<string, RelationRendererConfig> = {
-  specialists: {
-    label: "Specialists",
-    basePath: "/specialist",
-    variant: "specialist",
-  },
+/**
+ * Which of a record's fields the shared record layout shows, and where. Values
+ * missing from a record are left out.
+ */
+export interface RecordFields<Field extends string = string> {
+  /** Short values on the line under the title */
+  byline?: Field[];
+  /** Short labelled values above the text */
+  facts?: Field[];
+  /** Long texts, each in a section of its own */
+  text?: Field[];
+  /** Long texts quoted verbatim from a source, shown as quotations */
+  quoted?: Field[];
+  /** Where the record's own text can be read */
+  source?: { urlField: Field; pdf?: { field: Field; folder: string } };
+}
+
+export const UNTITLED_AWARD = "Award without a case number";
+
+/** Related records every record page and the side panel list, in this order. */
+export const RELATION_RENDERERS = {
   jurisdictions: {
     label: "Jurisdictions",
+    noun: "jurisdictions",
     basePath: "/jurisdiction",
     variant: "jurisdiction",
   },
-  questions: {
-    label: "Questions",
-    basePath: "/question",
-    variant: "question",
-  },
-  courtDecisions: {
-    label: "Court Decisions",
-    basePath: "/court-decision",
-    variant: "court-decision",
-  },
   domesticInstruments: {
     label: "Domestic Instruments",
+    noun: "domestic instruments",
     basePath: "/domestic-instrument",
     variant: "instrument",
   },
   domesticLegalProvisions: {
     label: "Domestic Legal Provisions",
+    noun: "domestic legal provisions",
     basePath: "/domestic-legal-provision",
     variant: "instrument",
   },
   regionalInstruments: {
     label: "Regional Instruments",
+    noun: "regional instruments",
     basePath: "/regional-instrument",
     variant: "instrument",
   },
   regionalLegalProvisions: {
     label: "Regional Legal Provisions",
+    noun: "regional legal provisions",
     basePath: "/regional-legal-provision",
     variant: "instrument",
   },
   internationalInstruments: {
     label: "International Instruments",
+    noun: "international instruments",
     basePath: "/international-instrument",
     variant: "instrument",
   },
   internationalLegalProvisions: {
     label: "International Legal Provisions",
+    noun: "international legal provisions",
     basePath: "/international-legal-provision",
     variant: "instrument",
   },
+  questions: {
+    label: "Questions",
+    noun: "questions",
+    basePath: "/question",
+    variant: "question",
+  },
+  courtDecisions: {
+    label: "Court Decisions",
+    noun: "court decisions",
+    basePath: "/court-decision",
+    variant: "court-decision",
+  },
   arbitralAwards: {
     label: "Arbitral Awards",
+    noun: "arbitral awards",
     basePath: "/arbitral-award",
     variant: "arbitration",
   },
   arbitralInstitutions: {
     label: "Arbitral Institutions",
+    noun: "arbitral institutions",
     basePath: "/arbitral-institution",
     variant: "arbitration",
   },
   arbitralRules: {
     label: "Arbitral Rules",
+    noun: "arbitral rules",
     basePath: "/arbitral-rule",
     variant: "arbitration",
   },
   literature: {
     label: "Literature",
+    noun: "publications",
     basePath: "/literature",
     variant: "literature",
   },
-};
+  specialists: {
+    label: "Specialists",
+    noun: "specialists",
+    basePath: "/specialist",
+    variant: "specialist",
+  },
+} satisfies Partial<
+  Record<keyof components["schemas"]["EntityRelations"], RelationRendererConfig>
+>;
 
-export interface SearchCardFieldImage {
-  dataKey: AnySearchResultKey;
-  src: string;
-  alt: string;
-  class?: string;
+export type RelationKey = keyof typeof RELATION_RENDERERS;
+
+/** Class that sets `--type-color` to the colour of an entity type. */
+function findRelationRenderer(
+  basePath: string,
+): RelationRendererConfig | undefined {
+  return Object.values(RELATION_RENDERERS).find(
+    (renderer) => renderer.basePath === basePath,
+  );
 }
 
-export interface SearchCardField {
-  key: AnySearchResultKey;
-  label?: string;
-  fallback?: (data: AnySearchResult) => string;
-  format?: "date" | "year";
-  inlineImage?: SearchCardFieldImage;
+export function getTypeColorClass(basePath: string): string {
+  const relation = findRelationRenderer(basePath);
+  return relation ? `type-${relation.variant}` : "";
+}
+
+/** Plural name of an entity type's records, as in "3 of 9 court decisions". */
+export function getPluralNoun(basePath: string): string {
+  return findRelationRenderer(basePath)?.noun ?? "records";
 }
 
 export interface SearchCardPdf {
@@ -156,26 +206,38 @@ export interface SearchCardPdf {
   folderName: string;
 }
 
+/** What a search result shows of a record besides its title, country and themes. */
 export interface SearchCardConfig {
-  fields: SearchCardField[];
+  /** Only for a record whose title is not simply its `titleKey` */
+  title?: (data: AnySearchResult) => string;
+  /** Short values on the line under the title */
+  byline?: { key: AnySearchResultKey; format?: "year" }[];
+  /** The answer to the question in the title */
+  answer?: AnySearchResultKey;
+  /** Longer texts, of which the first one found is shown */
+  text?: AnySearchResultKey[];
   pdf?: SearchCardPdf;
   processData?: (data: AnySearchResult) => AnySearchResult;
 }
 
-export interface EntityConfig {
+export interface EntityConfig<Field extends string = string> {
   table: TableName;
   singularLabel: string;
   /** Backend collection slug, as in `/entities/{slug}` and `/suggestions/{slug}`. */
   collection?: string;
   /** Entity type the backend accepts for reader feedback on this record. */
   feedbackType?: EntityType;
-  fieldOrder: string[];
+  /** Omit when the record has a content component of its own. */
+  record?: RecordFields<Field>;
   labelOverrides?: Record<string, string>;
-  titleKey: string;
+  titleKey: Field;
+  /** Title of a record whose title field is empty */
+  untitled?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   process: (raw: any) => any;
-  contentComponentId?: string;
-  excludeRelations?: string[];
+  excludeRelations?: RelationKey[];
+  /** Explanations of related records that only hold for this entity */
+  relationTooltips?: Partial<Record<RelationKey, string>>;
   hasDetailPage?: boolean;
   hasIndexPage?: boolean;
   hasNewPage?: boolean;
@@ -215,16 +277,26 @@ export function mapRelationToItem(item: RelationItem): RelatedItem {
   return result;
 }
 
+/** Holds the registry to fields that each record really has. */
+type CheckedRegistry = {
+  [Path in EntityBasePath]: EntityConfig<
+    Extract<keyof ProcessedEntityMap[Path], string>
+  >;
+};
+
 export const entityRegistry: Record<string, EntityConfig> = {
   "/specialist": {
     table: "Specialists",
     singularLabel: "Specialist",
     collection: "specialists",
-    fieldOrder: ["specialist", "affiliation", "contact", "bio", "website"],
-    labelOverrides: { specialist: "Name", bio: "Biography" },
+    record: {
+      byline: ["affiliation"],
+      facts: ["contact", "website"],
+      text: ["bio"],
+    },
+    labelOverrides: { bio: "Biography" },
     titleKey: "specialist",
     process: processSpecialist,
-    contentComponentId: "SpecialistContent",
     variant: "specialist",
   },
   "/court-decision": {
@@ -232,51 +304,19 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Court Decision",
     collection: "court-decisions",
     feedbackType: "court_decision",
-    fieldOrder: [
-      "caseTitle",
-      "caseCitation",
-      "publicationDateIso",
-      "dateOfJudgment",
-      "instance",
-      "abstract",
-      "relevantFacts",
-      "pilProvisions",
-      "domesticLegalProvisions",
-      "textOfTheRelevantLegalProvisions",
-      "choiceOfLawIssue",
-      "courtSPosition",
-      "quote",
-      "originalText",
-    ],
-    labelOverrides: {
-      caseCitation: "Suggested Case Citation",
-      publicationDateIso: "Publication Date",
-      dateOfJudgment: "Judgment Date",
-      pilProvisions: "PIL Provisions",
-      courtSPosition: "Court's Position",
-      originalText: "Full Text",
-    },
     titleKey: "caseTitle",
     process: processCourtDecision,
-    contentComponentId: "CourtDecisionContent",
-    excludeRelations: ["jurisdictions"],
+    excludeRelations: ["jurisdictions", "questions"],
     hasNewPage: true,
     variant: "court-decision",
     searchCard: {
-      fields: [
-        {
-          key: "caseTitle",
-          fallback: (data: AnySearchResult) =>
-            String(("caseCitation" in data && data.caseCitation) || ""),
-        },
-        {
-          key: "publicationDateIso",
-          label: "Date",
-          format: "year",
-        },
+      title: (data) =>
+        processCourtDecision(data as CourtDecisionDetailResponse).displayTitle,
+      byline: [
         { key: "instance" },
-        { key: "choiceOfLawIssue" },
+        { key: "publicationDateIso", format: "year" },
       ],
+      text: ["choiceOfLawIssue"],
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf"],
         folderName: "court-decisions",
@@ -288,29 +328,18 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Question",
     collection: "questions",
     feedbackType: "question",
-    fieldOrder: [
-      "question",
-      "answer",
-      "moreInformation",
-      "domesticLegalProvisions",
-      "oupBookQuote",
-    ],
-    labelOverrides: {
-      domesticLegalProvisions: "Source",
-      oupBookQuote: "OUP Book Quote",
-    },
     titleKey: "question",
     process: processQuestion,
-    contentComponentId: "QuestionContent",
-    excludeRelations: ["questions"],
+    excludeRelations: ["questions", "jurisdictions"],
+    relationTooltips: {
+      courtDecisions: tooltips.courtDecisionsId,
+      domesticLegalProvisions: tooltips.domesticLegalProvisions,
+    },
     hasIndexPage: false,
     variant: "question",
     searchCard: {
-      fields: [
-        { key: "question" },
-        { key: "answer" },
-        { key: "moreInformation" },
-      ],
+      answer: "answer",
+      text: ["moreInformation", "oupBookQuote"],
     },
   },
   "/domestic-instrument": {
@@ -318,37 +347,28 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Domestic Instrument",
     collection: "domestic-instruments",
     feedbackType: "domestic_instrument",
-    fieldOrder: [
-      "titleInEnglish",
-      "compatibility",
-      "amendedBy",
-      "amends",
-      "replaces",
-      "replacedBy",
-      "officialTitle",
-      "abbreviation",
-      "date",
-      "entryIntoForce",
-      "publicationDate",
-      "domesticLegalProvisions",
-    ],
-    labelOverrides: {
-      titleInEnglish: "Name",
-      compatibility: "Compatible with",
-      domesticLegalProvisions: "Selected Provisions",
+    record: {
+      byline: ["officialTitle"],
+      facts: [
+        "abbreviation",
+        "date",
+        "entryIntoForce",
+        "publicationDate",
+        "compatibility",
+      ],
+      source: {
+        urlField: "sourceUrl",
+        pdf: { field: "sourcePdf", folder: "domestic-instruments" },
+      },
     },
+    labelOverrides: { compatibility: "Compatible with" },
     titleKey: "titleInEnglish",
     process: processDomesticInstrument,
-    contentComponentId: "DomesticInstrumentContent",
     excludeRelations: ["jurisdictions"],
     hasNewPage: true,
     variant: "instrument",
     searchCard: {
-      fields: [
-        { key: "titleInEnglish", label: "Name" },
-        { key: "date" },
-        { key: "abbreviation" },
-      ],
+      byline: [{ key: "abbreviation" }, { key: "date" }],
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf"],
         folderName: "domestic-instruments",
@@ -367,21 +387,20 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Regional Instrument",
     collection: "regional-instruments",
     feedbackType: "regional_instrument",
-    fieldOrder: ["abbreviation", "title", "date", "regionalLegalProvisions"],
-    labelOverrides: {
-      regionalLegalProvisions: "Selected Provisions",
+    record: {
+      byline: ["abbreviation"],
+      facts: ["date"],
+      source: {
+        urlField: "url",
+        pdf: { field: "attachment", folder: "regional-instruments" },
+      },
     },
     titleKey: "title",
     process: processRegionalInstrument,
-    contentComponentId: "RegionalInstrumentContent",
     hasNewPage: true,
     variant: "instrument",
     searchCard: {
-      fields: [
-        { key: "abbreviation" },
-        { key: "date", format: "date" },
-        { key: "title" },
-      ],
+      byline: [{ key: "abbreviation" }, { key: "date" }],
       pdf: {
         sourceFields: ["attachment"],
         folderName: "regional-instruments",
@@ -393,19 +412,20 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "International Instrument",
     collection: "international-instruments",
     feedbackType: "international_instrument",
-    fieldOrder: ["name", "date", "selectedProvisions"],
-    labelOverrides: { name: "Title" },
+    record: {
+      facts: ["date"],
+      source: {
+        urlField: "url",
+        pdf: { field: "attachment", folder: "international-instruments" },
+      },
+    },
     titleKey: "name",
     process: processInternationalInstrument,
-    contentComponentId: "InternationalInstrumentContent",
     hasNewPage: true,
     hasEditPage: true,
     variant: "instrument",
     searchCard: {
-      fields: [
-        { key: "name", label: "Title" },
-        { key: "date", format: "date" },
-      ],
+      byline: [{ key: "date" }],
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf", "attachment"],
         folderName: "international-instruments",
@@ -417,47 +437,36 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Literature",
     collection: "literature",
     feedbackType: "literature",
-    fieldOrder: [
-      "title",
-      "itemType",
-      "author",
-      "editor",
-      "contributor",
-      "publicationYear",
-      "publicationTitle",
-      "publisher",
-      "place",
-      "doi",
-      "abstractNote",
-    ],
+    record: {
+      byline: ["author", "publicationYear"],
+      facts: [
+        "itemType",
+        "editor",
+        "contributor",
+        "publicationTitle",
+        "publisher",
+        "place",
+        "doi",
+      ],
+      text: ["abstractNote"],
+    },
     labelOverrides: {
       author: "Author(s)",
       editor: "Editor(s)",
       contributor: "Contributor(s)",
-      publicationYear: "Year",
-      publicationTitle: "Publication",
+      publicationTitle: "Published in",
       abstractNote: "Abstract",
       itemType: "Type",
       doi: "DOI",
     },
     titleKey: "title",
     process: processLiterature,
-    contentComponentId: "LiteratureContent",
     hasNewPage: true,
     variant: "literature",
     searchCard: {
-      fields: [
-        {
-          key: "title",
-          inlineImage: {
-            dataKey: "openAccess",
-            src: "https://assets.cold.global/assets/Open_Access_logo_PLoS_transparent.svg",
-            alt: "Open Access Logo",
-            class: "ml-1 inline-flex w-3",
-          },
-        },
+      byline: [
         { key: "author" },
-        { key: "publicationYear", label: "Date" },
+        { key: "publicationYear" },
         { key: "publicationTitle" },
         { key: "publisher" },
       ],
@@ -468,27 +477,24 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Arbitral Rule",
     collection: "arbitral-rules",
     feedbackType: "arbitral_rule",
-    fieldOrder: ["setOfRules", "arbitralInstitution", "inForceFrom"],
-    labelOverrides: {
-      setOfRules: "Set of Rules",
-      arbitralInstitution: "Arbitral Institutions",
+    record: {
+      byline: ["arbitralInstitution"],
+      facts: ["inForceFrom"],
+      source: { urlField: "officialSourceUrl" },
     },
+    labelOverrides: { setOfRules: "Set of Rules" },
     titleKey: "setOfRules",
     process: processArbitralRule,
     variant: "arbitration",
     searchCard: {
-      fields: [
-        { key: "setOfRules" },
-        { key: "arbitralInstitutions" },
-        { key: "inForceFrom", format: "date" },
-      ],
+      byline: [{ key: "arbitralInstitutions" }, { key: "inForceFrom" }],
     },
   },
   "/arbitral-institution": {
     table: "Arbitral Institutions",
     singularLabel: "Arbitral Institution",
     collection: "arbitral-institutions",
-    fieldOrder: ["institution", "abbreviation"],
+    record: { byline: ["abbreviation"] },
     titleKey: "institution",
     process: processArbitralInstitution,
     excludeRelations: ["jurisdictions"],
@@ -499,73 +505,62 @@ export const entityRegistry: Record<string, EntityConfig> = {
     singularLabel: "Arbitral Award",
     collection: "arbitral-awards",
     feedbackType: "arbitral_award",
-    fieldOrder: [
-      "caseNumber",
-      "arbitralInstitution",
-      "source",
-      "year",
-      "natureOfTheAward",
-      "context",
-      "seatTown",
-      "awardSummary",
-    ],
+    record: {
+      byline: ["arbitralInstitution", "year"],
+      facts: ["seatTown", "natureOfTheAward", "source"],
+      text: ["awardSummary", "context"],
+    },
     labelOverrides: {
-      arbitralInstitution: "Arbitral Institutions",
-      natureOfTheAward: "Nature of the Award",
-      seatTown: "Seat (Town)",
+      natureOfTheAward: "Nature of the award",
+      seatTown: "Seat",
+      awardSummary: "Summary",
     },
     titleKey: "caseNumber",
+    untitled: UNTITLED_AWARD,
     process: processArbitralAward,
     excludeRelations: ["jurisdictions"],
     variant: "arbitration",
     searchCard: {
-      fields: [
-        {
-          key: "arbitralInstitutions",
-        },
-        {
-          key: "awardSummary",
-        },
-      ],
+      byline: [{ key: "arbitralInstitutions" }, { key: "year" }],
+      text: ["awardSummary"],
     },
   },
   "/hcch-answer": {
     table: "HCCH Answers",
     singularLabel: "HCCH Answer",
-    fieldOrder: ["adaptedQuestion", "position"],
-    labelOverrides: {
-      adaptedQuestion: "Question",
-      position: "Position",
-    },
+    record: { text: ["position"] },
     titleKey: "adaptedQuestion",
     process: processHcchAnswer,
     excludeRelations: ["questions"],
     hasDetailPage: false,
     hasIndexPage: false,
+    searchCard: { answer: "position" },
   },
   "/jurisdiction": {
     table: "Jurisdictions",
     singularLabel: "Report",
     collection: "jurisdictions",
     feedbackType: "jurisdiction",
-    fieldOrder: ["name", "jurisdictionSummary", "jurisdictionalDifferentiator"],
-    labelOverrides: { jurisdictionSummary: "Summary" },
     titleKey: "name",
     process: processJurisdiction,
-    contentComponentId: "JurisdictionContent",
+    relationTooltips: {
+      domesticLegalProvisions: tooltips.domesticLegalProvisions,
+      literature: tooltips.literature,
+      specialists: tooltips.specialists,
+    },
     hasIndexPage: false,
     variant: "jurisdiction",
   },
   "/domestic-legal-provision": {
     table: "Domestic Legal Provisions",
     singularLabel: "Domestic Legal Provision",
-    fieldOrder: [
-      "article",
-      "fullTextOfTheProvisionEnglishTranslation",
-      "fullTextOfTheProvisionOriginalLanguage",
-    ],
+    record: {
+      quoted: [
+        "fullTextOfTheProvisionEnglishTranslation",
+        "fullTextOfTheProvisionOriginalLanguage",
+      ],
+    },
     labelOverrides: {
-      article: "Article",
       fullTextOfTheProvisionEnglishTranslation: "English Translation",
       fullTextOfTheProvisionOriginalLanguage: "Original Text",
     },
@@ -578,11 +573,8 @@ export const entityRegistry: Record<string, EntityConfig> = {
   "/regional-legal-provision": {
     table: "Regional Legal Provisions",
     singularLabel: "Regional Legal Provision",
-    fieldOrder: ["titleOfTheProvision", "fullText"],
-    labelOverrides: {
-      titleOfTheProvision: "Provision",
-      fullText: "Text",
-    },
+    record: { byline: ["provision"], quoted: ["fullText"] },
+    labelOverrides: { fullText: "Text" },
     titleKey: "titleOfTheProvision",
     process: processRegionalLegalProvision,
     hasDetailPage: false,
@@ -591,17 +583,14 @@ export const entityRegistry: Record<string, EntityConfig> = {
   "/international-legal-provision": {
     table: "International Legal Provisions",
     singularLabel: "International Legal Provision",
-    fieldOrder: ["titleOfTheProvision", "fullText"],
-    labelOverrides: {
-      titleOfTheProvision: "Provision",
-      fullText: "Text",
-    },
+    record: { byline: ["provision"], quoted: ["fullText"] },
+    labelOverrides: { fullText: "Text" },
     titleKey: "titleOfTheProvision",
     process: processInternationalLegalProvision,
     hasDetailPage: false,
     hasIndexPage: false,
   },
-} satisfies Record<EntityBasePath, EntityConfig>;
+} satisfies CheckedRegistry;
 
 export function getEntityConfig(basePath: string): EntityConfig | undefined {
   return entityRegistry[basePath];

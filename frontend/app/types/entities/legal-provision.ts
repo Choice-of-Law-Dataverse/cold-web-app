@@ -39,8 +39,15 @@ export function processRegionalLegalProvision(
   return raw;
 }
 
+/** The article a provision stands in; the data spells a missing one "None". */
+export function provisionArticle(
+  provision: string | null | undefined,
+): string | null {
+  return provision && provision !== "None" ? provision : null;
+}
+
 export function processInternationalLegalProvision(
   raw: InternationalLegalProvisionDetailResponse,
 ): InternationalLegalProvision {
-  return raw;
+  return { ...raw, provision: provisionArticle(raw.provision) };
 }

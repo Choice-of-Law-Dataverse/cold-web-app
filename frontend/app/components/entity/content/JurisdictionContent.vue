@@ -1,100 +1,109 @@
 <template>
-  <EntityContent base-path="/jurisdiction" :data="data">
-    <template #name="{ value, label }">
-      <DetailRow :label="label">
-        <div class="report-block">
-          <h2 class="report-block__title">{{ value }}</h2>
-          <div
-            v-if="data.coldId || subtitleTokens.length > 0"
-            class="report-block__subtitle"
-          >
-            <JurisdictionFlag
-              v-if="data.coldId"
-              :iso3="data.coldId"
-              class="report-block__flag"
-            />
-            <template
-              v-for="(token, idx) in subtitleTokens"
-              :key="`token-${idx}`"
-            >
-              <span
-                v-if="idx > 0 || data.coldId"
-                class="report-block__separator"
-                aria-hidden="true"
-                >·</span
-              >
-              <span>{{ token }}</span>
-            </template>
-          </div>
-        </div>
-      </DetailRow>
+  <RecordLayout :title="`Choice of law in ${data.name}`" :byline="byline">
+    <template #before-title>
+      <JurisdictionFlag :iso3="data.coldId" alt="" class="country__flag" />
     </template>
-  </EntityContent>
+    <template v-if="!inDrawer" #after-heading>
+      <nav class="country__jumps" aria-label="On this page">
+        <a
+          v-for="section in sections"
+          :key="section.id"
+          :href="`#${section.id}`"
+          >{{ section.title }} {{ section.rows.length }}</a
+        >
+        <a href="#questions-and-answers">Comparison</a>
+      </nav>
+    </template>
+
+    <template v-if="data.coldId" #quick-look>
+      <KeyAnswers :jurisdiction-code="data.coldId" />
+    </template>
+
+    <RecordSection v-if="summary" title="Summary">
+      <RecordText>{{ summary }}</RecordText>
+    </RecordSection>
+
+    <RecordSection
+      v-if="differentiator"
+      title="Jurisdictional Differentiator"
+      :tooltip="tooltips.jurisdictionalDifferentiator"
+    >
+      <RecordText>{{ differentiator }}</RecordText>
+    </RecordSection>
+
+    <EntityRelations base-path="/jurisdiction" :data="data" />
+
+    <RecordSection
+      v-if="inDrawer && data.coldId"
+      title="All Questions"
+      base-path="/question"
+    >
+      <JurisdictionDrawerQA :jurisdiction-code="data.coldId" />
+    </RecordSection>
+  </RecordLayout>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import EntityContent from "@/components/entity/EntityContent.vue";
-import DetailRow from "@/components/ui/DetailRow.vue";
+import { computed, inject } from "vue";
+import EntityRelations from "@/components/entity/EntityRelations.vue";
+import RecordLayout from "@/components/entity/RecordLayout.vue";
+import RecordSection from "@/components/entity/RecordSection.vue";
+import RecordText from "@/components/entity/RecordText.vue";
+import JurisdictionDrawerQA from "@/components/jurisdiction/JurisdictionDrawerQA.vue";
+import KeyAnswers from "@/components/jurisdiction/KeyAnswers.vue";
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
+import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
+import { tooltips } from "@/config/tooltips";
 import type { Jurisdiction } from "@/types/entities/jurisdiction";
+import { cleanValue } from "@/utils/recordRows";
+import { toRelationSections } from "@/utils/relationSections";
 
 const props = defineProps<{
   data: Jurisdiction;
 }>();
 
-const cleanValue = (value: unknown): string => {
-  if (!value) return "";
-  const str = String(value);
-  if (str === "N/A") return "";
-  return str;
-};
+const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
 
-const subtitleTokens = computed(() => {
-  const region = cleanValue(props.data?.region);
-  const family = cleanValue(props.data?.legalFamily);
-  const familyTokens = family
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  return [region, ...familyTokens].filter((token) => token.length > 0);
-});
+const summary = computed(() => cleanValue(props.data.jurisdictionSummary));
+const differentiator = computed(() =>
+  cleanValue(props.data.jurisdictionalDifferentiator),
+);
+
+const byline = computed(() =>
+  [
+    cleanValue(props.data.region),
+    ...cleanValue(props.data.legalFamily)
+      .split(",")
+      .map((family) => family.trim()),
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
+
+const sections = computed(() =>
+  toRelationSections("/jurisdiction", props.data.relations),
+);
 </script>
 
 <style scoped>
-.report-block {
+.country__flag {
+  height: 1.2em;
+}
+
+.country__jumps {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.25rem;
+  margin-top: 1rem;
+  font-size: var(--small-size);
 }
 
-.report-block__title {
-  font-family: "DM Sans", sans-serif;
-  font-weight: 500;
-  font-size: clamp(20px, 2.2vw, 24px);
-  line-height: 1.25;
-  letter-spacing: -0.015em;
-  color: var(--color-cold-night);
-  margin: 0;
-  overflow-wrap: break-word;
+.country__jumps a {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
-.report-block__subtitle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 12px;
-  color: var(--color-cold-night-alpha);
-}
-
-.report-block__flag {
-  height: 12px;
-  width: auto;
-  display: inline-block;
-}
-
-.report-block__separator {
-  color: color-mix(in srgb, var(--color-cold-night-alpha) 60%, transparent);
+.country__jumps a:hover {
+  color: var(--color-cold-purple);
 }
 </style>

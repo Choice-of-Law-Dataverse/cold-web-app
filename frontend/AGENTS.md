@@ -13,10 +13,17 @@ styles.
 
 ## Common Tasks
 
-- **New detail page**: add `pages/[entity]/[coldId].vue` (detail routes read `route.params.coldId`),
-  add the entity type in `types/entities/`, and register it in `types/api.ts` and
+- **New detail page**: add `pages/[entity]/[coldId].vue` (detail routes read `route.params.coldId`)
+  around `RecordPage`, add the entity type in `types/entities/`, and register it in `types/api.ts` and
   `config/entityRegistry.ts`. The registry's `collection`, `feedbackType` and page flags must match
   the page files; `config/entityRegistry.consistency.test.ts` fails when they disagree.
+- **Change what records show**: every record page and the side panel share one layout. Fields and
+  related records are chosen in `config/entityRegistry.ts` (`record`, `RELATION_RENDERERS`), type
+  sizes, spacing and the quick look beside the text in `components/entity/RecordLayout.vue`, the
+  details in lists of related records in `utils/relationSections.ts`, and the page width and docked
+  panel in `assets/styles.css`.
+- **Change what search results show**: `searchCard` in `config/entityRegistry.ts` chooses the byline,
+  answer, text and PDF of each kind; `components/search-results/SearchResultCard.vue` lays them out.
 - **New composable**: `composables/useFeatureName.ts`.
 - **New component**: under `components/`, grouped by feature.
 

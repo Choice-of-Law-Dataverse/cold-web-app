@@ -17,6 +17,7 @@ import {
   type ProcessedEntity,
   type ProcessedEntityMap,
 } from "@/config/entityRegistry";
+import { toApiError } from "@/utils/apiError";
 import type { TableName } from "@/types/api";
 
 /** Raised when the backend has no record for the requested id. */
@@ -25,6 +26,55 @@ export class EntityNotFoundError extends Error {
     super(message);
     this.name = "EntityNotFoundError";
   }
+}
+
+type ApiClient = ReturnType<typeof useApiClient>["client"];
+
+function tableOfRecord(
+  config: EntityConfig | undefined,
+  coldId: string,
+): TableName | undefined {
+  if (config?.table === "Answers" && !coldId.includes("_")) return "Questions";
+  return config?.table;
+}
+
+/** Loads one record, for the page or panel showing it and ahead of opening it. */
+export function entityQueryOptions(
+  client: ApiClient,
+  basePath: string | undefined,
+  coldId: string,
+) {
+  const config = basePath ? getEntityConfig(basePath) : undefined;
+  const table = tableOfRecord(config, coldId);
+
+  return {
+    queryKey: ["entity", table, coldId],
+    queryFn: async (): Promise<ProcessedEntity | null> => {
+      if (!config || !table) return null;
+      const { data, error, response } = await client.GET("/search/details", {
+        params: { query: { table, id: coldId } },
+      });
+      if (error) {
+        const failure = toApiError(
+          error,
+          "Failed to load entity",
+          response.status,
+        );
+        if (response.status === 404) {
+          throw new EntityNotFoundError(failure.message);
+        }
+        throw failure;
+      }
+      return config.process(data) as ProcessedEntity;
+    },
+    retry: (failureCount: number, err: Error) => {
+      if (err instanceof EntityNotFoundError) return false;
+      if (import.meta.server) return failureCount < 1;
+      if (import.meta.dev) return false;
+      return failureCount < 3;
+    },
+    enabled: Boolean(coldId && table),
+  };
 }
 
 interface EntityDataResult<T> {
@@ -53,51 +103,16 @@ export function useEntityData(
     return bp ? getEntityConfig(bp) : undefined;
   });
 
-  const resolvedTable = computed((): TableName | undefined => {
-    const cfg = config.value;
-    if (!cfg) return undefined;
-    const id = toValue(coldId);
-    if (cfg.table === "Answers" && !id.includes("_")) {
-      return "Questions";
-    }
-    return cfg.table;
-  });
-
   const {
     data: rawData,
     isLoading,
     error,
     suspense,
-  } = useQuery({
-    queryKey: computed(() => ["entity", resolvedTable.value, toValue(coldId)]),
-    queryFn: async () => {
-      const cfg = config.value;
-      const table = resolvedTable.value;
-      if (!cfg || !table) return null;
-      const { data, error, response } = await client.GET("/search/details", {
-        params: { query: { table, id: toValue(coldId) } },
-      });
-      if (error) {
-        const detail = (error as { detail?: unknown }).detail;
-        const message =
-          typeof detail === "string" ? detail : "Failed to load entity";
-        if (response?.status === 404) {
-          throw new EntityNotFoundError(message);
-        }
-        throw new Error(message);
-      }
-      return cfg.process(data) as ProcessedEntity;
-    },
-    retry: (failureCount, err) => {
-      if (err instanceof EntityNotFoundError) return false;
-      if (import.meta.server) return failureCount < 1;
-      if (import.meta.dev) return false;
-      return failureCount < 3;
-    },
-    enabled: computed(() =>
-      Boolean(toValue(coldId) && resolvedTable.value && config.value),
+  } = useQuery(
+    computed(() =>
+      entityQueryOptions(client, toValue(basePath), toValue(coldId)),
     ),
-  });
+  );
 
   /**
    * Captured during setup: the prefetch callback runs in a detached async

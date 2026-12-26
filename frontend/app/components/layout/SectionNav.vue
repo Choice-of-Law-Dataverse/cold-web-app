@@ -1,15 +1,25 @@
 <template>
   <nav>
-    <div class="nav-wrapper scrollbar-hidden relative overflow-x-auto">
+    <div
+      ref="bar"
+      class="nav-wrapper scrollbar-hidden relative overflow-x-auto"
+    >
       <ul class="relative z-0 inline-flex list-none items-center gap-1">
         <li
           v-for="link in links"
           :key="link.key"
           class="section-nav-item"
           :class="{ 'section-nav-item-active': activeTab === link.key }"
+          :data-active-tab="activeTab === link.key || undefined"
           @click="setActiveTab(link.path)"
         >
           {{ link.label }}
+          <span
+            v-if="activeTab === link.key"
+            class="section-nav-underline"
+            data-tab-underline
+            aria-hidden="true"
+          />
         </li>
       </ul>
     </div>
@@ -17,8 +27,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { computed, ref } from "vue";
+import { useRoute, useRouter } from "#imports";
+import { useTabUnderline } from "@/composables/useTabUnderline";
 import { aboutNavLinks } from "@/config/navigation";
 
 interface NavLink {
@@ -37,10 +48,17 @@ const props = withDefaults(defineProps<Props>(), {
 
 const router = useRouter();
 const route = useRoute();
+const bar = ref<HTMLElement | null>(null);
 
 const activeTab = computed(() => {
   const segment = route.path.split("/").pop();
   return segment || props.links[0]?.key || "";
+});
+
+useTabUnderline({
+  bar,
+  tabKeys: () => props.links.map((link) => link.key),
+  activeKey: () => activeTab.value,
 });
 
 function setActiveTab(path: string): void {
@@ -81,7 +99,7 @@ ul::-webkit-scrollbar {
 
 .nav-tab,
 .section-nav-item {
-  @apply text-cold-night relative -mb-0.5 cursor-pointer rounded-t-lg px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-all duration-150;
+  @apply text-cold-night relative -mb-0.5 cursor-pointer rounded-t-lg px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-150;
 }
 
 .nav-tab:hover,
@@ -98,8 +116,15 @@ ul::-webkit-scrollbar {
   @apply border-b-2 border-gray-200;
 }
 
-.nav-tab--active,
-.section-nav-item-active {
+.nav-tab--active {
   @apply border-cold-purple text-cold-purple border-b-2 font-semibold;
+}
+
+.section-nav-item-active {
+  @apply text-cold-purple font-semibold;
+}
+
+.section-nav-underline {
+  @apply bg-cold-purple pointer-events-none absolute inset-x-0 bottom-0 z-1 h-0.5 origin-left;
 }
 </style>

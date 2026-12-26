@@ -1,16 +1,12 @@
 <template>
   <div>
-    <BaseDetailLayout
-      table="Literature"
-      :page-heading="data?.displayTitle ?? ''"
+    <RecordPage
+      base-path="/literature"
+      :cold-id="coldId"
+      :data="data"
       :loading="isLoading"
       :error="error"
-      :data="data"
-      :entity-id="coldId"
-      :entity-title="data?.title ?? undefined"
-    >
-      <LiteratureContent v-if="data" :data="data" />
-    </BaseDetailLayout>
+    />
 
     <PageSeoMeta
       :title-candidates="[data?.title, data?.author]"
@@ -25,8 +21,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
-import LiteratureContent from "@/components/entity/content/LiteratureContent.vue";
+import RecordPage from "@/components/entity/RecordPage.vue";
 import PageSeoMeta from "@/components/seo/PageSeoMeta.vue";
 import { useEntityData } from "@/composables/useEntityData";
 import { buildLiteratureNode } from "@/utils/structuredData";

@@ -1,80 +1,73 @@
 <template>
-  <div v-if="!hidden" class="mobile-nav-group flex items-center space-x-4">
-    <template v-if="isMobile">
-      <template v-if="!showMenu">
-        <button
-          class="menu-button custom-nav-links"
-          :aria-expanded="showMenu"
-          aria-controls="mobile-nav-menu"
-          @click="openMenu"
-        >
-          Menu
-        </button>
-      </template>
-      <template v-else>
-        <div
-          id="mobile-nav-menu"
-          class="flex items-center space-x-3 sm:space-x-6"
-          :class="{ 'mobile-menu-links': isMobile }"
-          @keydown.esc="closeMenu"
-        >
-          <ULink
-            v-for="(link, i) in links"
-            :key="i"
-            :to="link.to"
-            :aria-current="route.path.startsWith(link.to) ? 'page' : undefined"
-            :class="[
-              'custom-nav-links',
-              { active: route.path.startsWith(link.to) },
-            ]"
-            @click="closeMenu"
-          >
-            <span>{{ link.label }}</span>
-          </ULink>
-          <button
-            class="close-menu-button ml-2"
-            aria-label="Close menu"
-            style="
-              background: none;
-              border: none;
-              cursor: pointer;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              height: 2.75rem;
-              width: 2.75rem;
-              min-width: 2.75rem;
-              min-height: 2.75rem;
-              z-index: 10;
-            "
-            @click="closeMenu"
-          >
-            <span>
-              <UIcon
-                name="i-material-symbols:close"
-                class="mt-[0.3em] ml-[1em] text-[1.3em]"
-              />
-            </span>
-          </button>
-        </div>
-      </template>
-    </template>
-    <template v-else>
-      <div class="flex items-center space-x-6">
-        <ULink
-          v-for="(link, i) in links"
-          :key="i"
-          :to="link.to"
-          :aria-current="route.path.startsWith(link.to) ? 'page' : undefined"
-          :class="[
-            'custom-nav-links',
-            { active: route.path.startsWith(link.to) },
-          ]"
-        >
-          <span>{{ link.label }}</span>
-        </ULink>
-      </div>
-    </template>
+  <div class="mobile-nav-group flex items-center space-x-4">
+    <button
+      v-if="!showMenu"
+      class="menu-button custom-nav-links sm:hidden"
+      :aria-expanded="showMenu"
+      aria-controls="mobile-nav-menu"
+      @click="openMenu"
+    >
+      Menu
+    </button>
+    <div
+      v-else
+      id="mobile-nav-menu"
+      class="mobile-menu-links flex items-center space-x-3 sm:hidden"
+      @keydown.esc="closeMenu"
+    >
+      <ULink
+        v-for="link in links"
+        :key="link.to"
+        :to="link.to"
+        :aria-current="route.path.startsWith(link.to) ? 'page' : undefined"
+        :class="[
+          'custom-nav-links',
+          { active: route.path.startsWith(link.to) },
+        ]"
+        @click="closeMenu"
+      >
+        <span>{{ link.label }}</span>
+      </ULink>
+      <button
+        class="close-menu-button ml-2"
+        aria-label="Close menu"
+        style="
+          background: none;
+          border: none;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          height: 2.75rem;
+          width: 2.75rem;
+          min-width: 2.75rem;
+          min-height: 2.75rem;
+          z-index: 10;
+        "
+        @click="closeMenu"
+      >
+        <span>
+          <UIcon
+            name="i-material-symbols:close"
+            class="mt-[0.3em] ml-[1em] text-[1.3em]"
+          />
+        </span>
+      </button>
+    </div>
+    <div class="flex items-center space-x-6 max-sm:hidden">
+      <ULink
+        v-for="link in links"
+        :key="link.to"
+        :to="link.to"
+        :aria-current="route.path.startsWith(link.to) ? 'page' : undefined"
+        :class="[
+          'custom-nav-links',
+          { active: route.path.startsWith(link.to) },
+        ]"
+      >
+        <span>{{ link.label }}</span>
+      </ULink>
+    </div>
   </div>
 </template>
 
@@ -82,16 +75,6 @@
 import { ref, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import { aboutNavLinks, learnNavLinks } from "@/config/navigation";
-
-interface Props {
-  isMobile?: boolean;
-  hidden?: boolean;
-}
-
-withDefaults(defineProps<Props>(), {
-  isMobile: false,
-  hidden: false,
-});
 
 const route = useRoute();
 
