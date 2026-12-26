@@ -91,7 +91,6 @@ export interface EntityListColumn {
   header: string;
   width?: string;
   sortable?: boolean | string;
-  align?: "left" | "right";
 }
 
 const ICON_OPEN = "i-material-symbols:arrow-forward";
@@ -169,16 +168,11 @@ const sortIcon = (col: EntityListColumn) => {
 
 const utableColumns = computed(() => {
   const cols = props.columns.map((col) => {
-    const meta =
-      col.align === "right"
-        ? { class: { th: "text-right", td: "text-right" } }
-        : undefined;
     if (!col.sortable) {
       return {
         id: col.key,
         accessorKey: col.key,
         header: col.header,
-        meta,
       };
     }
     return {
@@ -197,14 +191,12 @@ const utableColumns = computed(() => {
           ],
           onClick: () => toggleSort(col),
         }),
-      meta,
     };
   });
   cols.push({
     id: "open",
     accessorKey: "coldId",
     header: "",
-    meta: undefined,
   });
   return cols;
 });

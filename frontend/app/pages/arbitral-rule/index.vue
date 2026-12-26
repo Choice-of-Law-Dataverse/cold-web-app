@@ -68,7 +68,6 @@ const columns: EntityListColumn[] = [
     header: "In Force From",
     width: "140px",
     sortable: true,
-    align: "right",
   },
 ];
 </script>

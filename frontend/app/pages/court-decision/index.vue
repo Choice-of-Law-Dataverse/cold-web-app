@@ -105,7 +105,6 @@ const columns: EntityListColumn[] = [
     header: "Date",
     width: "140px",
     sortable: "publicationDateIso",
-    align: "right",
   },
 ];
 </script>

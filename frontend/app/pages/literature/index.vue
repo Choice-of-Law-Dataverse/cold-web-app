@@ -97,7 +97,6 @@ const columns: EntityListColumn[] = [
     header: "Year",
     width: "120px",
     sortable: true,
-    align: "right",
   },
 ];
 </script>
