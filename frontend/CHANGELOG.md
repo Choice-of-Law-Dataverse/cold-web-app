@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.9.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.8.0...frontend-v1.9.0) (2026-12-25)
+
+
+### Features
+
+* **agents:** add an MCP server, Markdown pages and a skills index ([#590](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/590)) ([908ea7e](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/908ea7ece9c279b576e835ed3dd733a85dcbba09))
+
+
+### Bug Fixes
+
+* **ai:** remove the unused query classifier endpoint ([#588](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/588)) ([436d4c1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/436d4c15ed9a30c5ffbf6feb4d0f0f8bec87e657))
+
 ## [1.8.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.7.0...frontend-v1.8.0) (2026-11-03)
 
 

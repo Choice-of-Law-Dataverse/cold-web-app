@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.1...backend-v1.4.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ai:** remove the unused query classifier endpoint ([#588](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/588)) ([436d4c1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/436d4c15ed9a30c5ffbf6feb4d0f0f8bec87e657))
+
 ## [1.4.1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.0...backend-v1.4.1) (2026-10-24)
 
 
