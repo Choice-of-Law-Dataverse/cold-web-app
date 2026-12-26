@@ -1,5 +1,5 @@
 <template>
-  <SchipShell :to="to" :compact="compact" tone="var(--color-cold-night)">
+  <SchipShell :to="to" tone="var(--color-cold-night)">
     <span class="schip-flag-wrap">
       <JurisdictionFlag v-if="iso3" :iso3="iso3" class="schip-flag" />
     </span>
@@ -14,14 +14,8 @@
 import SchipShell from "@/components/ui/SchipShell.vue";
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 
-withDefaults(
-  defineProps<{
-    iso3: string;
-    to: string;
-    compact?: boolean;
-  }>(),
-  {
-    compact: false,
-  },
-);
+defineProps<{
+  iso3: string;
+  to: string;
+}>();
 </script>

@@ -4,7 +4,6 @@
     class="meta-band"
     :class="{
       'meta-band--new': headerMode === 'new',
-      'meta-band--compact': compact,
     }"
   >
     <div class="meta-chips">
@@ -33,7 +32,6 @@
             ref="typeChipRef"
             as-button
             :color-class="typeChip.colorClass"
-            :compact="compact"
             :aria-expanded="pickerOpen"
             aria-haspopup="listbox"
             @click="togglePicker"
@@ -44,7 +42,6 @@
             v-else-if="typeChip && typeChip.to"
             :color-class="typeChip.colorClass"
             :to="typeChip.to"
-            :compact="compact"
           >
             {{ typeChip.label }}
           </SchipType>
@@ -52,7 +49,6 @@
             v-else-if="typeChip"
             is-static
             :color-class="typeChip.colorClass"
-            :compact="compact"
           >
             {{ typeChip.label }}
           </SchipType>
@@ -61,15 +57,13 @@
             :key="`jur-${idx}`"
             :iso3="j.coldId"
             :to="`/jurisdiction/${j.coldId}`"
-            :compact="compact"
           >
             {{ j.name }}
           </SchipJurisdiction>
           <SchipTheme
             v-for="theme in resolvedTheme"
             :key="`theme-${theme}`"
-            :to="`/search?theme=${searchParam(theme)}`"
-            :compact="compact"
+            :to="themeSearchPath(theme)"
           >
             {{ theme }}
           </SchipTheme>
@@ -243,21 +237,13 @@ import SchipType from "@/components/ui/SchipType.vue";
 import SchipTheme from "@/components/ui/SchipTheme.vue";
 import SchipJurisdiction from "@/components/ui/SchipJurisdiction.vue";
 import type { EntityType } from "@/types/api";
-import {
-  useJurisdictionLookup,
-  useJurisdictions,
-} from "@/composables/useJurisdictions";
-import {
-  parseJurisdictionString,
-  primaryJurisdictionAlpha3,
-} from "@/utils/jurisdictionParser";
+import { useJurisdictions } from "@/composables/useJurisdictions";
+import { themeSearchPath, useRecordTags } from "@/composables/useRecordTags";
 import {
   getEditPathForCard,
   getIndexPathForCard,
-  getLabelColorClass,
   getNewEntityTypes,
   getNewPathForCard,
-  getSingularLabel,
 } from "@/config/entityRegistry";
 
 const LazyCiteModal = defineAsyncComponent(
@@ -279,7 +265,6 @@ const props = withDefaults(
     entityType?: string;
     entityId?: string;
     entityTitle?: string;
-    compact?: boolean;
   }>(),
   {
     resultData: () => ({}),
@@ -295,7 +280,6 @@ const props = withDefaults(
     entityType: "",
     entityId: "",
     entityTitle: "",
-    compact: false,
   },
 );
 
@@ -306,8 +290,6 @@ const emit = defineEmits<{
 const route = useRoute();
 const router = useRouter();
 const user = useUser();
-const { findJurisdictionByCode, findJurisdictionByName } =
-  useJurisdictionLookup();
 
 const isCiteOpen = ref(false);
 const isNewMode = computed(() => props.headerMode === "new");
@@ -379,108 +361,16 @@ const gatedActions = computed<GatedAction[]>(() => {
   return actions;
 });
 
-const searchParam = (value: string) =>
-  encodeURIComponent(value).replace(/%20/g, "+");
-
-interface ResolvedJurisdiction {
-  name: string;
-  coldId: string;
-}
-
-const resolvedJurisdiction = computed<ResolvedJurisdiction[]>(() => {
-  const fromProps = props.formattedJurisdiction ?? [];
-  if (fromProps.length > 0) {
-    return fromProps
-      .map((name) => {
-        const match = findJurisdictionByName(name);
-        return {
-          name,
-          coldId: match?.coldId ?? "",
-        };
-      })
-      .filter((j) => j.coldId);
-  }
-  const jurisdictionString = String(
-    props.resultData.jurisdictionName ||
-      props.resultData.jurisdictionNames ||
-      props.resultData.nameFromJurisdiction ||
-      props.resultData.jurisdiction ||
-      props.resultData.jurisdictions ||
-      props.resultData.instrument ||
-      "",
-  );
-  const parsed = jurisdictionString
-    ? parseJurisdictionString(jurisdictionString)
-    : [];
-
-  if (parsed.length === 1) {
-    const single = parsed[0];
-    if (single == null) return [];
-    const match = findJurisdictionByName(single);
-    return match?.coldId ? [{ name: single, coldId: match.coldId }] : [];
-  }
-
-  const primary = findJurisdictionByCode(
-    primaryJurisdictionAlpha3(props.resultData),
-  );
-  if (primary?.name && primary.coldId) {
-    if (parsed.length === 0) {
-      return [{ name: primary.name, coldId: primary.coldId }];
-    }
-    const match = parsed.find(
-      (name) => name.toLowerCase() === primary.name.toLowerCase(),
-    );
-    if (match) return [{ name: match, coldId: primary.coldId }];
-  }
-  return [];
-});
-
-const resolvedTheme = computed<string[]>(() => {
-  const fromProps = props.formattedTheme ?? [];
-  if (fromProps.length > 0) return fromProps;
-
-  const relations = (props.resultData as { relations?: unknown }).relations;
-  const relationThemes =
-    relations &&
-    typeof relations === "object" &&
-    Array.isArray((relations as { themes?: unknown }).themes)
-      ? (relations as { themes: Array<{ theme?: string | null }> }).themes
-          .map((t) => t?.theme?.trim())
-          .filter((t): t is string => !!t && t !== "null" && t !== "None")
-      : [];
-  if (relationThemes.length > 0) return [...new Set(relationThemes)];
-
-  if (props.cardType === "Literature" && props.resultData.themes) {
-    return String(props.resultData.themes)
-      .split(/[,|]/)
-      .map((theme) => theme.trim())
-      .filter((t) => t && t !== "null" && t !== "None");
-  }
-  const themes =
-    props.resultData.titleOfTheProvision ?? props.resultData.themes;
-  if (!themes || themes === "None" || themes === "null") return [];
-  return [
-    ...new Set(
-      String(themes)
-        .split(/[,|]/)
-        .map((theme) => theme.trim())
-        .filter((t) => t && t !== "null" && t !== "None"),
-    ),
-  ];
-});
-
-const typeChip = computed(() => {
-  if (!resolvedCardType.value) return null;
-  const colorClass = getLabelColorClass(resolvedCardType.value);
-  if (colorClass === "hidden") return null;
-  const label = getSingularLabel(resolvedCardType.value);
-  if (!label) return null;
-  return {
-    label,
-    colorClass,
-    to: getIndexPathForCard(resolvedCardType.value) ?? "",
-  };
-});
+const {
+  type: typeChip,
+  jurisdictions: resolvedJurisdiction,
+  themes: resolvedTheme,
+} = useRecordTags(() => ({
+  data: props.resultData,
+  cardType: resolvedCardType.value,
+  jurisdictionNames: props.formattedJurisdiction,
+  themeNames: props.formattedTheme,
+}));
 
 const isJurisdictionType = computed(
   () => typeChip.value?.colorClass === "label-jurisdiction",
@@ -640,21 +530,6 @@ function printPage() {
   .meta-band {
     padding: 0.625rem 1rem;
   }
-}
-
-.meta-band--compact {
-  padding: 0 0.875rem 0.625rem;
-  background: transparent;
-  border-bottom: none;
-}
-
-.meta-band--compact .meta-chips {
-  gap: 5px;
-}
-
-.meta-band--compact .meta-line {
-  gap: 5px 7px;
-  min-height: 0;
 }
 
 .meta-chips {

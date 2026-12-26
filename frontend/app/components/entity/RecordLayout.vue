@@ -8,6 +8,7 @@
         }}</component>
       </div>
       <p v-if="byline" class="record__byline">{{ byline }}</p>
+      <RecordThemes :title="title" />
       <slot name="after-heading" />
     </header>
 
@@ -48,6 +49,7 @@
 
 <script setup lang="ts">
 import { computed, inject } from "vue";
+import RecordThemes from "@/components/entity/RecordThemes.vue";
 import InfoPopover from "@/components/ui/InfoPopover.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import type { RecordFact } from "@/types/ui";

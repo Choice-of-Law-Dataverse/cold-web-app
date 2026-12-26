@@ -1,10 +1,14 @@
-import { ref, computed, inject, type InjectionKey } from "vue";
+import { ref, computed, inject, type InjectionKey, type Ref } from "vue";
 import type { TableName } from "@/types/api";
 import { transitionSurface } from "@/utils/surfaceTransition";
 import { SURFACE_DESTINATIONS } from "@/config/surfaceSelectors";
 
 export const IN_ENTITY_DRAWER_KEY: InjectionKey<boolean> =
   Symbol("in-entity-drawer");
+
+/** Themes of the record that the side panel shows. */
+export const DRAWER_THEMES_KEY: InjectionKey<Readonly<Ref<string[]>>> =
+  Symbol("drawer-themes");
 
 const MOBILE_BREAKPOINT = 640;
 const MAX_HISTORY = 3;

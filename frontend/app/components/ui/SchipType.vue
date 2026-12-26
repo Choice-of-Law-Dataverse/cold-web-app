@@ -4,7 +4,6 @@
     :to="to"
     :as-button="asButton"
     :is-static="isStatic"
-    :compact="compact"
     :tone="tone"
   >
     <span v-if="!asButton" class="schip-tag" aria-hidden="true">
@@ -41,14 +40,12 @@ const props = withDefaults(
     to?: string;
     asButton?: boolean;
     isStatic?: boolean;
-    compact?: boolean;
   }>(),
   {
     colorClass: "",
     to: "",
     asButton: false,
     isStatic: false,
-    compact: false,
   },
 );
 

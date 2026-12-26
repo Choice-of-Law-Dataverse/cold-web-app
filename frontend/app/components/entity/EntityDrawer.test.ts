@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
-import { ref, inject, computed, toValue } from "vue";
+import { ref, inject, computed, toValue, type Component } from "vue";
 import EntityDrawer from "./EntityDrawer.vue";
 import * as entityDrawerModule from "@/composables/useEntityDrawer";
 import * as entityDataModule from "@/composables/useEntityData";
-import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
+import {
+  DRAWER_THEMES_KEY,
+  IN_ENTITY_DRAWER_KEY,
+} from "@/composables/useEntityDrawer";
 import { getEntityConfig, type ProcessedEntity } from "@/config/entityRegistry";
 
 vi.stubGlobal(
@@ -16,6 +19,17 @@ vi.stubGlobal(
   }),
 );
 
+const BRAZIL = { name: "Brazil", coldId: "BRA" };
+
+vi.mock("@/composables/useJurisdictions", () => ({
+  useJurisdictionLookup: () => ({
+    findJurisdictionByCode: (code: string) =>
+      code === "BRA" ? BRAZIL : undefined,
+    findJurisdictionByName: (name: string) =>
+      name === "Brazil" ? BRAZIL : undefined,
+  }),
+}));
+
 describe("EntityDrawer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -26,6 +40,7 @@ describe("EntityDrawer", () => {
       ReturnType<typeof entityDrawerModule.useEntityDrawer>
     > = {},
     dataState: Partial<ReturnType<typeof entityDataModule.useEntityData>> = {},
+    courtDecisionContent: Component | true = true,
   ) {
     const mockUseEntityDrawer = {
       isOpen: ref(false),
@@ -65,12 +80,11 @@ describe("EntityDrawer", () => {
             props: ["open"],
           },
           UButton: true,
-          MetaBand: true,
-          GradientTopBorder: true,
+          NuxtLink: { props: ["to"], template: '<a :href="to"><slot /></a>' },
           LoadingBar: true,
           InlineError: true,
           EntityContent: true,
-          CourtDecisionContent: true,
+          CourtDecisionContent: courtDecisionContent,
           JurisdictionDrawerQA: true,
         },
       },
@@ -175,9 +189,6 @@ describe("EntityDrawer", () => {
       wrapper.findComponent({ name: "CourtDecisionContent" }).element,
     ).toBe(firstContent);
     expect(
-      wrapper.findComponent({ name: "MetaBand" }).props("resultData"),
-    ).toMatchObject({ coldId: "CD-1" });
-    expect(
       wrapper
         .findComponent('[leading-icon="i-lucide-maximize"]')
         .attributes("to"),
@@ -197,14 +208,54 @@ describe("EntityDrawer", () => {
       wrapper.findComponent({ name: "CourtDecisionContent" }).props("data"),
     ).toMatchObject({ coldId: "CD-2" });
     expect(
-      wrapper.findComponent({ name: "MetaBand" }).props("resultData"),
-    ).toMatchObject({ coldId: "CD-2" });
-    expect(
       wrapper
         .findComponent('[leading-icon="i-lucide-maximize"]')
         .attributes("to"),
     ).toBe("/court-decision/CD-2");
     expect(wrapper.find('[role="status"]').exists()).toBe(false);
+  });
+
+  it("heads a record with its type, colour and country, and hands on its themes", () => {
+    let themes: unknown;
+    const wrapper = mountComponent(
+      {
+        isOpen: ref(true),
+        entity: ref({
+          coldId: "CD-1",
+          table: "Court Decisions" as const,
+          basePath: "/court-decision",
+        }),
+      },
+      {
+        data: computed(
+          () =>
+            ({
+              coldId: "CD-1",
+              relations: {
+                jurisdictions: [BRAZIL],
+                themes: [{ theme: "Party autonomy" }],
+              },
+            }) as unknown as ProcessedEntity,
+        ),
+        config: computed(() => getEntityConfig("/court-decision")),
+      },
+      {
+        setup() {
+          themes = toValue(inject(DRAWER_THEMES_KEY));
+          return () => null;
+        },
+      },
+    );
+
+    const header = wrapper.find("header");
+    expect(header.classes()).toContain("type-court-decision");
+    expect(
+      header.findAll("a").map((link) => [link.attributes("href"), link.text()]),
+    ).toEqual([
+      ["/court-decision", "Court Decision"],
+      ["/jurisdiction/BRA", "Brazil"],
+    ]);
+    expect(themes).toEqual(["Party autonomy"]);
   });
 
   it("keeps the entity during exit and clears it after the drawer leaves", async () => {

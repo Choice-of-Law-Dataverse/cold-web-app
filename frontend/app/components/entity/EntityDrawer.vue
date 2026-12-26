@@ -16,9 +16,9 @@
         data-testid="entity-drawer"
         :data-drawer-ready="!isPending || undefined"
         :aria-busy="isPending || undefined"
-        class="flex h-full flex-col overflow-hidden"
+        class="flex h-full flex-col overflow-hidden rounded-[inherit]"
       >
-        <header class="drawer-header">
+        <header class="drawer-header" :class="typeColorClass">
           <div class="drawer-header__top">
             <div class="drawer-header__actions">
               <UButton
@@ -71,32 +71,40 @@
             </div>
           </div>
 
-          <MetaBand
-            v-if="entityData"
-            :result-data="entityData"
-            :card-type="headerSourceTable"
-            :formatted-jurisdiction="headerJurisdictions"
-            :show-cite="false"
-            :show-json="false"
-            :show-print="false"
-            :show-new="false"
-            compact
-          />
+          <div class="drawer-header__record">
+            <NuxtLink v-if="type?.to" :to="type.to" class="drawer-header__type">
+              {{ type.label }}
+            </NuxtLink>
+            <span v-else-if="type" class="drawer-header__type">
+              {{ type.label }}
+            </span>
+            <NuxtLink
+              v-for="jurisdiction in jurisdictions"
+              :key="jurisdiction.coldId"
+              :to="`/jurisdiction/${jurisdiction.coldId}`"
+              class="drawer-header__jurisdiction"
+            >
+              <JurisdictionFlag
+                :iso3="jurisdiction.coldId"
+                alt=""
+                class="drawer-header__flag"
+              />
+              <span>{{ jurisdiction.name }}</span>
+            </NuxtLink>
+            <UButton
+              v-if="hasDetailPage"
+              :to="fullPagePath"
+              leading-icon="i-lucide-maximize"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              class="drawer-header__fullpage"
+              @click="closeDrawer"
+            >
+              Full page
+            </UButton>
+          </div>
         </header>
-        <UButton
-          v-if="hasDetailPage"
-          :to="fullPagePath"
-          leading-icon="i-lucide-maximize"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          block
-          class="drawer-fullpage"
-          @click="closeDrawer"
-        >
-          Full page
-        </UButton>
-        <GradientTopBorder v-else />
 
         <div
           :key="`${entity?.table}:${entity?.coldId}`"
@@ -119,14 +127,16 @@
 import { computed, watch, provide, shallowRef } from "vue";
 import {
   useEntityDrawer,
+  DRAWER_THEMES_KEY,
   IN_ENTITY_DRAWER_KEY,
 } from "@/composables/useEntityDrawer";
 import { useEntityData } from "@/composables/useEntityData";
 import RecordContent from "@/components/entity/RecordContent.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
-import MetaBand from "@/components/ui/MetaBand.vue";
-import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
+import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
+import { useRecordTags } from "@/composables/useRecordTags";
+import { getTypeColorClass } from "@/config/entityRegistry";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
 
 const route = useRoute();
@@ -240,15 +250,30 @@ const headerSourceTable = computed(() => config.value?.singularLabel ?? "");
 const isJurisdiction = computed(
   () => entity.value?.basePath === "/jurisdiction",
 );
+
+const typeColorClass = computed(() =>
+  basePath.value ? getTypeColorClass(basePath.value) : "",
+);
+
+const { type, jurisdictions, themes } = useRecordTags(() => ({
+  data: entityData.value ?? {},
+  cardType: headerSourceTable.value,
+  jurisdictionNames: headerJurisdictions.value,
+}));
+
+provide(DRAWER_THEMES_KEY, themes);
 </script>
 
 <style scoped>
+/*
+ * The header has the colour of the record's type and the same two lines for
+ * every record, so stepping through a list leaves the text in place.
+ */
 .drawer-header {
-  position: relative;
-  background: linear-gradient(
-    225deg,
-    color-mix(in srgb, var(--color-cold-purple) 4%, white),
-    color-mix(in srgb, var(--color-cold-green) 2%, white)
+  background: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 12%,
+    white
   );
 }
 
@@ -284,21 +309,59 @@ const isJurisdiction = computed(
   background: color-mix(in srgb, var(--color-cold-night) 6%, transparent);
 }
 
-/* The gradient strip below the header, made tall enough to be the link. */
-:deep(.drawer-fullpage) {
+.drawer-header__record {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+  padding: 0 0.625rem 0.375rem 1.25rem;
+  font-size: 0.8125rem;
+}
+
+.drawer-header__type {
   flex-shrink: 0;
-  height: 2rem;
-  border-radius: 0;
-  background: var(--gradient-theme);
+  font-weight: 600;
+  color: color-mix(
+    in srgb,
+    var(--type-color, var(--color-cold-purple)) 80%,
+    black
+  );
+}
+
+.drawer-header__jurisdiction {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  color: var(--color-cold-night);
+}
+
+.drawer-header__jurisdiction span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.drawer-header__type:hover,
+.drawer-header__jurisdiction:hover span {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.drawer-header__flag {
+  flex-shrink: 0;
+  width: auto;
+  height: 0.6875rem;
+}
+
+:deep(.drawer-header__fullpage) {
+  flex-shrink: 0;
+  margin-left: auto;
   font-weight: 500;
   color: var(--color-cold-night);
 }
 
-:deep(.drawer-fullpage:hover) {
-  background: var(--gradient-theme-hover);
-}
-
-:deep(.drawer-fullpage:focus-visible) {
-  outline-offset: -2px;
+:deep(.drawer-header__fullpage:hover) {
+  background: color-mix(in srgb, var(--color-cold-night) 6%, transparent);
 }
 </style>
