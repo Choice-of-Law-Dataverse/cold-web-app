@@ -66,8 +66,8 @@ describe("useEntityDrawer", () => {
     });
   });
 
-  it("navigates instead of opening drawer on mobile if forceDrawer is false", async () => {
-    window.innerWidth = 500; // less than 640
+  it("navigates instead of opening drawer without room beside the panel if forceDrawer is false", async () => {
+    window.innerWidth = 1023;
     const { isOpen, openDrawer } = setupDrawer(false);
 
     await openDrawer("123", "Court Decisions", "/court-decision");
@@ -76,7 +76,7 @@ describe("useEntityDrawer", () => {
     expect(mockNavigateTo).toHaveBeenCalledWith("/court-decision/123");
   });
 
-  it("opens drawer on mobile if forceDrawer is true", async () => {
+  it("opens drawer in a narrow window if forceDrawer is true", async () => {
     window.innerWidth = 500;
     const { isOpen, openDrawer } = setupDrawer(false);
 

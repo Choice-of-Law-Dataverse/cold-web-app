@@ -544,22 +544,29 @@ textarea,
 }
 
 /*
- * The open side panel takes the right end of the page's container, on every page
- * and at every width that shows a panel, so it lines up with the navigation and
- * the page's left edge stays where it was. Its distance from the window is that
- * of the container: the page's side padding, or more on a wide screen.
+ * The open side panel takes the right end of the page's container on every page,
+ * so it lines up with the navigation and the page's left edge stays where it
+ * was. Its distance from the window is that of the container: the page's side
+ * padding, or more on a wide screen.
  */
 @media (min-width: 640px) {
-  .main-content--beside-panel .main-content__inner {
-    padding-right: calc(var(--panel-width) + var(--gutter-width));
-  }
-
   .entity-drawer-panel {
     right: max(
       var(--gutter-width),
       (100% - var(--container-width)) / 2
     ) !important;
     border-radius: var(--radius-xl) !important;
+  }
+}
+
+/*
+ * The page makes room for the panel. Narrower windows open the full page, and
+ * the few records without one lie over the page. `useEntityDrawer` has the same
+ * width.
+ */
+@media (min-width: 1024px) {
+  .main-content--beside-panel .main-content__inner {
+    padding-right: calc(var(--panel-width) + var(--gutter-width));
   }
 }
 

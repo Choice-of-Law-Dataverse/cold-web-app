@@ -10,7 +10,11 @@ export const IN_ENTITY_DRAWER_KEY: InjectionKey<boolean> =
 export const DRAWER_THEMES_KEY: InjectionKey<Readonly<Ref<string[]>>> =
   Symbol("drawer-themes");
 
-const MOBILE_BREAKPOINT = 640;
+/**
+ * Narrower windows open a record's own page, because a page has too little room
+ * left beside the panel. `styles.css` makes that room from the same width.
+ */
+const MIN_WIDTH_BESIDE_PANEL = 1024;
 const MAX_HISTORY = 3;
 
 /** Records of one entity type that the panel's arrows step through. */
@@ -55,7 +59,7 @@ export function useEntityDrawer() {
     basePath: string,
     { forceDrawer = false, source, list }: OpenDrawerOptions = {},
   ): Promise<void> {
-    if (!forceDrawer && window.innerWidth < MOBILE_BREAKPOINT) {
+    if (!forceDrawer && window.innerWidth < MIN_WIDTH_BESIDE_PANEL) {
       const path = coldId.startsWith("/") ? coldId : `${basePath}/${coldId}`;
       await navigateTo(path);
       return;
