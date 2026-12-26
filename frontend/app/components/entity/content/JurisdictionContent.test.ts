@@ -72,25 +72,25 @@ function rowsOf(wrapper: Wrapper, basePath: string) {
 }
 
 describe("JurisdictionContent", () => {
-  it("lists dated court decisions newest first and undated ones last", () => {
+  it("keeps court decisions in API order when adding dates", () => {
     const list = rowsOf(mountCountry(), "/court-decision");
 
     expect(list.props("rows").map(({ title, note }) => [title, note])).toEqual([
+      ["Undated", ""],
+      ["Older", "28 May 2018"],
       ["Newest", "25 Feb 2025"],
       ["Year only", "2020"],
-      ["Older", "28 May 2018"],
-      ["Undated", ""],
     ]);
   });
 
-  it("puts provisions under their instrument in ranking order", () => {
+  it("puts provisions under their instrument in API order", () => {
     const list = rowsOf(mountCountry(), "/domestic-instrument");
 
     expect(
       list
         .findAll('a[href^="/domestic-legal-provision/"]')
         .map((link) => link.text()),
-    ).toEqual(["Art. 116", "Art. 17"]);
+    ).toEqual(["Art. 17", "Art. 116"]);
   });
 
   it("still lists a provision whose instrument the country does not have", () => {
@@ -113,6 +113,7 @@ describe("JurisdictionContent", () => {
 
     expect(page.get("h1").text()).toBe("Choice of law in Switzerland");
     expect(page.text()).toContain("Europe, Hybrid, Common Law");
+    expect(page.get("#court-decisions h2").text()).toBe("Court Decisions");
     expect(targets).toContain("#court-decisions");
     expect(targets).not.toContain("#literature");
     expect(page.find("#court-decisions").exists()).toBe(true);
@@ -120,6 +121,6 @@ describe("JurisdictionContent", () => {
     const panel = mountCountry(true);
     expect(panel.find("nav").exists()).toBe(false);
     expect(panel.find("h1").exists()).toBe(false);
-    expect(panel.text()).toContain("All questions");
+    expect(panel.text()).toContain("All Questions");
   });
 });

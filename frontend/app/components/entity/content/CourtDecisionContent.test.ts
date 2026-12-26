@@ -55,6 +55,7 @@ describe("CourtDecisionContent", () => {
 
     expect(wrapper.get("h1").text()).toBe("4A_543/2018");
     expect(text).toContain("Federal Court, 28 May 2019");
+    expect(wrapper.get("h2").text()).toBe("Choice of Law Issue");
     expect(text.indexOf("exclude the CISG?")).toBeLessThan(
       text.indexOf("part of national law."),
     );
@@ -98,7 +99,7 @@ describe("CourtDecisionContent", () => {
     });
 
     expect(wrapper.text()).toContain("CoLD has no summary of this case yet.");
-    expect(wrapper.text()).not.toContain("Court's position");
+    expect(wrapper.text()).not.toContain("Court's Position");
     expect(mountCase().text()).not.toContain("has no summary");
   });
 

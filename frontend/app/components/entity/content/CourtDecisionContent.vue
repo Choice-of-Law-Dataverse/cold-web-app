@@ -19,7 +19,7 @@
 
     <RecordSection
       v-if="text.issue"
-      title="Choice of law issue"
+      title="Choice of Law Issue"
       :tooltip="tooltips.choiceOfLawIssue"
     >
       <RecordText>{{ text.issue }}</RecordText>
@@ -27,7 +27,7 @@
 
     <RecordSection
       v-if="text.position"
-      title="Court's position"
+      title="Court's Position"
       :tooltip="tooltips.courtSPosition"
     >
       <RecordText class="case__position">{{ text.position }}</RecordText>
@@ -50,7 +50,7 @@
     <template v-if="!inDrawer">
       <RecordSection
         v-if="text.facts"
-        title="Relevant facts"
+        title="Relevant Facts"
         :tooltip="tooltips.relevantFacts"
       >
         <RecordText>{{ text.facts }}</RecordText>
@@ -58,7 +58,7 @@
 
       <RecordSection
         v-if="text.provisions"
-        title="Text of the relevant legal provisions"
+        title="Text of the Relevant Legal Provisions"
         :tooltip="tooltips.textOfTheRelevantLegalProvisions"
       >
         <QuotedText>{{ text.provisions }}</QuotedText>
@@ -78,7 +78,7 @@
         <QuotedText>{{ shownQuote }}</QuotedText>
       </RecordSection>
 
-      <RecordSection v-if="text.fullText" title="Full text">
+      <RecordSection v-if="text.fullText" title="Full Text">
         <RecordText>{{ shownFullText }}</RecordText>
         <ShowMoreLess
           v-if="text.fullText.length > FULL_TEXT_PREVIEW_LENGTH"

@@ -41,13 +41,13 @@ const TO_ROWS: {
     toRecordRows(records, ({ abbreviation }) => ({
       note: cleanValue(abbreviation),
     })),
-  domesticLegalProvisions: (records) => toRecordRows(inArticleOrder(records)),
+  domesticLegalProvisions: (records) => toRecordRows(records),
   regionalInstruments: (records) =>
     toRecordRows(records, ({ abbreviation }) => ({
       note: cleanValue(abbreviation),
     })),
   regionalLegalProvisions: (records) =>
-    toRecordRows(inArticleOrder(records), ({ provision }) => ({
+    toRecordRows(records, ({ provision }) => ({
       note: cleanValue(provisionArticle(provision)),
     })),
   internationalInstruments: (records) =>
@@ -55,7 +55,7 @@ const TO_ROWS: {
       note: cleanValue(abbreviation),
     })),
   internationalLegalProvisions: (records) =>
-    toRecordRows(inArticleOrder(records), ({ provision }) => ({
+    toRecordRows(records, ({ provision }) => ({
       note: cleanValue(provisionArticle(provision)),
     })),
   courtDecisions: toCourtDecisionRows,
@@ -83,23 +83,6 @@ const TO_ROWS: {
       detail: cleanValue(affiliation),
     })),
 };
-
-interface Provision {
-  provision?: string | null;
-  rankingDisplayOrder?: string | number | null;
-}
-
-/** Orders provisions as ranked; where nobody ranked them, by article. */
-function inArticleOrder<T extends Provision>(provisions: T[]): T[] {
-  const rank = ({ rankingDisplayOrder }: T) => Number(rankingDisplayOrder) || 0;
-  const article = ({ provision }: T) =>
-    provision?.replace(/^Preamble/, "0") ?? "";
-  return [...provisions].sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      article(a).localeCompare(article(b), "en", { numeric: true }),
-  );
-}
 
 /** A provision's id is its instrument's id followed by the article. */
 function instrumentIdOf(provisionId: string): string {

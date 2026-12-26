@@ -44,13 +44,13 @@ describe("toRelationSections", () => {
       expect.objectContaining({ id: "DI-CHE-10", title: "PILA", note: "" }),
     ]);
     expect(acts?.articles.get("DI-CHE-10")?.map(({ title }) => title)).toEqual([
-      "Art. 15",
       "Art. 19",
+      "Art. 15",
     ]);
     expect(articles?.rows.map(({ title }) => title)).toEqual(["Art. 3"]);
   });
 
-  it("orders unranked provisions by article, the preamble first", () => {
+  it("keeps unranked provisions in API order", () => {
     const provisions = [
       "Art. 10",
       "Art. 3(2)(b)",
@@ -68,13 +68,9 @@ describe("toRelationSections", () => {
       internationalLegalProvisions: provisions,
     });
 
-    expect(section?.rows.map(({ note }) => note)).toEqual([
-      "Preamble; para. 4",
-      "Art. 3",
-      "Art. 3(2)(a)",
-      "Art. 3(2)(b)",
-      "Art. 10",
-    ]);
+    expect(section?.rows.map(({ note }) => note)).toEqual(
+      provisions.map(({ provision }) => provision),
+    );
   });
 
   it("leaves out a note that repeats the title", () => {

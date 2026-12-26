@@ -9,22 +9,17 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-/**
- * Normalises the date formats found on related records (`13.03.2026`,
- * `2026-03-13`, `2026`) to an ISO prefix that sorts chronologically. Empty when
- * the value is not a date, such as `NA`.
- */
-export function toSortableDate(value: string | null | undefined): string {
-  const text = value?.trim() ?? "";
-  const dayFirst = DAY_FIRST.exec(text);
-  if (dayFirst) return `${dayFirst[3]}-${dayFirst[2]}-${dayFirst[1]}`;
-  return ISO_DAY.exec(text)?.[0] ?? (YEAR.test(text) ? text : "");
-}
-
 /** Shows a related record's date as precisely as it is known. */
 export function formatPartialDate(value: string | null | undefined): string {
-  const sortable = toSortableDate(value);
-  if (!ISO_DAY.test(sortable)) return sortable;
-  const date = new Date(sortable);
-  return Number.isNaN(date.getTime()) ? "" : dayFormat.format(date);
+  const text = value?.trim() ?? "";
+  if (YEAR.test(text)) return text;
+  const dayFirst = DAY_FIRST.exec(text);
+  const iso = dayFirst
+    ? `${dayFirst[3]}-${dayFirst[2]}-${dayFirst[1]}`
+    : ISO_DAY.exec(text)?.[0];
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso)
+    return "";
+  return dayFormat.format(date);
 }

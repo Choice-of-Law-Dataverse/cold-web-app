@@ -25,7 +25,7 @@
 
     <RecordSection
       v-if="differentiator"
-      title="Jurisdictional differentiator"
+      title="Jurisdictional Differentiator"
       :tooltip="tooltips.jurisdictionalDifferentiator"
     >
       <RecordText>{{ differentiator }}</RecordText>
@@ -35,7 +35,7 @@
 
     <RecordSection
       v-if="inDrawer && data.coldId"
-      title="All questions"
+      title="All Questions"
       base-path="/question"
     >
       <JurisdictionDrawerQA :jurisdiction-code="data.coldId" />

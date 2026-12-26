@@ -13,7 +13,7 @@
       />
     </template>
 
-    <RecordSection title="BibTeX citation">
+    <RecordSection title="BibTeX Citation">
       <div class="flex flex-col gap-3">
         <pre
           class="overflow-x-auto rounded-md bg-gray-50 p-4 font-mono text-xs"

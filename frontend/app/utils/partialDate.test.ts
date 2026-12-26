@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { formatPartialDate, toSortableDate } from "./partialDate";
+import { formatPartialDate } from "./partialDate";
 
 describe("partial dates of related records", () => {
   it.each([
-    ["13.03.2026", "2026-03-13", "13 Mar 2026"],
-    ["2025-02-25", "2025-02-25", "25 Feb 2025"],
-    ["2018", "2018", "2018"],
-    ["NA", "", ""],
-    [null, "", ""],
-  ])("reads %s", (value, sortable, label) => {
-    expect(toSortableDate(value)).toBe(sortable);
+    ["13.03.2026", "13 Mar 2026"],
+    ["2025-02-25", "25 Feb 2025"],
+    ["2018", "2018"],
+    ["29.02.2024", "29 Feb 2024"],
+    ["29.02.2023", ""],
+    ["2025-04-31", ""],
+    ["NA", ""],
+    [null, ""],
+  ])("reads %s", (value, label) => {
     expect(formatPartialDate(value)).toBe(label);
   });
 
