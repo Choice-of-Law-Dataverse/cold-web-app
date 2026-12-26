@@ -8,10 +8,6 @@
       :error="error"
     />
 
-    <UAlert v-if="error" type="error" class="max-w-container mx-auto mt-4">
-      {{ error }}
-    </UAlert>
-
     <PageSeoMeta
       :title-candidates="[
         data?.caseTitle !== 'Not found' ? data?.caseTitle : null,
