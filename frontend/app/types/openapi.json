@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.1"
+    "version": "1.4.2"
   },
   "paths": {
     "/search/": {
@@ -2342,7 +2342,13 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Root Api V1 Get"
+                }
               }
             }
           }
