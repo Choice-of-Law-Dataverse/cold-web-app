@@ -163,7 +163,35 @@ From the repository root:
 ```bash
 pnpm install       # root dev tooling — also installs the git commit hooks
 pnpm run setup     # installs frontend (pnpm) and backend (uv) dependencies
+```
 
+#### Try CoLD with sample data
+
+With Docker and Docker Compose installed, run these commands in separate terminals.
+You can use a fresh checkout without database credentials, a dump, or any migrations.
+
+```bash
+pnpm run dev:sample:api
+pnpm run dev:sample:web
+```
+
+Open [the homepage](http://localhost:3000/) and pick a pair under **Compare Jurisdictions**,
+or open [Switzerland](http://localhost:3000/jurisdiction/CHE) and add Canada.
+You can also browse the [jurisdictions API](http://127.0.0.1:8000/api/v1/entities/jurisdictions).
+
+The [SQL seed](scripts/local-db/seed.sql) fills the homepage counters, case chart, leading cases,
+and domestic instrument cards. Browse a collection, open a record, or compare jurisdictions.
+Treat all sample content as test data, including fictional cases, legislation, and HCCH
+compatibility labels. Full-text search, sign-in, submissions, and case analysis require a
+full environment.
+
+The API command starts PostgreSQL on `127.0.0.1:55432`. Its data lives in memory.
+To reset the sample, stop both servers with Ctrl+C, run `pnpm run dev:sample:stop`,
+then start them again. The next start loads the current seed.
+
+#### Run with your own configuration
+
+```bash
 pnpm run dev:web   # in one terminal  — http://localhost:3000/
 pnpm run dev:api   # in another       — http://localhost:8000/api/v1/docs
 ```
