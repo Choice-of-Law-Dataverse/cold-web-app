@@ -49,8 +49,8 @@
       >
         <template #after-row="{ row }">
           <RecordSubLinks
-            v-if="provisionsByInstrument.has(row.id)"
-            :items="provisionsByInstrument.get(row.id) ?? []"
+            v-if="legalBasis.provisionsByInstrument.has(row.id)"
+            :items="legalBasis.provisionsByInstrument.get(row.id) ?? []"
             base-path="/domestic-legal-provision"
             label="articles"
           />
@@ -65,16 +65,20 @@
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import EntityRelations from "@/components/entity/EntityRelations.vue";
-import RecordRows, { type RecordRow } from "@/components/entity/RecordRows.vue";
+import RecordRows from "@/components/entity/RecordRows.vue";
 import RecordSection from "@/components/entity/RecordSection.vue";
 import RecordSubLinks from "@/components/entity/RecordSubLinks.vue";
 import KeyAnswers from "@/components/jurisdiction/KeyAnswers.vue";
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
-import { mapRelationToItem } from "@/config/entityRegistry";
 import { tooltips } from "@/config/tooltips";
 import type { Jurisdiction } from "@/types/entities/jurisdiction";
-import { formatPartialDate, toSortableDate } from "@/utils/partialDate";
+import {
+  cleanValue,
+  toCourtDecisionRows,
+  toLegalBasis,
+  toRecordRows,
+} from "@/utils/recordRows";
 
 const props = defineProps<{
   data: Jurisdiction;
@@ -82,22 +86,15 @@ const props = defineProps<{
 
 const inDrawer = inject(IN_ENTITY_DRAWER_KEY, false);
 
-const EMPTY_VALUES = new Set(["NA", "N/A"]);
-
-function clean(value: string | number | null | undefined): string {
-  const text = String(value ?? "").trim();
-  return EMPTY_VALUES.has(text) ? "" : text;
-}
-
-const summary = computed(() => clean(props.data.jurisdictionSummary));
+const summary = computed(() => cleanValue(props.data.jurisdictionSummary));
 const differentiator = computed(() =>
-  clean(props.data.jurisdictionalDifferentiator),
+  cleanValue(props.data.jurisdictionalDifferentiator),
 );
 
 const byline = computed(() =>
   [
-    clean(props.data.region),
-    ...clean(props.data.legalFamily)
+    cleanValue(props.data.region),
+    ...cleanValue(props.data.legalFamily)
       .split(",")
       .map((family) => family.trim()),
   ]
@@ -105,66 +102,17 @@ const byline = computed(() =>
     .join(", "),
 );
 
-/** A provision's id is its instrument's id followed by the article. */
-function instrumentIdOf(provisionId: string): string {
-  return provisionId.split(" ")[0] ?? "";
-}
-
-const provisionsByInstrument = computed(() => {
-  const provisions = [...props.data.relations.domesticLegalProvisions].sort(
-    (a, b) =>
-      (Number(a.rankingDisplayOrder) || 0) -
-      (Number(b.rankingDisplayOrder) || 0),
-  );
-  const groups = new Map<string, { id: string; title: string }[]>();
-  for (const provision of provisions) {
-    const id = provision.coldId;
-    if (!id) continue;
-    const instrumentId = instrumentIdOf(id);
-    const group = groups.get(instrumentId) ?? [];
-    group.push({ id, title: provision.article ?? id });
-    groups.set(instrumentId, group);
-  }
-  return groups;
-});
-
-/** Rows for the records that can be opened, titled as everywhere else. */
-function toRows<T extends { coldId?: string | null }>(
-  records: T[],
-  describe: (record: T) => Partial<RecordRow>,
-): RecordRow[] {
-  return records.flatMap((record) => {
-    if (!record.coldId) return [];
-    const { title, badge } = mapRelationToItem({ ...record });
-    return {
-      id: record.coldId,
-      title: title.trim(),
-      badge: badge?.label,
-      ...describe(record),
-    };
-  });
-}
+const legalBasis = computed(() => toLegalBasis(props.data.relations));
 
 const sections = computed(() => {
   const { relations } = props.data;
-  const newestFirst = [...relations.courtDecisions].sort((a, b) =>
-    toSortableDate(b.date).localeCompare(toSortableDate(a.date)),
-  );
-  const instrumentIds = new Set(
-    relations.domesticInstruments.map(({ coldId }) => coldId),
-  );
-  const looseProvisions = relations.domesticLegalProvisions.filter(
-    ({ coldId }) => coldId && !instrumentIds.has(instrumentIdOf(coldId)),
-  );
   return [
     {
       id: "domestic-instruments",
       title: "Domestic instruments",
       label: "domestic instruments",
       basePath: "/domestic-instrument",
-      rows: toRows(relations.domesticInstruments, (instrument) => ({
-        note: clean(instrument.abbreviation),
-      })),
+      rows: legalBasis.value.instruments,
     },
     {
       id: "domestic-legal-provisions",
@@ -172,26 +120,24 @@ const sections = computed(() => {
       label: "domestic legal provisions",
       tooltip: tooltips.domesticLegalProvisions,
       basePath: "/domestic-legal-provision",
-      rows: toRows(looseProvisions, () => ({})),
+      rows: legalBasis.value.looseProvisions,
     },
     {
       id: "court-decisions",
       title: "Court decisions",
       label: "court decisions",
       basePath: "/court-decision",
-      rows: toRows(newestFirst, (decision) => ({
-        note: formatPartialDate(decision.date),
-      })),
+      rows: toCourtDecisionRows(relations.courtDecisions),
     },
     {
       id: "arbitral-awards",
       title: "Arbitral awards",
       label: "arbitral awards",
       basePath: "/arbitral-award",
-      rows: toRows(relations.arbitralAwards, (award) => ({
-        title: clean(award.caseNumber) || "Award without a case number",
-        detail: clean(award.seatTown),
-        note: clean(award.year),
+      rows: toRecordRows(relations.arbitralAwards, (award) => ({
+        title: cleanValue(award.caseNumber) || "Award without a case number",
+        detail: cleanValue(award.seatTown),
+        note: cleanValue(award.year),
       })),
     },
     {
@@ -199,8 +145,8 @@ const sections = computed(() => {
       title: "Arbitral institutions",
       label: "arbitral institutions",
       basePath: "/arbitral-institution",
-      rows: toRows(relations.arbitralInstitutions, (institution) => ({
-        note: clean(institution.abbreviation),
+      rows: toRecordRows(relations.arbitralInstitutions, (institution) => ({
+        note: cleanValue(institution.abbreviation),
       })),
     },
     {
@@ -209,9 +155,9 @@ const sections = computed(() => {
       label: "publications",
       tooltip: tooltips.literature,
       basePath: "/literature",
-      rows: toRows(relations.literature, (publication) => ({
-        detail: clean(publication.author),
-        note: clean(publication.publicationYear),
+      rows: toRecordRows(relations.literature, (publication) => ({
+        detail: cleanValue(publication.author),
+        note: cleanValue(publication.publicationYear),
       })),
     },
     {
@@ -220,8 +166,8 @@ const sections = computed(() => {
       label: "specialists",
       tooltip: tooltips.specialists,
       basePath: "/specialist",
-      rows: toRows(relations.specialists, (specialist) => ({
-        detail: clean(specialist.affiliation),
+      rows: toRecordRows(relations.specialists, (specialist) => ({
+        detail: cleanValue(specialist.affiliation),
       })),
     },
   ].filter((section) => section.rows.length > 0);

@@ -122,12 +122,6 @@
                 <JurisdictionDrawerQA :jurisdiction-code="jurisdictionCode" />
               </DetailRow>
             </section>
-
-            <section v-if="isQuestion && questionSuffix">
-              <DetailRow label="" variant="question">
-                <DrawerAnswerMap :question-suffix="questionSuffix" />
-              </DetailRow>
-            </section>
           </div>
         </div>
       </div>
@@ -155,7 +149,6 @@ import JurisdictionContent from "@/components/entity/content/JurisdictionContent
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import JurisdictionDrawerQA from "@/components/jurisdiction/JurisdictionDrawerQA.vue";
-import DrawerAnswerMap from "@/components/jurisdiction/DrawerAnswerMap.vue";
 import MetaBand from "@/components/ui/MetaBand.vue";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
@@ -291,16 +284,6 @@ const isJurisdiction = computed(
 const jurisdictionCode = computed(() => {
   if (!isJurisdiction.value || !entity.value) return undefined;
   return entity.value.coldId;
-});
-
-const isQuestion = computed(() => entity.value?.basePath === "/question");
-
-const questionSuffix = computed(() => {
-  if (!isQuestion.value || !entity.value) return undefined;
-  const id = entity.value.coldId;
-  const parts = id.split("_");
-  if (parts.length > 1) return "_" + parts.slice(1).join("_");
-  return "_" + id;
 });
 </script>
 

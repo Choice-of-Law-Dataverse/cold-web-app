@@ -282,7 +282,13 @@ export const entityRegistry: Record<string, EntityConfig> = {
     titleKey: "question",
     process: processQuestion,
     contentComponentId: "QuestionContent",
-    excludeRelations: ["questions"],
+    excludeRelations: [
+      "questions",
+      "jurisdictions",
+      "courtDecisions",
+      "domesticInstruments",
+      "domesticLegalProvisions",
+    ],
     hasIndexPage: false,
     variant: "question",
     searchCard: {

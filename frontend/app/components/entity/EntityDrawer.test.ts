@@ -72,7 +72,6 @@ describe("EntityDrawer", () => {
           EntityContent: true,
           CourtDecisionContent: true,
           JurisdictionDrawerQA: true,
-          DrawerAnswerMap: true,
         },
       },
     });

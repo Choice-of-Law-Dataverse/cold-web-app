@@ -36,16 +36,7 @@ import { computed, ref } from "vue";
 import ShowMoreLess from "@/components/ui/ShowMoreLess.vue";
 import { useDrawerList } from "@/composables/useDrawerList";
 import { getEntityConfig } from "@/config/entityRegistry";
-
-export interface RecordRow {
-  id: string;
-  title: string;
-  /** Second line, such as an author or affiliation */
-  detail?: string;
-  /** Short fact on the right, such as an answer or a date */
-  note?: string;
-  badge?: string;
-}
+import type { RecordRow } from "@/types/ui";
 
 const props = withDefaults(
   defineProps<{
