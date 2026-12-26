@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import LogoReels from "@/components/logo/LogoReels.vue";
+import { landedLetters } from "@/utils/logoReels";
 import type { AnalysisStep } from "~/types/analyzer";
 
 const props = defineProps<{
   steps: AnalysisStep[];
   isCommonLaw: boolean;
+  isAnalyzing: boolean;
   currentPhase?: "upload" | "confirm" | "analyzing" | "review";
 }>();
 
@@ -22,6 +25,13 @@ const visibleSteps = computed(() => {
     return true;
   });
 });
+
+const landed = computed(() =>
+  landedLetters(
+    visibleSteps.value.filter((step) => step.status === "completed").length,
+    visibleSteps.value.length,
+  ),
+);
 
 function getStatusIcon(status: string): string {
   switch (status) {
@@ -58,6 +68,13 @@ function getStatusColor(status: string): string {
         <p class="text-xs text-gray-500 dark:text-gray-400">Steps</p>
       </div>
     </template>
+
+    <LogoReels
+      v-if="currentPhase === 'analyzing'"
+      :landed="landed"
+      :is-running="isAnalyzing"
+      class="mb-5 h-36 w-full rounded-lg lg:h-48"
+    />
 
     <div class="flex flex-row flex-wrap gap-3 lg:flex-col">
       <div
