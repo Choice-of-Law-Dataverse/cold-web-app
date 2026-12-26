@@ -7,7 +7,7 @@
     }"
   >
     <template #header>
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 class="comparison-title">Comparison</h3>
         <span class="flex flex-wrap gap-1.5">
           <UButton

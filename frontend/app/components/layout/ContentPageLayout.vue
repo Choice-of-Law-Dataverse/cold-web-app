@@ -183,6 +183,10 @@ withDefaults(defineProps<Props>(), {
   @apply my-4 h-auto max-w-full;
 }
 
+.content-page-prose iframe {
+  @apply aspect-video h-auto max-w-full;
+}
+
 .external-link-icon {
   @apply ml-[0.25em] inline-block h-[1em] w-[1em] align-middle;
 }

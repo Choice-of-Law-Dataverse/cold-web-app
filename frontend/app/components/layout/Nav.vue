@@ -10,38 +10,30 @@
       >
         <NavSearchBar
           :search-text="searchText"
-          :is-mobile="isMobile"
+          :class="{ 'max-sm:hidden': isMenuOpen }"
           :is-scrolled="true"
-          :hidden="isMobile && navMenu?.showMenu"
           @update:search-text="searchText = $event"
           @update:is-expanded="isExpanded = $event"
         />
 
         <NuxtLink
-          v-if="!isMobile && !isExpanded && !(isMobile && navMenu?.showMenu)"
+          v-if="!isExpanded"
           to="/"
-          class="desktop-logo"
+          class="nav-logo flex items-center justify-center"
+          :class="{ 'max-sm:hidden': isMenuOpen }"
           aria-label="Home"
         >
-          <ColdLogo class="logo-img h-12 w-auto" :is-rolling="isLoading" />
-        </NuxtLink>
-        <NuxtLink
-          v-if="isMobile && !isExpanded && !navMenu?.showMenu"
-          to="/"
-          class="mobile-inline-logo flex items-center justify-center"
-          aria-label="Home"
-        >
-          <ColdLogo class="h-8 w-auto" :is-rolling="isLoading" />
+          <ColdLogo class="logo-img" :is-rolling="isLoading" />
         </NuxtLink>
 
-        <NavMenu v-if="!isExpanded" ref="navMenu" :is-mobile="isMobile" />
+        <NavMenu v-if="!isExpanded" ref="navMenu" />
       </div>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useLoadingIndicator } from "#imports";
 import eventBus from "@/eventBus";
@@ -54,13 +46,8 @@ const { isLoading } = useLoadingIndicator({ hideDelay: 0 });
 
 const searchText = ref("");
 const isExpanded = ref(false);
-const isMobile = ref(false);
 const navMenu = ref<InstanceType<typeof NavMenu> | null>(null);
-
-function checkScreenSize(): void {
-  const width = window.innerWidth;
-  isMobile.value = width < 640;
-}
+const isMenuOpen = computed(() => navMenu.value?.showMenu ?? false);
 
 function updateSearchFromEvent(query: unknown): void {
   searchText.value = typeof query === "string" ? query : "";
@@ -74,9 +61,6 @@ watch(
 );
 
 onMounted(() => {
-  checkScreenSize();
-  window.addEventListener("resize", checkScreenSize);
-
   const q = route.query.q;
   if (typeof q === "string") {
     searchText.value = q;
@@ -86,26 +70,14 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  window.removeEventListener("resize", checkScreenSize);
   eventBus.off("update-search", updateSearchFromEvent);
 });
 </script>
 
 <style scoped>
-.desktop-logo {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform: translate(-50%, -50%);
-}
-
 .logo-img {
-  display: block;
-  transition: height 0.2s ease;
+  width: auto;
+  height: 1.5rem;
 }
 
 a {
@@ -142,27 +114,27 @@ nav.nav-scrolled .nav-inner {
   padding-bottom: 0.5rem;
 }
 
-nav.nav-scrolled .logo-img {
-  height: 1.75rem;
-}
-
-nav.nav-scrolled .mobile-inline-logo svg {
-  height: 1.5rem;
-}
-
 @media (min-width: 640px) {
   nav.nav-scrolled .nav-inner {
     padding-top: 0.75rem;
     padding-bottom: 0.75rem;
   }
 
-  nav.nav-scrolled .logo-img {
+  .nav-logo {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 10;
+    transform: translate(-50%, -50%);
+  }
+
+  .logo-img {
     height: 2rem;
   }
 }
 
 @media (max-width: 639px) {
-  .mobile-inline-logo {
+  .nav-logo {
     flex: 0 0 auto;
     margin-left: 0.3rem;
     margin-right: 0.5rem;

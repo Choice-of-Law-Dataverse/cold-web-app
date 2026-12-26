@@ -1,12 +1,8 @@
 <template>
-  <div
-    v-show="!hidden"
-    class="search-container"
-    :class="{ expanded: isExpanded }"
-  >
+  <div class="search-container" :class="{ expanded: isExpanded }">
     <div class="search-input-row">
       <button
-        v-if="isMobile && !isExpanded"
+        v-if="!isExpanded"
         class="collapsed-search-icon"
         type="button"
         aria-label="Open search"
@@ -16,7 +12,6 @@
         <span class="iconify i-material-symbols:search" aria-hidden="true" />
       </button>
       <UInput
-        v-show="!isMobile || isExpanded"
         ref="searchInput"
         :model-value="searchText"
         size="xl"
@@ -30,7 +25,10 @@
             : undefined
         "
         class="placeholder-purple search-input w-full font-semibold"
-        :class="{ 'search-input-scrolled': isScrolled }"
+        :class="{
+          'search-input-scrolled': isScrolled,
+          'max-sm:hidden': !isExpanded,
+        }"
         placeholder="Search"
         autocomplete="off"
         :ui="{
@@ -114,16 +112,12 @@ import { useJurisdictionLookup } from "@/composables/useJurisdictions";
 
 interface Props {
   searchText?: string;
-  isMobile?: boolean;
   isScrolled?: boolean;
-  hidden?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   searchText: "",
-  isMobile: false,
   isScrolled: false,
-  hidden: false,
 });
 
 const emit = defineEmits<{
@@ -290,13 +284,11 @@ function expandSearch() {
 }
 
 function handleSearchIconClick() {
-  if (props.isMobile && !isExpanded.value) {
-    expandSearch();
-    void nextTick(() => {
-      const inputEl = searchInput.value?.$el.querySelector("input");
-      if (inputEl) inputEl.focus();
-    });
-  }
+  expandSearch();
+  void nextTick(() => {
+    const inputEl = searchInput.value?.$el.querySelector("input");
+    if (inputEl) inputEl.focus();
+  });
 }
 
 function collapseSearch() {
