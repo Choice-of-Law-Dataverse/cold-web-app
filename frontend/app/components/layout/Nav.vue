@@ -23,11 +23,7 @@
           class="desktop-logo"
           aria-label="Home"
         >
-          <img
-            src="https://assets.cold.global/assets/cold_logo.svg"
-            alt="CoLD Logo"
-            class="logo-img h-12 w-auto"
-          />
+          <ColdLogo class="logo-img h-12 w-auto" />
         </NuxtLink>
         <NuxtLink
           v-if="isMobile && !isExpanded && !navMenu?.showMenu"
@@ -35,11 +31,7 @@
           class="mobile-inline-logo flex items-center justify-center"
           aria-label="Home"
         >
-          <img
-            src="https://assets.cold.global/assets/cold_logo.svg"
-            alt="CoLD Logo"
-            class="h-8 w-auto"
-          />
+          <ColdLogo class="h-8 w-auto" />
         </NuxtLink>
 
         <NavMenu v-if="!isExpanded" ref="navMenu" :is-mobile="isMobile" />
@@ -52,6 +44,7 @@
 import { ref, onMounted, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import eventBus from "@/eventBus";
+import ColdLogo from "@/components/layout/ColdLogo.vue";
 import NavSearchBar from "@/components/layout/NavSearchBar.vue";
 import NavMenu from "@/components/layout/NavMenu.vue";
 
@@ -110,15 +103,7 @@ onUnmounted(() => {
 
 .logo-img {
   display: block;
-  transition:
-    filter 0.2s ease,
-    transform 0.2s ease,
-    height 0.2s ease;
-}
-
-.desktop-logo:hover .logo-img {
-  filter: hue-rotate(-20deg) saturate(1.5) brightness(1.1);
-  transform: scale(1.02);
+  transition: height 0.2s ease;
 }
 
 a {
@@ -159,7 +144,7 @@ nav.nav-scrolled .logo-img {
   height: 1.75rem;
 }
 
-nav.nav-scrolled .mobile-inline-logo img {
+nav.nav-scrolled .mobile-inline-logo svg {
   height: 1.5rem;
 }
 

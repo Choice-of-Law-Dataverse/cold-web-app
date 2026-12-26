@@ -1,6 +1,18 @@
 :root {
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-drawer-duration: 320ms;
+  --motion-spring: linear(
+    0,
+    0.32 8%,
+    0.86 18%,
+    1.12 27%,
+    1.16 32%,
+    1.08 43%,
+    0.985 56%,
+    0.975 63%,
+    1 80%,
+    1
+  );
 }
 
 .main-content__inner {
