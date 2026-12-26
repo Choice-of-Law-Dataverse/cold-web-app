@@ -22,6 +22,8 @@ styles.
   sizes, spacing and the quick look beside the text in `components/entity/RecordLayout.vue`, the
   details in lists of related records in `utils/relationSections.ts`, and the page width and docked
   panel in `assets/styles.css`.
+- **Change what search results show**: `searchCard` in `config/entityRegistry.ts` chooses the byline,
+  answer, text and PDF of each kind; `components/search-results/SearchResultCard.vue` lays them out.
 - **New composable**: `composables/useFeatureName.ts`.
 - **New component**: under `components/`, grouped by feature.
 

@@ -1,19 +1,19 @@
 <template>
-  <ResultCard card-type="Loading" :result-data="{}">
-    <div class="mt-4 mb-3 space-y-3" role="status" aria-label="Loading">
-      <div class="loading-skeleton loading-skeleton--sm w-[40px]" />
-      <div class="loading-skeleton w-[310px]" />
-      <div class="loading-skeleton w-[280px]" />
-      <span class="sr-only">Loading content</span>
-    </div>
-  </ResultCard>
+  <div class="loading-card space-y-3" role="status" aria-label="Loading">
+    <div class="loading-skeleton loading-skeleton--sm w-28" />
+    <div class="loading-skeleton w-96 max-w-full" />
+    <div class="loading-skeleton w-72 max-w-full" />
+    <span class="sr-only">Loading content</span>
+  </div>
 </template>
 
-<script setup lang="ts">
-import ResultCard from "@/components/search-results/ResultCard.vue";
-</script>
-
 <style scoped>
+.loading-card {
+  padding: 1.25rem 1.5rem;
+  border-radius: 0.5rem;
+  background: white;
+}
+
 .loading-skeleton {
   height: 16px;
   border-radius: 4px;

@@ -1,4 +1,4 @@
-import { getEntityConfig, type ProcessedEntity } from "@/config/entityRegistry";
+import { getEntityConfig } from "@/config/entityRegistry";
 import { camelCaseToLabel } from "@/utils/camelCaseToLabel";
 import { formatDate } from "@/utils/format";
 import { cleanValue } from "@/utils/recordRows";
@@ -6,7 +6,7 @@ import { cleanValue } from "@/utils/recordRows";
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?/;
 
 /** A record's field as readers see it; empty when the record has no value. */
-export function fieldText(data: ProcessedEntity, key: string): string {
+export function fieldText(data: object, key: string): string {
   const value = (data as Record<string, unknown>)[key];
   if (typeof value !== "string" && typeof value !== "number") return "";
   const text = cleanValue(value);
@@ -25,12 +25,12 @@ export function fieldLabel(basePath: string, key: string): string {
 }
 
 /** The title a record carries on its page, in the side panel and in feedback. */
-export function recordTitle(basePath: string, data: ProcessedEntity): string {
+export function recordTitle(basePath: string, data: object): string {
   const config = getEntityConfig(basePath);
   return (
     (config && fieldText(data, config.titleKey)) ||
     config?.untitled ||
     fieldText(data, "displayTitle") ||
-    (data.coldId ?? "")
+    fieldText(data, "coldId")
   );
 }

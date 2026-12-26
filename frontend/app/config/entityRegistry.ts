@@ -4,7 +4,10 @@ import type { components } from "@/types/api-schema";
 import type { AnySearchResult, AnySearchResultKey } from "@/types/search";
 import type { RelatedItem } from "@/types/ui";
 import type { Specialist } from "@/types/entities/specialist";
-import type { CourtDecision } from "@/types/entities/court-decision";
+import type {
+  CourtDecision,
+  CourtDecisionDetailResponse,
+} from "@/types/entities/court-decision";
 import type { Question } from "@/types/entities/question";
 import type { Literature } from "@/types/entities/literature";
 import type { DomesticInstrument } from "@/types/entities/domestic-instrument";
@@ -187,28 +190,21 @@ export function getTypeColorClass(basePath: string): string {
   return relation ? `type-${relation.variant}` : "";
 }
 
-export interface SearchCardFieldImage {
-  dataKey: AnySearchResultKey;
-  src: string;
-  alt: string;
-  class?: string;
-}
-
-export interface SearchCardField {
-  key: AnySearchResultKey;
-  label?: string;
-  fallback?: (data: AnySearchResult) => string;
-  format?: "date" | "year";
-  inlineImage?: SearchCardFieldImage;
-}
-
 export interface SearchCardPdf {
   sourceFields: AnySearchResultKey[];
   folderName: string;
 }
 
+/** What a search result shows of a record besides its title, country and themes. */
 export interface SearchCardConfig {
-  fields: SearchCardField[];
+  /** Only for a record whose title is not simply its `titleKey` */
+  title?: (data: AnySearchResult) => string;
+  /** Short values on the line under the title */
+  byline?: { key: AnySearchResultKey; format?: "year" }[];
+  /** The answer to the question in the title */
+  answer?: AnySearchResultKey;
+  /** Longer texts, of which the first one found is shown */
+  text?: AnySearchResultKey[];
   pdf?: SearchCardPdf;
   processData?: (data: AnySearchResult) => AnySearchResult;
 }
@@ -303,20 +299,13 @@ export const entityRegistry: Record<string, EntityConfig> = {
     hasNewPage: true,
     variant: "court-decision",
     searchCard: {
-      fields: [
-        {
-          key: "caseTitle",
-          fallback: (data: AnySearchResult) =>
-            String(("caseCitation" in data && data.caseCitation) || ""),
-        },
-        {
-          key: "publicationDateIso",
-          label: "Date",
-          format: "year",
-        },
+      title: (data) =>
+        processCourtDecision(data as CourtDecisionDetailResponse).displayTitle,
+      byline: [
         { key: "instance" },
-        { key: "choiceOfLawIssue" },
+        { key: "publicationDateIso", format: "year" },
       ],
+      text: ["choiceOfLawIssue"],
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf"],
         folderName: "court-decisions",
@@ -338,11 +327,8 @@ export const entityRegistry: Record<string, EntityConfig> = {
     hasIndexPage: false,
     variant: "question",
     searchCard: {
-      fields: [
-        { key: "question" },
-        { key: "answer" },
-        { key: "moreInformation" },
-      ],
+      answer: "answer",
+      text: ["moreInformation", "oupBookQuote"],
     },
   },
   "/domestic-instrument": {
@@ -371,11 +357,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
     hasNewPage: true,
     variant: "instrument",
     searchCard: {
-      fields: [
-        { key: "titleInEnglish", label: "Name" },
-        { key: "date" },
-        { key: "abbreviation" },
-      ],
+      byline: [{ key: "abbreviation" }, { key: "date" }],
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf"],
         folderName: "domestic-instruments",
@@ -407,11 +389,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
     hasNewPage: true,
     variant: "instrument",
     searchCard: {
-      fields: [
-        { key: "abbreviation" },
-        { key: "date", format: "date" },
-        { key: "title" },
-      ],
+      byline: [{ key: "abbreviation" }, { key: "date" }],
       pdf: {
         sourceFields: ["attachment"],
         folderName: "regional-instruments",
@@ -436,10 +414,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
     hasEditPage: true,
     variant: "instrument",
     searchCard: {
-      fields: [
-        { key: "name", label: "Title" },
-        { key: "date", format: "date" },
-      ],
+      byline: [{ key: "date" }],
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf", "attachment"],
         folderName: "international-instruments",
@@ -478,18 +453,9 @@ export const entityRegistry: Record<string, EntityConfig> = {
     hasNewPage: true,
     variant: "literature",
     searchCard: {
-      fields: [
-        {
-          key: "title",
-          inlineImage: {
-            dataKey: "openAccess",
-            src: "https://assets.cold.global/assets/Open_Access_logo_PLoS_transparent.svg",
-            alt: "Open Access Logo",
-            class: "ml-1 inline-flex w-3",
-          },
-        },
+      byline: [
         { key: "author" },
-        { key: "publicationYear", label: "Date" },
+        { key: "publicationYear" },
         { key: "publicationTitle" },
         { key: "publisher" },
       ],
@@ -510,11 +476,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
     process: processArbitralRule,
     variant: "arbitration",
     searchCard: {
-      fields: [
-        { key: "setOfRules" },
-        { key: "arbitralInstitutions" },
-        { key: "inForceFrom", format: "date" },
-      ],
+      byline: [{ key: "arbitralInstitutions" }, { key: "inForceFrom" }],
     },
   },
   "/arbitral-institution": {
@@ -548,14 +510,8 @@ export const entityRegistry: Record<string, EntityConfig> = {
     excludeRelations: ["jurisdictions"],
     variant: "arbitration",
     searchCard: {
-      fields: [
-        {
-          key: "arbitralInstitutions",
-        },
-        {
-          key: "awardSummary",
-        },
-      ],
+      byline: [{ key: "arbitralInstitutions" }, { key: "year" }],
+      text: ["awardSummary"],
     },
   },
   "/hcch-answer": {
@@ -567,6 +523,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
     excludeRelations: ["questions"],
     hasDetailPage: false,
     hasIndexPage: false,
+    searchCard: { answer: "position" },
   },
   "/jurisdiction": {
     table: "Jurisdictions",

@@ -10,21 +10,12 @@
 
     <template v-else>
       <div class="results-grid">
-        <div
-          v-for="(resultData, key) in results"
-          :key="key"
-          class="result-item"
-        >
-          <component
-            :is="getResultComponent(resultData.sourceTable as string)"
-            :result-data="resultData"
-            :card-type="resultData.sourceTable as string"
-          />
-        </div>
-        <LoadingCard
-          v-if="loading && results.length"
-          class="py-4 text-center"
+        <SearchResultCard
+          v-for="(result, index) in results"
+          :key="index"
+          :result="result"
         />
+        <LoadingCard v-if="loading" />
       </div>
 
       <div v-if="canLoadMore && !loading" class="mt-16 mb-4 text-center">
@@ -50,9 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Component } from "vue";
-import SearchResultCardContent from "@/components/search-results/SearchResultCardContent.vue";
-import AnswerSearchCard from "@/components/search-results/AnswerSearchCard.vue";
+import SearchResultCard from "@/components/search-results/SearchResultCard.vue";
 import NoSearchResults from "@/components/search-results/NoSearchResults.vue";
 import EmptySearchState from "@/components/search-results/EmptySearchState.vue";
 import LoadingCard from "@/components/layout/LoadingCard.vue";
@@ -68,11 +57,12 @@ defineProps<{
 defineEmits<{
   (e: "load-more"): void;
 }>();
-
-const customCards: Record<string, Component> = {
-  Answers: AnswerSearchCard,
-};
-
-const getResultComponent = (sourceTable: string) =>
-  customCards[sourceTable] || SearchResultCardContent;
 </script>
+
+<style scoped>
+.results-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+</style>

@@ -72,25 +72,7 @@
           </div>
 
           <div class="drawer-header__record">
-            <NuxtLink v-if="type?.to" :to="type.to" class="drawer-header__type">
-              {{ type.label }}
-            </NuxtLink>
-            <span v-else-if="type" class="drawer-header__type">
-              {{ type.label }}
-            </span>
-            <NuxtLink
-              v-for="jurisdiction in jurisdictions"
-              :key="jurisdiction.coldId"
-              :to="`/jurisdiction/${jurisdiction.coldId}`"
-              class="drawer-header__jurisdiction"
-            >
-              <JurisdictionFlag
-                :iso3="jurisdiction.coldId"
-                alt=""
-                class="drawer-header__flag"
-              />
-              <span>{{ jurisdiction.name }}</span>
-            </NuxtLink>
+            <RecordKind :type="type" :jurisdictions="jurisdictions" />
             <UButton
               v-if="hasDetailPage"
               :to="fullPagePath"
@@ -131,10 +113,10 @@ import {
   IN_ENTITY_DRAWER_KEY,
 } from "@/composables/useEntityDrawer";
 import { useEntityData } from "@/composables/useEntityData";
+import RecordKind from "@/components/entity/RecordKind.vue";
 import RecordContent from "@/components/entity/RecordContent.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
-import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 import { useRecordTags } from "@/composables/useRecordTags";
 import { getTypeColorClass } from "@/config/entityRegistry";
 import { primaryJurisdictionAlpha3 } from "@/utils/jurisdictionParser";
@@ -316,42 +298,6 @@ provide(DRAWER_THEMES_KEY, themes);
   min-height: 2.25rem;
   padding: 0 0.625rem 0.375rem 1.25rem;
   font-size: 0.8125rem;
-}
-
-.drawer-header__type {
-  flex-shrink: 0;
-  font-weight: 600;
-  color: color-mix(
-    in srgb,
-    var(--type-color, var(--color-cold-purple)) 80%,
-    black
-  );
-}
-
-.drawer-header__jurisdiction {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-  color: var(--color-cold-night);
-}
-
-.drawer-header__jurisdiction span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-a.drawer-header__type:hover,
-.drawer-header__jurisdiction:hover span {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.drawer-header__flag {
-  flex-shrink: 0;
-  width: auto;
-  height: 0.6875rem;
 }
 
 :deep(.drawer-header__fullpage) {
