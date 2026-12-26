@@ -46,6 +46,7 @@ dev = [
     "ruff>=0.17.8",
     "pyright>=1.1.414",
     "vulture>=2.16",
+    "sqlfluff>=4.6.1",
 ]
 
 [tool.uv]
@@ -138,3 +139,34 @@ reportUnknownVariableType = false
 root = "tests"
 extraPaths = ["."]
 reportPrivateUsage = false
+
+[tool.sqlfluff.core]
+dialect = "postgres"
+max_line_length = 128
+exclude_rules = [
+    "aliasing.table",  # tables are aliased without AS
+    "aliasing.expression",  # single-expression subqueries need no alias
+    "ambiguous.join",  # JOIN already means INNER JOIN
+    "ambiguous.column_count",  # set operations select whole views
+    "capitalisation.functions",  # would rename calls to our own functions
+    "layout.cte_newline",  # CTEs follow each other without blank lines
+    "layout.operators",  # || trails a line while AND leads it
+    "references.keywords",  # NocoDB owns the column names
+    "references.quoting",  # quoted names mirror NocoDB
+    "references.special_chars",  # NocoDB allows spaces in table and column names
+    "structure.column_order",  # column order is part of a view's contract
+    "structure.else_null",  # an explicit ELSE NULL is allowed
+    "structure.join_condition_order",  # style only
+]
+
+[tool.sqlfluff.rules.capitalisation.keywords]
+capitalisation_policy = "upper"
+
+[tool.sqlfluff.rules.capitalisation.identifiers]
+extended_capitalisation_policy = "lower"
+
+[tool.sqlfluff.rules.capitalisation.literals]
+capitalisation_policy = "upper"
+
+[tool.sqlfluff.rules.capitalisation.types]
+extended_capitalisation_policy = "upper"
