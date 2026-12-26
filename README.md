@@ -179,10 +179,11 @@ Open [the homepage](http://localhost:3000/) and pick a pair under **Compare Juri
 or open [Switzerland](http://localhost:3000/jurisdiction/CHE) and add Canada.
 You can also browse the [jurisdictions API](http://127.0.0.1:8000/api/v1/entities/jurisdictions).
 
-The [SQL seed](scripts/local-db/seed.sql) includes the jurisdictions linked from the homepage.
-Questions and answers describe fictional contracts. The sample supports browsing and comparing
-jurisdictions. Other datasets, full-text search, sign-in, submissions, and case analysis require
-a full environment.
+The [SQL seed](scripts/local-db/seed.sql) fills the homepage counters, case chart, leading cases,
+and domestic instrument cards. Browse a collection, open a record, or compare jurisdictions.
+Treat all sample content as test data, including fictional cases, legislation, and HCCH
+compatibility labels. Full-text search, sign-in, submissions, and case analysis require a
+full environment.
 
 The API command starts PostgreSQL on `127.0.0.1:55432`. Its data lives in memory.
 To reset the sample, stop both servers with Ctrl+C, run `pnpm run dev:sample:stop`,
