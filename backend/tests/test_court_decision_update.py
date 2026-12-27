@@ -34,7 +34,12 @@ from app.services.moderation import ModerationService, wake_nocodb
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import StructuredDataError
-from app.services.suggestions import PendingDecisionUpdateError, SuggestionAlreadyModeratedError, SuggestionNotFoundError
+from app.services.suggestions import (
+    PendingDecisionUpdateError,
+    StaleReconciliationError,
+    SuggestionAlreadyModeratedError,
+    SuggestionNotFoundError,
+)
 
 MODERATOR = "editor@cold.global"
 COLD_ID = "CD-AUS-12"
@@ -275,9 +280,9 @@ class TestUpdate:
         suggestions.fail_final_commit = False
         with pytest.raises(PendingDecisionUpdateError):
             service.update_court_decision(1, COLD_ID, ["Court's Position"], version, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(StaleReconciliationError):
             service.reconcile_court_decision(1, "stale", verified, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(StaleReconciliationError):
             service.reconcile_court_decision(1, pending["operation_id"], ["Abstract"], MODERATOR)
         service.reconcile_court_decision(1, pending["operation_id"], verified, MODERATOR)
         assert len(nocodb.updates) == 1
@@ -428,6 +433,7 @@ class TestRoutes:
             (SuggestionNotFoundError("missing"), 404),
             (CourtDecisionNotFoundError(COLD_ID), 404),
             (SuggestionAlreadyModeratedError("approved"), 409),
+            (StaleReconciliationError(), 409),
             (CourtDecisionChangedError(COLD_ID), 409),
             (StructuredDataError("theme"), 422),
             (RuntimeError("boom"), 500),

@@ -21,7 +21,7 @@ from app.services.court_decision_update import (
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import approve_case_analyzer, normalize_domestic_instruments
-from app.services.suggestions import PendingDecisionUpdateError, SuggestionNotFoundError, SuggestionService
+from app.services.suggestions import StaleReconciliationError, SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
 
@@ -259,19 +259,23 @@ class ModerationService:
     def _pending_update(data: dict[str, Any], operation_id: str) -> dict[str, Any]:
         pending = data.get("pending_court_decision")
         if not pending or pending["operation_id"] != operation_id:
-            raise PendingDecisionUpdateError
+            raise StaleReconciliationError
         return pending
 
     def reconcile_court_decision(
         self, suggestion_id: int, operation_id: str, saved_fields: Sequence[str], moderator: str
     ) -> None:
-        """Record the fields a moderator verified in NocoDB after an interrupted write, without replaying it."""
+        """Record the fields a moderator verified in NocoDB after an interrupted write, without replaying it.
+
+        Raises:
+            StaleReconciliationError: `operation_id` or a field is not part of the interrupted update.
+        """
         with self._suggestions.lock_for_moderation(CASE_ANALYZER.table, suggestion_id, resume_update=True) as session:
             data = dict(self._locked_analysis(session, suggestion_id)["data"])
             pending = self._pending_update(data, operation_id)
             changes = {change["field"]: change["current"] for change in pending["changes"]}
             if not set(saved_fields) <= changes.keys():
-                raise PendingDecisionUpdateError
+                raise StaleReconciliationError
             update = CourtDecisionUpdate(
                 pending["record_id"],
                 pending["cold_id"],

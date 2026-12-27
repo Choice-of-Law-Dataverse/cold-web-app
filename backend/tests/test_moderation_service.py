@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from inspect import iscoroutinefunction
 from typing import Any
 
 import pytest
@@ -10,7 +11,8 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.routes.suggestions import approve_suggestion, reject_suggestion
+from app.routes.case_analyzer import submit_for_approval
+from app.routes.suggestions import approve_suggestion, delete_suggestion, reject_suggestion
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
@@ -139,6 +141,17 @@ class TestCaseAnalyzerDecisions:
         with pytest.raises(PendingDecisionUpdateError):
             suggestions.set_submitted_data(1, {"abstract": "late edit"})
         assert _row(engine, table)["data"]["pending_court_decision"]["operation_id"] == "test"
+
+    def test_a_decided_draft_cannot_be_submitted_again(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status="approved")
+
+        with pytest.raises(SuggestionAlreadyModeratedError, match="already approved"):
+            _service_with(table).set_submitted_data(1, {"abstract": "late edit"})
+
+    @pytest.mark.parametrize("endpoint", [submit_for_approval, delete_suggestion])
+    def test_waiting_for_an_update_does_not_block_other_requests(self, endpoint: Callable[..., Any]) -> None:
+        assert not iscoroutinefunction(endpoint)
 
     def test_approve_creates_record_and_marks_approved(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table

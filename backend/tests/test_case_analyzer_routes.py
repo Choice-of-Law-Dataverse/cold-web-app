@@ -121,7 +121,7 @@ async def test_only_the_recorded_owner_reaches_a_draft(owner: str | None, user: 
     with pytest.raises(HTTPException) as recovery:
         await get_draft_for_recovery(7, user=user, service=service)
     with pytest.raises(HTTPException) as submission:
-        await submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=user, service=service)
+        submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=user, service=service)
 
     assert recovery.value.status_code == status_code
     assert submission.value.status_code == status_code
@@ -139,7 +139,7 @@ async def test_owner_recovers_and_submits_a_draft_without_stored_error_text() ->
     }
 
     recovered = await get_draft_for_recovery(7, user=OWNER, service=service)
-    await submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, service=service)
+    submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, service=service)
 
     assert recovered.analyzer_data == {"abstract": {"abstract": "Text"}}
     service.set_submitted_data.assert_called_once()

@@ -36,6 +36,13 @@ class PendingDecisionUpdateError(Exception):
         super().__init__("Check the unfinished court decision update before continuing.")
 
 
+class StaleReconciliationError(Exception):
+    """The verified outcome does not belong to the update that is waiting for one."""
+
+    def __init__(self) -> None:
+        super().__init__("This interrupted update was already resolved or replaced. Reload the analysis.")
+
+
 class SuggestionService:
     """Stores suggestions in per-type Postgres tables using the default schema from the DSN.
 
@@ -78,13 +85,16 @@ class SuggestionService:
             ValueError: `table` is not a suggestions table.
             SuggestionNotFoundError: no row has `suggestion_id`.
             SuggestionAlreadyModeratedError: the row already carries a decision.
+            PendingDecisionUpdateError: an interrupted update awaits its outcome and `resume_update` is not set.
         """
         target = self.tables.get(table)
         if target is None:
             raise ValueError(f"Unknown suggestions table '{table}'")
-        payload_column = target.c.data if table == "case_analyzer" else target.c.payload
+        metadata_column = target.c.data if table == "case_analyzer" else target.c.payload
         query = (
-            sa.select(target.c.moderation_status, payload_column).where(target.c.id == suggestion_id).with_for_update(of=target)
+            sa.select(target.c.moderation_status, metadata_column)
+            .where(target.c.id == suggestion_id)
+            .with_for_update(of=target)
         )
         with suggestions_db_manager.get_session() as session:
             row = session.execute(query).first()
@@ -93,11 +103,7 @@ class SuggestionService:
             decided = self._decided_status(table, row[0], row[1])
             if decided is not None:
                 raise SuggestionAlreadyModeratedError(decided)
-            if (
-                table == "case_analyzer"
-                and not resume_update
-                and (self._parse_json(row[1]) or {}).get("pending_court_decision")
-            ):
+            if table == "case_analyzer" and not resume_update and self._has_pending_update(row[1]):
                 raise PendingDecisionUpdateError
             yield session
             session.commit()
@@ -160,6 +166,11 @@ class SuggestionService:
             return json.loads(val)
         except TypeError, ValueError:
             return None
+
+    @classmethod
+    def _has_pending_update(cls, data: Any) -> bool:
+        """Return whether the data column of a case analysis holds an interrupted court decision update."""
+        return bool((cls._parse_json(data) or {}).get("pending_court_decision"))
 
     def save_suggestion(
         self,
@@ -746,6 +757,10 @@ class SuggestionService:
         Args:
             draft_id: The case analyzer record ID
             submitted_data: The user-edited data submitted for moderation
+
+        Raises:
+            SuggestionAlreadyModeratedError: the draft was already approved or rejected.
+            PendingDecisionUpdateError: an interrupted update of a court decision awaits its outcome.
         """
         target = self.tables["case_analyzer"]
         json_ready = self._to_jsonable(submitted_data)
@@ -753,7 +768,9 @@ class SuggestionService:
         with suggestions_db_manager.get_session() as session:
             sel = sa.select(target.c.data, target.c.moderation_status).where(target.c.id == draft_id).with_for_update()
             row = session.execute(sel).first()
-            if row and (row[1] in TERMINAL_STATUSES or (self._parse_json(row[0]) or {}).get("pending_court_decision")):
+            if row and row[1] in TERMINAL_STATUSES:
+                raise SuggestionAlreadyModeratedError(row[1])
+            if row and self._has_pending_update(row[0]):
                 raise PendingDecisionUpdateError
 
             updated_data = None
@@ -1088,7 +1105,7 @@ class SuggestionService:
         target = self.tables["case_analyzer"]
         with suggestions_db_manager.get_session() as session:
             data = session.scalar(sa.select(target.c.data).where(target.c.id == draft_id).with_for_update())
-            if (self._parse_json(data) or {}).get("pending_court_decision"):
+            if self._has_pending_update(data):
                 raise PendingDecisionUpdateError
             result = cast(CursorResult[Any], session.execute(sa.delete(target).where(target.c.id == draft_id)))
             session.commit()

@@ -36,6 +36,7 @@ from app.services.suggestion_approval import StructuredDataError
 from app.services.suggestions import (
     TERMINAL_STATUSES,
     PendingDecisionUpdateError,
+    StaleReconciliationError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
     SuggestionService,
@@ -184,7 +185,7 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         yield
     except SuggestionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found") from e
-    except (SuggestionAlreadyModeratedError, PendingDecisionUpdateError) as e:
+    except (SuggestionAlreadyModeratedError, PendingDecisionUpdateError, StaleReconciliationError) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except CourtDecisionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No court decision found for {e}") from e
@@ -458,7 +459,7 @@ def reject_suggestion(
     summary="Delete a suggestion",
     description="Permanently remove a suggestion. Only supported for the `case-analyzer` category. Requires editor or admin role.",
 )
-async def delete_suggestion(
+def delete_suggestion(
     category: str,
     suggestion_id: int,
     _: dict[str, Any] = Depends(require_editor_or_admin),
