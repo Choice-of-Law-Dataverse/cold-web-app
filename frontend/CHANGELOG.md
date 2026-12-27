@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.10.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.9.1...frontend-v1.10.0) (2026-12-27)
+
+
+### Features
+
+* **agents:** let assistants read the glossary and methodology and find every entry type ([#601](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/601)) ([586a417](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/586a4173425531c73dac6e75fea5bf079b1716d5))
+* **entities:** lead records with their findings and keep readers' place in lists ([#598](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/598)) ([3c9647c](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/3c9647c3b2627ea9b420b5e96951b3254470339a))
+
+
+### Bug Fixes
+
+* **case-analyzer:** save the decision date instead of the submission time ([#599](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/599)) ([ce0686d](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/ce0686d947f9108829d360343f8e8771932d4a89))
+
 ## [1.9.1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.9.0...frontend-v1.9.1) (2026-12-26)
 
 
