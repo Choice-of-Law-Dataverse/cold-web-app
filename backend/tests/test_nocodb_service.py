@@ -1,6 +1,7 @@
 from typing import Any
 
 import pytest
+import requests
 from pytest_mock import MockerFixture
 
 from app.services.nocodb import (
@@ -124,7 +125,38 @@ def test_upload_file_updates_named_attachment_field(mocker: MockerFixture) -> No
         field_name="Official Source (PDF)",
     ) == {"Id": 7}
     service.session.patch.assert_called_once_with(
-        f"https://nocodb.example/api/v2/tables/{COURT_DECISIONS_TABLE_ID}/records/7",
+        f"https://nocodb.example/api/v2/tables/{COURT_DECISIONS_TABLE_ID}/records",
         headers={"xc-token": "token"},
-        json={"Official Source (PDF)": [{"url": "download/noco/example.pdf"}]},
+        json={"Id": 7, "Official Source (PDF)": [{"url": "download/noco/example.pdf"}]},
+    )
+
+
+def test_upload_file_does_not_replace_attachments_it_cannot_read(mocker: MockerFixture) -> None:
+    upload_response = mocker.Mock()
+    upload_response.json.return_value = [{"url": "download/noco/example.pdf"}]
+    upload_response.text = ""
+    service = NocoDBService("https://nocodb.example", "token")
+    service.session = mocker.Mock()
+    service.session.post.return_value = upload_response
+    mocker.patch.object(service, "get_row", side_effect=requests.ConnectionError("unavailable"))
+
+    with pytest.raises(requests.ConnectionError):
+        service.upload_file(COURT_DECISIONS_TABLE_ID, 7, COURT_DECISIONS_PDF_FIELD_ID, b"pdf", "example.pdf")
+
+    service.session.patch.assert_not_called()
+
+
+def test_update_row_sends_the_record_id_in_the_body(mocker: MockerFixture) -> None:
+    response = mocker.Mock()
+    response.json.return_value = {"Id": 7}
+    response.text = ""
+    service = NocoDBService("https://nocodb.example", "token")
+    service.session = mocker.Mock()
+    service.session.patch.return_value = response
+
+    assert service.update_row(COURT_DECISIONS_TABLE_ID, 7, {"Abstract": "New"}) == {"Id": 7}
+    service.session.patch.assert_called_once_with(
+        f"https://nocodb.example/api/v2/tables/{COURT_DECISIONS_TABLE_ID}/records",
+        headers={"xc-token": "token"},
+        json={"Id": 7, "Abstract": "New"},
     )

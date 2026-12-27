@@ -2,8 +2,6 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
-import requests
-
 from app.services.http_session_manager import http_session_manager
 
 logger = logging.getLogger(__name__)
@@ -111,6 +109,20 @@ class NocoDBService:
         logger.debug("Created row result: %s", result)
         return result
 
+    def update_row(self, table_id: str, record_id: int, data: dict[str, Any]) -> dict[str, Any]:
+        """
+        Update the given fields of one record via the v2 API, leaving its other fields unchanged.
+
+        NocoDB takes the record ID in the body; it has no PATCH route with the ID in the path.
+
+        Reference: https://nocodb.com/apis/v2/data
+        """
+        logger.debug("Updating record %s in table %s, fields: %s", record_id, table_id, sorted(data))
+        resp = self.session.patch(self._records_url(table_id), headers=self.headers, json={"Id": record_id, **data})
+        logger.debug("Update row response: %s %s", resp.status_code, resp.text[:200])
+        resp.raise_for_status()
+        return resp.json()
+
     def upload_file(
         self,
         table_id: str,
@@ -125,6 +137,9 @@ class NocoDBService:
         Upload a file to a NocoDB attachment field using a two-step process:
         1. Upload file to NocoDB storage (v2 API) to get attachment metadata
         2. Update the record (v2 API) with the attachment metadata
+
+        Fails without changing the record when its current attachments cannot be read,
+        because writing only the new file would remove them.
 
         Args:
             table_id: Table ID
@@ -159,38 +174,14 @@ class NocoDBService:
         upload_result = resp.json()
         logger.debug("Upload file result: %s", upload_result)
 
-        # Step 2: Update the record with the attachment metadata
-        update_url = f"{self._records_url(table_id)}/{record_id}"
-
-        # Get current attachments if any
-        try:
-            current_row = self.get_row(table_id, str(record_id))
-            current_field = field_name or field_id
-            current_attachments = current_row.get(current_field, [])
-            if not isinstance(current_attachments, list):
-                current_attachments = []
-        except requests.RequestException as e:
-            logger.warning("Failed to get current attachments: %s. Starting with empty list.", e)
-            current_attachments = []
-
-        # Append new attachment(s)
-        if isinstance(upload_result, list):
-            new_attachments = current_attachments + upload_result
-        else:
-            new_attachments = current_attachments + [upload_result]
-
-        # Use field_name for update if provided, otherwise use field_id
+        # Step 2: Update the record with the attachment metadata, keeping the attachments it already has
         update_field = field_name or field_id
-        update_data = {update_field: new_attachments}
+        current_attachments = self.get_row(table_id, str(record_id)).get(update_field)
+        if not isinstance(current_attachments, list):
+            current_attachments = []
+        new_attachments = upload_result if isinstance(upload_result, list) else [upload_result]
 
-        logger.debug("Updating record with attachment using field '%s': %s", update_field, update_data)
-        resp = self.session.patch(update_url, headers=self.headers, json=update_data)
-        logger.debug("Update record response: %s %s", resp.status_code, resp.text[:500])
-        resp.raise_for_status()
-        result = resp.json()
-        logger.debug("Update record result: %s", result)
-
-        return result
+        return self.update_row(table_id, record_id, {update_field: current_attachments + new_attachments})
 
     def link_records(
         self,
