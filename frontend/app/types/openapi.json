@@ -2018,6 +2018,156 @@
         }
       }
     },
+    "/suggestions/case-analyzer/court-decisions/search": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Find live court decisions by title, citation, or CoLD ID",
+        "operationId": "find_decisions_for_moderation_api_v1_suggestions_case_analyzer_court_decisions_search_get",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Query"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 5,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtDecisionMatches"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
+      "post": {
+        "tags": ["Suggestions"],
+        "summary": "Record the verified outcome of an interrupted update",
+        "operationId": "reconcile_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_post",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileCourtDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/suggestions/case-analyzer/{suggestion_id}/court-decisions/{cold_id}": {
       "get": {
         "tags": ["Suggestions"],
@@ -5439,7 +5589,7 @@
           },
           "version": {
             "type": "string",
-            "description": "State of the record that was compared; send it back with the update."
+            "description": "State of the record and proposal compared. Send it back with the update."
           },
           "changes": {
             "items": {
@@ -5766,6 +5916,62 @@
         "type": "object",
         "required": ["field", "current", "proposed"],
         "title": "CourtDecisionFieldChange"
+      },
+      "CourtDecisionMatch": {
+        "properties": {
+          "coldId": {
+            "type": "string"
+          },
+          "caseCitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caseTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": ["coldId", "caseCitation", "caseTitle", "date"],
+        "title": "CourtDecisionMatch"
+      },
+      "CourtDecisionMatches": {
+        "properties": {
+          "totalMatches": {
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionMatch"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": ["totalMatches", "results"],
+        "title": "CourtDecisionMatches"
       },
       "CourtDecisionRecord": {
         "properties": {
@@ -12755,6 +12961,28 @@
         "required": ["category", "label", "pendingCount"],
         "title": "ModerationSummaryItem"
       },
+      "PendingCourtDecisionUpdate": {
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "integer"
+          },
+          "coldId": {
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionFieldChange"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": ["operationId", "recordId", "coldId", "changes"],
+        "title": "PendingCourtDecisionUpdate"
+      },
       "PendingSuggestionItem": {
         "properties": {
           "id": {
@@ -13283,6 +13511,24 @@
         },
         "type": "object",
         "title": "QuestionSearchResult"
+      },
+      "ReconcileCourtDecisionRequest": {
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "savedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Fields verified in NocoDB. Send an empty list if none were saved."
+          }
+        },
+        "type": "object",
+        "required": ["operationId", "savedFields"],
+        "title": "ReconcileCourtDecisionRequest"
       },
       "RecordBase": {
         "properties": {
@@ -15120,6 +15366,16 @@
         "properties": {
           "id": {
             "type": "integer"
+          },
+          "pendingCourtDecision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingCourtDecisionUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "createdAt": {
             "anyOf": [

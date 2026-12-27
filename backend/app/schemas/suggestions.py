@@ -290,12 +290,44 @@ class CourtDecisionFieldChange(BaseModel):
     proposed: str = Field(..., description="Value the record gets when this field is chosen.")
 
 
+class PendingCourtDecisionUpdate(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    operation_id: str
+    record_id: int
+    cold_id: str
+    changes: list[CourtDecisionFieldChange]
+
+
+class ReconcileCourtDecisionRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    operation_id: str = Field(min_length=1)
+    saved_fields: list[str] = Field(description="Fields verified in NocoDB. Send an empty list if none were saved.")
+
+
+class CourtDecisionMatch(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    cold_id: str
+    case_citation: str | None
+    case_title: str | None
+    date: str | None
+
+
+class CourtDecisionMatches(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    total_matches: int
+    results: list[CourtDecisionMatch]
+
+
 class CourtDecisionComparisonResponse(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
 
     cold_id: str = Field(..., description="CoLD ID of the court decision (e.g. 'CD-AUS-1167').")
     case_citation: str | None = Field(..., description="Citation of the court decision.")
-    version: str = Field(..., description="State of the record that was compared; send it back with the update.")
+    version: str = Field(..., description="State of the record and proposal compared. Send it back with the update.")
     changes: list[CourtDecisionFieldChange] = Field(..., description="Fields in which the analysis differs from the record.")
 
 

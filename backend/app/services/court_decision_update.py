@@ -4,6 +4,8 @@ A moderator first compares the analysis with the published record, then picks th
 write. Fields are named by their NocoDB titles, which both the read and the write use.
 """
 
+import hashlib
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -48,7 +50,7 @@ class FieldChange:
 class CourtDecisionComparison:
     """An existing court decision and the fields in which an analysis differs from it.
 
-    `version` identifies the state of the record that was compared.
+    `version` identifies both the record and the proposal that were compared.
     """
 
     record_id: int
@@ -56,6 +58,13 @@ class CourtDecisionComparison:
     case_citation: str | None
     version: str
     changes: list[FieldChange]
+
+    def select(self, fields: Sequence[str], version: str) -> list[FieldChange]:
+        selected = set(fields)
+        chosen = [change for change in self.changes if change.field in selected]
+        if version != self.version or not chosen or len(chosen) != len(selected):
+            raise CourtDecisionChangedError(self.cold_id)
+        return chosen
 
 
 @dataclass(frozen=True)
@@ -67,6 +76,25 @@ class CourtDecisionUpdate:
     updated_fields: list[str]
     previous_values: dict[str, str | None]
     failed_fields: list[str] = field(default_factory=list)
+
+
+def search_court_decisions(query: str, page: int, page_size: int) -> dict[str, Any]:
+    """Look up live titles and citations, including decisions created since the last index refresh."""
+    rows = Database().execute_query(
+        """
+        SELECT cold_id, case_title, case_citation, date, count(*) OVER () AS total
+        FROM data_views.rel_court_decisions
+        WHERE cold_id IS NOT NULL AND (
+            lower(cold_id) = lower(:query)
+            OR to_tsvector('simple', concat_ws(' ', case_title, case_citation)) @@ plainto_tsquery('simple', :query)
+        )
+        ORDER BY (lower(cold_id) = lower(:query)) DESC,
+                 (lower(case_citation) = lower(:query)) DESC NULLS LAST, id
+        LIMIT :limit OFFSET :offset
+        """,
+        {"query": query.strip(), "limit": page_size, "offset": (page - 1) * page_size},
+    )
+    return {"total_matches": rows[0]["total"] if rows else 0, "results": rows}
 
 
 def find_court_decision_id(cold_id: str) -> int | None:
@@ -136,15 +164,24 @@ class CourtDecisionUpdater:
         if pdf_url and not row[PDF_FIELD]:
             changes.append(FieldChange(PDF_FIELD, None, _text(file_name) or "Submitted PDF"))
 
+        compared = {title: row[title] for title in (*values, CITATION_FIELD, VERSION_FIELD)}
+        compared[PDF_FIELD] = bool(row[PDF_FIELD])
+        compared[JURISDICTIONS_FIELD] = bool(row[JURISDICTIONS_FIELD])
+        snapshot = json.dumps(
+            [item["id"], item.get("moderation_status"), cold_id, record_id, compared, data, pdf_url, file_name],
+            sort_keys=True,
+        )
         return CourtDecisionComparison(
             record_id=record_id,
             cold_id=cold_id,
             case_citation=_text(row[CITATION_FIELD]),
-            version=_text(row[VERSION_FIELD]) or "",
+            version=hashlib.sha256(snapshot.encode()).hexdigest(),
             changes=changes,
         )
 
-    def update(self, item: dict[str, Any], cold_id: str, fields: Sequence[str], version: str) -> CourtDecisionUpdate:
+    def update(
+        self, item: dict[str, Any], comparison: CourtDecisionComparison, fields: Sequence[str], version: str
+    ) -> CourtDecisionUpdate:
         """Write the chosen fields of the analysis to the court decision, leaving the others unchanged.
 
         A jurisdiction or PDF that cannot be added is reported in `failed_fields` when another
@@ -156,12 +193,7 @@ class CourtDecisionUpdater:
                 is not one the analysis would change.
             RuntimeError: none of the chosen fields could be written.
         """
-        comparison = self.compare(item, cold_id)
-        changes = {change.field: change for change in comparison.changes}
-        if comparison.version != version or not set(fields) <= changes.keys():
-            raise CourtDecisionChangedError(cold_id)
-
-        chosen = [change for change in comparison.changes if change.field in set(fields)]
+        chosen = comparison.select(fields, version)
         values = {change.field: change.proposed for change in chosen if change.field not in {JURISDICTIONS_FIELD, PDF_FIELD}}
         if values:
             self._nocodb.update_row(COURT_DECISIONS_TABLE_ID, comparison.record_id, values)
@@ -177,11 +209,9 @@ class CourtDecisionUpdater:
                 failed.append(PDF_FIELD)
 
         updated = [change for change in chosen if change.field not in failed]
-        if not updated:
-            raise RuntimeError(f"Could not write {', '.join(failed)} to {cold_id}")
         return CourtDecisionUpdate(
             record_id=comparison.record_id,
-            cold_id=cold_id,
+            cold_id=comparison.cold_id,
             updated_fields=[change.field for change in updated],
             previous_values={change.field: change.current for change in updated},
             failed_fields=failed,

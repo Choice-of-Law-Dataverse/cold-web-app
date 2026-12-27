@@ -29,6 +29,13 @@ class SuggestionAlreadyModeratedError(Exception):
         self.status = status
 
 
+class PendingDecisionUpdateError(Exception):
+    """An interrupted update must be reconciled before another moderation decision."""
+
+    def __init__(self) -> None:
+        super().__init__("Check the unfinished court decision update before continuing.")
+
+
 class SuggestionService:
     """Stores suggestions in per-type Postgres tables using the default schema from the DSN.
 
@@ -59,7 +66,7 @@ class SuggestionService:
         return str(payload_status) if payload_status is not None else None
 
     @contextmanager
-    def lock_for_moderation(self, table: str, suggestion_id: int) -> Generator[Session]:
+    def lock_for_moderation(self, table: str, suggestion_id: int, *, resume_update: bool = False) -> Generator[Session]:
         """Lock an undecided suggestion row for the duration of one moderation decision.
 
         A concurrent decision on the same row waits for the lock, then sees the recorded
@@ -75,7 +82,7 @@ class SuggestionService:
         target = self.tables.get(table)
         if target is None:
             raise ValueError(f"Unknown suggestions table '{table}'")
-        payload_column = target.c.payload if "payload" in target.c else sa.null()
+        payload_column = target.c.data if table == "case_analyzer" else target.c.payload
         query = (
             sa.select(target.c.moderation_status, payload_column).where(target.c.id == suggestion_id).with_for_update(of=target)
         )
@@ -86,8 +93,25 @@ class SuggestionService:
             decided = self._decided_status(table, row[0], row[1])
             if decided is not None:
                 raise SuggestionAlreadyModeratedError(decided)
+            if (
+                table == "case_analyzer"
+                and not resume_update
+                and (self._parse_json(row[1]) or {}).get("pending_court_decision")
+            ):
+                raise PendingDecisionUpdateError
             yield session
             session.commit()
+
+    def lock_court_decision(self, session: Session, record_id: int) -> None:
+        """Serialize updates from different suggestions across workers until the moderation transaction ends."""
+        session.execute(
+            sa.text("SELECT pg_advisory_xact_lock(hashtext('Court_Decisions'), :record_id)"), {"record_id": record_id}
+        )
+
+    def save_decision_data(self, session: Session, suggestion_id: int, data: dict[str, Any]) -> None:
+        """Persist the locked analysis metadata without changing its workflow status."""
+        target = self.tables["case_analyzer"]
+        session.execute(sa.update(target).where(target.c.id == suggestion_id).values(data=self._to_jsonable(data)))
 
     @staticmethod
     def _to_jsonable(obj: Any) -> Any:
@@ -727,9 +751,10 @@ class SuggestionService:
         json_ready = self._to_jsonable(submitted_data)
 
         with suggestions_db_manager.get_session() as session:
-            # First get the current data to remove full_text
-            sel = sa.select(target.c.data).where(target.c.id == draft_id).limit(1)
+            sel = sa.select(target.c.data, target.c.moderation_status).where(target.c.id == draft_id).with_for_update()
             row = session.execute(sel).first()
+            if row and (row[1] in TERMINAL_STATUSES or (self._parse_json(row[0]) or {}).get("pending_court_decision")):
+                raise PendingDecisionUpdateError
 
             updated_data = None
             if row and row[0]:
@@ -1062,6 +1087,9 @@ class SuggestionService:
         """
         target = self.tables["case_analyzer"]
         with suggestions_db_manager.get_session() as session:
+            data = session.scalar(sa.select(target.c.data).where(target.c.id == draft_id).with_for_update())
+            if (self._parse_json(data) or {}).get("pending_court_decision"):
+                raise PendingDecisionUpdateError
             result = cast(CursorResult[Any], session.execute(sa.delete(target).where(target.c.id == draft_id)))
             session.commit()
             return result.rowcount > 0

@@ -2,14 +2,18 @@
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
+from uuid import uuid4
 
 import requests
+from sqlalchemy.orm import Session
 
 from app.config import config
 from app.services.court_decision_update import (
+    CourtDecisionChangedError,
     CourtDecisionComparison,
+    CourtDecisionNotFoundError,
     CourtDecisionUpdate,
     CourtDecisionUpdater,
     find_court_decision_id,
@@ -17,7 +21,7 @@ from app.services.court_decision_update import (
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import approve_case_analyzer, normalize_domestic_instruments
-from app.services.suggestions import SuggestionNotFoundError, SuggestionService
+from app.services.suggestions import PendingDecisionUpdateError, SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +129,8 @@ class ModerationService:
     before the suggestions database commits the status; the two cannot share a
     transaction. If that final status commit fails, the CoLD record remains while the
     suggestion stays undecided, and approving it again inserts a second record.
-    Updating an existing record has no such risk: comparing again shows only what is still missing.
+    For updates we commit the reviewed changes first, so an interrupted write can be
+    reconciled without sending a second PATCH or losing the original values.
     """
 
     def __init__(
@@ -204,28 +209,102 @@ class ModerationService:
             CourtDecisionNotFoundError: no court decision has `cold_id`.
             CourtDecisionChangedError: the record changed since `version`.
         """
+        updater = self._updater()
         table = CASE_ANALYZER.table
+        operation_id = str(uuid4())
         with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
-            item = self._suggestions.get_suggestion_by_id(table, suggestion_id, session=session)
-            if item is None:
-                raise RuntimeError(f"Locked suggestion {suggestion_id} could not be read")
-            update = self._updater().update(item, cold_id, fields, version)
-            self._suggestions.update_payload(
-                table,
-                suggestion_id,
-                {"updated_court_decision": {"cold_id": cold_id, "previous_values": update.previous_values}},
-                session=session,
+            item = self._locked_analysis(session, suggestion_id)
+            comparison = updater.compare(item, cold_id)
+            chosen = comparison.select(fields, version)
+            data = dict(item["data"])
+            data["pending_court_decision"] = {
+                "operation_id": operation_id,
+                "record_id": comparison.record_id,
+                "cold_id": cold_id,
+                "moderator": moderator,
+                "changes": [asdict(change) for change in chosen],
+            }
+            self._suggestions.save_decision_data(session, suggestion_id, data)
+
+        conflict = None
+        update = None
+        with self._suggestions.lock_for_moderation(table, suggestion_id, resume_update=True) as session:
+            item = self._locked_analysis(session, suggestion_id)
+            data = dict(item["data"])
+            pending = self._pending_update(data, operation_id)
+            self._suggestions.lock_court_decision(session, pending["record_id"])
+            try:
+                current = updater.compare(item, cold_id)
+                update = updater.update(item, current, fields, version)
+            except (CourtDecisionChangedError, CourtDecisionNotFoundError) as exc:
+                conflict = exc
+            if update and update.updated_fields:
+                self._finish_update(session, suggestion_id, data, update, moderator)
+            else:
+                del data["pending_court_decision"]
+                self._suggestions.save_decision_data(session, suggestion_id, data)
+        if conflict:
+            raise conflict
+        if not update or not update.updated_fields:
+            raise RuntimeError(f"Could not write {', '.join(fields)} to {cold_id}")
+        return update
+
+    def _locked_analysis(self, session: Session, suggestion_id: int) -> dict[str, Any]:
+        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id, session=session)
+        if item is None:
+            raise SuggestionNotFoundError(str(suggestion_id))
+        return item
+
+    @staticmethod
+    def _pending_update(data: dict[str, Any], operation_id: str) -> dict[str, Any]:
+        pending = data.get("pending_court_decision")
+        if not pending or pending["operation_id"] != operation_id:
+            raise PendingDecisionUpdateError
+        return pending
+
+    def reconcile_court_decision(
+        self, suggestion_id: int, operation_id: str, saved_fields: Sequence[str], moderator: str
+    ) -> None:
+        """Record the fields a moderator verified in NocoDB after an interrupted write, without replaying it."""
+        with self._suggestions.lock_for_moderation(CASE_ANALYZER.table, suggestion_id, resume_update=True) as session:
+            data = dict(self._locked_analysis(session, suggestion_id)["data"])
+            pending = self._pending_update(data, operation_id)
+            changes = {change["field"]: change["current"] for change in pending["changes"]}
+            if not set(saved_fields) <= changes.keys():
+                raise PendingDecisionUpdateError
+            update = CourtDecisionUpdate(
+                pending["record_id"],
+                pending["cold_id"],
+                list(dict.fromkeys(saved_fields)),
+                {name: changes[name] for name in saved_fields},
+                [name for name in changes if name not in saved_fields],
             )
+            data.setdefault("reconciled_court_decisions", []).append(
+                {**pending, "verified_by": moderator, "saved_fields": update.updated_fields}
+            )
+            self._finish_update(session, suggestion_id, data, update, moderator)
+
+    def _finish_update(
+        self, session: Session, suggestion_id: int, data: dict[str, Any], update: CourtDecisionUpdate, moderator: str
+    ) -> None:
+        del data["pending_court_decision"]
+        if update.updated_fields:
+            data["updated_court_decision"] = {
+                "cold_id": update.cold_id,
+                "previous_values": update.previous_values,
+                "failed_fields": update.failed_fields,
+            }
+        self._suggestions.save_decision_data(session, suggestion_id, data)
+        if update.updated_fields:
             self._suggestions.mark_status(
-                table,
+                CASE_ANALYZER.table,
                 suggestion_id,
                 "approved",
                 moderator,
-                note=f"Updated existing court decision {cold_id}: {', '.join(update.updated_fields)}",
+                note=f"Updated existing court decision {update.cold_id}: {', '.join(update.updated_fields)}",
                 merged_id=update.record_id,
                 session=session,
             )
-        return update
 
     def _updater(self) -> CourtDecisionUpdater:
         return CourtDecisionUpdater(self._writer_factory(), self._nocodb_factory(), self._find_record_id)

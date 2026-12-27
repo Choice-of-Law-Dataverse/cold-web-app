@@ -20,6 +20,7 @@ from app.services.moderation import (
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.suggestions import (
+    PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
     SuggestionService,
@@ -119,6 +120,26 @@ def _moderation(service: SuggestionService, nocodb: FakeNocoDB) -> ModerationSer
 
 
 class TestCaseAnalyzerDecisions:
+    def test_interrupted_update_preserves_status_and_blocks_decisions(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table]
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status="completed")
+        suggestions = _service_with(table)
+        with suggestions.lock_for_moderation("case_analyzer", 1) as session:
+            suggestions.save_decision_data(session, 1, {"pending_court_decision": {"operation_id": "test"}})
+        assert _row(engine, table)["moderation_status"] == "completed"
+        service = _moderation(suggestions, FakeNocoDB())
+        with pytest.raises(PendingDecisionUpdateError):
+            service.approve(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(PendingDecisionUpdateError):
+            service.reject(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(PendingDecisionUpdateError):
+            suggestions.delete_case_analyzer(1)
+        with pytest.raises(PendingDecisionUpdateError):
+            suggestions.set_submitted_data(1, {"abstract": "late edit"})
+        assert _row(engine, table)["data"]["pending_court_decision"]["operation_id"] == "test"
+
     def test_approve_creates_record_and_marks_approved(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)

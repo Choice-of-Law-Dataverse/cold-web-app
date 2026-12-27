@@ -3,23 +3,25 @@ from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.auth import extract_user_identity, has_editor_access, require_editor_or_admin, require_user, verify_frontend_request
 from app.schemas.responses import ModerationSummaryItem, PendingSuggestionItem, StatusMessage, SuggestionDetailItem
 from app.schemas.suggestions import (
     CourtDecisionComparisonResponse,
+    CourtDecisionMatches,
     CourtDecisionSuggestion,
     CourtDecisionUpdateRequest,
     DomesticInstrumentSuggestion,
     InternationalInstrumentSuggestion,
     LiteratureSuggestion,
+    ReconcileCourtDecisionRequest,
     RegionalInstrumentSuggestion,
     SuggestionPayload,
     SuggestionResponse,
 )
-from app.services.court_decision_update import CourtDecisionChangedError, CourtDecisionNotFoundError
+from app.services.court_decision_update import CourtDecisionChangedError, CourtDecisionNotFoundError, search_court_decisions
 from app.services.email_notifications import send_new_suggestion_notification
 from app.services.moderation import (
     CASE_ANALYZER,
@@ -32,6 +34,7 @@ from app.services.moderation import (
 )
 from app.services.suggestions import (
     TERMINAL_STATUSES,
+    PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
     SuggestionService,
@@ -179,14 +182,14 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         yield
     except SuggestionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found") from e
-    except SuggestionAlreadyModeratedError as e:
+    except (SuggestionAlreadyModeratedError, PendingDecisionUpdateError) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except CourtDecisionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No court decision found for {e}") from e
     except CourtDecisionChangedError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"{e} has changed since you compared it. Compare it again before updating.",
+            detail=f"{e} or the analysis has changed. Compare them again before updating.",
         ) from e
     except Exception as e:
         logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
@@ -312,6 +315,7 @@ async def get_suggestion_detail(
         if not is_moderator:
             item.pop("token_sub", None)
         if table == CASE_ANALYZER.table and item.get("moderation_status") not in TERMINAL_STATUSES:
+            item["pending_court_decision"] = (item.get("data") or {}).get("pending_court_decision")
             background_tasks.add_task(wake_nocodb)
         return SuggestionDetailItem(**item)
     except HTTPException:
@@ -346,6 +350,32 @@ def approve_suggestion(
     with _decision_errors("approve", category, suggestion_id):
         moderation.approve(moderation_category, suggestion_id, moderator_email)
     return StatusMessage(status="success", message="Suggestion approved successfully")
+
+
+@router.get("/case-analyzer/court-decisions/search", summary="Find live court decisions by title, citation, or CoLD ID")
+def find_decisions_for_moderation(
+    query: str = Query(min_length=1),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=5, ge=1, le=100),
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+) -> CourtDecisionMatches:
+    return CourtDecisionMatches.model_validate(search_court_decisions(query, page, page_size))
+
+
+@router.post("/case-analyzer/{suggestion_id}/reconcile", summary="Record the verified outcome of an interrupted update")
+def reconcile_court_decision(
+    suggestion_id: int,
+    body: ReconcileCourtDecisionRequest,
+    user: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> StatusMessage:
+    with _decision_errors("reconcile", CASE_ANALYZER.slug, suggestion_id):
+        moderation.reconcile_court_decision(
+            suggestion_id, body.operation_id, body.saved_fields, extract_user_identity(user) or "unknown"
+        )
+    if not body.saved_fields:
+        return StatusMessage(status="pending", message="No fields were saved. The analysis is ready for review again.")
+    return StatusMessage(status="success", message="Verified changes recorded. The analysis is approved.")
 
 
 @router.get(
@@ -448,6 +478,8 @@ async def delete_suggestion(
 
     except HTTPException:
         raise
+    except PendingDecisionUpdateError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         logger.exception("Failed to delete suggestion id=%d", suggestion_id)
         raise HTTPException(

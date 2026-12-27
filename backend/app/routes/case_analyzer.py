@@ -31,7 +31,7 @@ from app.services.azure_storage import (
     get_text_from_blob,
     upload_blob_with_managed_identity,
 )
-from app.services.suggestions import SuggestionService
+from app.services.suggestions import PendingDecisionUpdateError, SuggestionService
 
 logger = logging.getLogger(__name__)
 
@@ -516,6 +516,8 @@ async def submit_for_approval(
                 status="pending",
                 message="Successfully submitted for moderation approval",
             )
+        except PendingDecisionUpdateError as e:
+            raise HTTPException(status_code=409, detail="The draft is already being moderated.") from e
         except Exception as e:
             logger.exception("Failed to submit draft %d: %s", body.draft_id, str(e))
             raise HTTPException(status_code=500, detail="Failed to submit for approval") from e
