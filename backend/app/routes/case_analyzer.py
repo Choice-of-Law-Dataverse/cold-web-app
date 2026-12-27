@@ -17,6 +17,7 @@ from app.case_analyzer import (
 )
 from app.case_analyzer.resume import ANALYSIS_STEP_KEYS, jurisdiction_from_analyzer_data, load_cached_results
 from app.case_analyzer.steps import AnalysisStep, persisted_key
+from app.case_analyzer.utils.pdf_handler import is_pdf
 from app.schemas.case_analyzer import (
     PDF_DATA_URL_PREFIX,
     ConfirmAnalysisRequest,
@@ -60,16 +61,11 @@ def _require_draft_owner(record: dict[str, Any], user: dict[str, Any], draft_id:
 
 
 def _decode_pdf_data_url(data_url: str) -> bytes:
-    """Return the content of a PDF data URL, empty when its base64 is malformed."""
+    """Return the content of a PDF data URL, empty when its base64 is malformed; line breaks in it are allowed."""
     try:
-        return base64.b64decode(data_url.removeprefix(PDF_DATA_URL_PREFIX), validate=True)
+        return base64.b64decode("".join(data_url.removeprefix(PDF_DATA_URL_PREFIX).split()), validate=True)
     except ValueError:
         return b""
-
-
-def _is_pdf(content: bytes) -> bool:
-    """Tell whether the PDF header is within the first 1024 bytes, where PDF readers look for it."""
-    return b"%PDF-" in content[:1024]
 
 
 def get_suggestion_service() -> SuggestionService:
@@ -128,7 +124,7 @@ async def upload_document(
                     yield f"data: {error_event}\n\n"
                     return
 
-                if not _is_pdf(pdf_bytes):
+                if not await asyncio.to_thread(is_pdf, pdf_bytes):
                     error_event = json.dumps({"step": "error", "status": "error", "error": NOT_A_PDF_MESSAGE})
                     yield f"data: {error_event}\n\n"
                     return

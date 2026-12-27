@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pymupdf
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -32,6 +33,15 @@ def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
     if isinstance(chunk, memoryview):
         return chunk.tobytes().decode()
     return chunk.decode()
+
+
+def _make_pdf() -> bytes:
+    document = pymupdf.open()
+    document.new_page()
+    return document.tobytes()
+
+
+PDF = _make_pdf()
 
 
 def _pdf_data_url(content: bytes) -> str:
@@ -115,11 +125,10 @@ async def test_upload_rejects_oversized_pdf_before_storage_and_extraction() -> N
     [
         PDF_DATA_URL_PREFIX,
         _pdf_data_url(b"<h1>Decision</h1>"),
-        _pdf_data_url(b" " * 1024 + b"%PDF-1.7"),
-        f"{_pdf_data_url(b'%PDF-1.7')}!",
-        f"{_pdf_data_url(b'%PDF-1.7')}é",
+        f"{_pdf_data_url(PDF)}!",
+        f"{_pdf_data_url(PDF)}é",
     ],
-    ids=["empty", "other content", "header too late", "malformed base64", "non-ASCII text"],
+    ids=["empty", "other content", "malformed base64", "non-ASCII text"],
 )
 async def test_upload_stores_nothing_when_the_content_is_not_a_pdf(blob_url: str) -> None:
     service = MagicMock()
@@ -139,8 +148,12 @@ async def test_upload_stores_nothing_when_the_content_is_not_a_pdf(blob_url: str
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("content", [b"%PDF-1.7", b"\n\n%PDF-1.7"])
-async def test_upload_stores_the_sent_pdf_and_saves_its_address(content: bytes) -> None:
+@pytest.mark.parametrize(
+    "blob_url",
+    [_pdf_data_url(PDF), f"{PDF_DATA_URL_PREFIX}{base64.encodebytes(PDF).decode()}"],
+    ids=["one line", "wrapped lines"],
+)
+async def test_upload_stores_the_sent_pdf_and_saves_its_address(blob_url: str) -> None:
     stored_url = "https://storage.example/case-analysis/decision.pdf"
     service = MagicMock()
     service.save_suggestion.return_value = 7
@@ -150,7 +163,7 @@ async def test_upload_stores_the_sent_pdf_and_saves_its_address(content: bytes) 
         patch("app.routes.case_analyzer.extract_text_from_pdf", return_value="Decision text"),
     ):
         response = await upload_document(
-            UploadDocumentRequest(file_name="decision.pdf", blob_url=_pdf_data_url(content)),
+            UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url),
             MagicMock(),
             user={EMAIL_CLAIM: "owner@example.com"},
             service=service,
@@ -158,7 +171,7 @@ async def test_upload_stores_the_sent_pdf_and_saves_its_address(content: bytes) 
         response_text = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert "upload_complete" in response_text
-    upload_blob.assert_called_once_with(content, "decision.pdf")
+    upload_blob.assert_called_once_with(PDF, "decision.pdf")
     assert service.save_suggestion.call_args.kwargs["payload"]["pdf_url"] == stored_url
 
 
