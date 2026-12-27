@@ -216,6 +216,8 @@ export interface SearchCardConfig {
   answer?: AnySearchResultKey;
   /** Longer texts, of which the first one found is shown */
   text?: AnySearchResultKey[];
+  /** Set on a record whose text AI wrote and no person has reviewed */
+  unreviewedAiText?: AnySearchResultKey;
   pdf?: SearchCardPdf;
   processData?: (data: AnySearchResult) => AnySearchResult;
 }
@@ -317,6 +319,7 @@ export const entityRegistry: Record<string, EntityConfig> = {
         { key: "publicationDateIso", format: "year" },
       ],
       text: ["choiceOfLawIssue"],
+      unreviewedAiText: "unreviewedAiSummary",
       pdf: {
         sourceFields: ["officialSourcePdf", "sourcePdf"],
         folderName: "court-decisions",

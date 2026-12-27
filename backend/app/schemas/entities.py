@@ -43,6 +43,12 @@ class CourtDecisionBase(EntityBase):
     publication_date_iso: str | None = Field(default=None, description="Publication date in ISO 8601 format.")
     instance: str | None = Field(default=None, description="Court instance (e.g. 'Supreme Court', 'Court of Appeal').")
     choice_of_law_issue: str | None = Field(default=None, description="The choice-of-law issue addressed by the court.")
+    unreviewed_ai_summary: bool | None = Field(
+        default=None,
+        description=(
+            "True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them."
+        ),
+    )
     official_source_pdf: str | None = Field(default=None, description="URL to the official source PDF.")
     jurisdictions_alpha_3_code: str | None = Field(default=None, description="Alpha-3 code of the jurisdiction.")
 

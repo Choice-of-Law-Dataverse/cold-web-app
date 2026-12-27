@@ -37,7 +37,9 @@ const { data, isLoading, error } = useEntityData("/court-decision", coldId);
 const descriptionCandidates = computed(() => [
   data.value?.caseCitation,
   data.value?.instance,
-  data.value?.abstract ?? data.value?.choiceOfLawIssue,
+  data.value?.unreviewedAiSummary
+    ? null
+    : (data.value?.abstract ?? data.value?.choiceOfLawIssue),
 ]);
 
 const breadcrumbs = computed(() => [

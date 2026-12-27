@@ -16,6 +16,15 @@
     <RecordText v-if="!hasSummary">
       CoLD has no summary of this case yet.
     </RecordText>
+    <UAlert
+      v-else-if="data.unreviewedAiSummary"
+      icon="i-material-symbols:info-outline"
+      color="warning"
+      variant="subtle"
+      title="AI-generated summary, not reviewed by a person"
+      description="AI wrote the summary of this case and picked its quote and provisions from the judgment. They may contain errors, so check them against the judgment before relying on them."
+      :ui="{ title: 'text-cold-night', description: 'text-cold-night' }"
+    />
 
     <RecordSection
       v-if="text.issue"
