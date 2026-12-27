@@ -87,6 +87,50 @@ def test_writes_the_summary_and_its_mark_together() -> None:
     assert backfill.MODEL_NOTE in notes
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "None. No judge dissented or gave separate concurring reasons on the choice-of-law method.",
+        "No dissenting opinion addresses choice of law.",
+        "There is no dissent.",
+        "None",
+    ],
+)
+def test_leaves_out_an_answer_that_there_is_no_dissent(answer: str) -> None:
+    nocodb = FakeNocoDB()
+
+    apply(nocodb, analysis(steps={"dissenting_opinions": {"dissenting_opinions": answer}}))
+
+    position = nocodb.updates[0][1]["Court's Position"]
+    assert position == "Generated position.\n\nObiter Dicta: Generated obiter."
+
+
+@pytest.mark.parametrize(
+    "opinion",
+    ["Kirby J would have applied the law of Timor-Leste.", "None of the majority's reasons persuaded Kirby J."],
+)
+def test_keeps_a_dissent(opinion: str) -> None:
+    nocodb = FakeNocoDB()
+
+    apply(nocodb, analysis(steps={"dissenting_opinions": {"dissenting_opinions": opinion}}))
+
+    assert nocodb.updates[0][1]["Court's Position"].endswith(f"Dissenting Opinions: {opinion}")
+
+
+def test_leaves_lone_paragraph_numbers_out_of_the_quote() -> None:
+    nocodb = FakeNocoDB()
+    sections = [
+        "Clause 17 provides:\n\n9\n\nWe also note clause 19.1.",
+        "58\n\n59\n\n60\n\nAs to the second proposition, 3 terms apply.\n\n[61]",
+    ]
+
+    apply(nocodb, analysis(steps={"col_extraction": {"col_sections": sections}}))
+
+    assert nocodb.updates[0][1]["Quote"] == (
+        "Clause 17 provides:\n\nWe also note clause 19.1.\n\nAs to the second proposition, 3 terms apply."
+    )
+
+
 def test_a_dry_run_writes_nothing() -> None:
     nocodb = FakeNocoDB()
 

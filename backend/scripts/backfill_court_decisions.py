@@ -16,6 +16,7 @@ already have, and skips every record that has any summary field by then.
 import argparse
 import asyncio
 import json
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -32,7 +33,12 @@ from app.case_analyzer.validation import is_placeholder_text
 from app.config import config
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
-from app.services.suggestion_approval import merge_opinions, normalize_for_approval, prepare_nocodb_data
+from app.services.suggestion_approval import (
+    OPINION_LABELS,
+    merge_opinions,
+    normalize_for_approval,
+    prepare_nocodb_data,
+)
 from scripts.extract_court_decision_texts import extract, pdf_url
 from scripts.jev_eval import fetch_corpus
 
@@ -41,18 +47,27 @@ UNREVIEWED_FIELD = "Unreviewed AI Summary"
 
 CITATION_FIELD = "Case Citation"
 NOTES_FIELD = "Internal Notes"
+QUOTE_FIELD = "Quote"
 SUMMARY_FIELDS = (
     "Abstract",
     "Relevant Facts",
     "PIL Provisions",
     "Choice of Law Issue",
     "Court's Position",
-    "Quote",
+    QUOTE_FIELD,
 )
 CORPUS_SUMMARY_KEYS = ("abstract", "relevantfacts", "pilprovisions", "choiceoflawissue", "courtsposition", "quote")
 MODEL_NOTE = "CoLD Case Analyzer, backfilled without moderation"
 UNKNOWN_JURISDICTION = "Unknown"
 MIN_TEXT_CHARS = 1000
+NO_OPINION = re.compile(
+    r"\s*(none\b\s*([.,:;–—-]|$)|(there (is|are|was|were) )?no "
+    r"(judge|justice|member|dissent|minority|separate|obiter|relevant|such)|not (identified|applicable)\b)",
+    re.IGNORECASE,
+)
+"""Start of an answer saying that a judgment has no dissent or obiter, such as "None. No judge dissented"."""
+LONE_NUMBER_LINE = re.compile(r"^[ \t]*\[?\d{1,3}\]?\.?[ \t]*(\n+|\Z)", re.MULTILINE)
+"""A paragraph number that the PDF reader separated from its paragraph."""
 MAX_FAILURES_IN_A_ROW = 5
 """Failures after which a run stops: the cause is then the API key or service, not the decisions."""
 PAGE_SIZE = 250
@@ -159,11 +174,24 @@ def hold_reason(result: dict[str, Any]) -> str | None:
     return None
 
 
+def without_lone_numbers(quote: str) -> str:
+    """Return a quote without the paragraph numbers that stand on a line of their own."""
+    return LONE_NUMBER_LINE.sub("", quote).strip()
+
+
 def proposed_fields(writer: MainDBWriter, result: dict[str, Any]) -> dict[str, Any]:
-    """Return the NocoDB fields an analysis fills, named and formatted as approving it would."""
+    """Return the NocoDB fields an analysis fills, named and formatted as approving it would.
+
+    Leaves out what a moderator would remove: answers that there is no dissent or obiter, and lone paragraph numbers.
+    """
     normalized, _ = normalize_for_approval({"id": result["id"], "payload": result["steps"], "model": MODEL_NOTE})
     data = writer.prepare_case_analyzer_for_court_decisions(normalized)
-    fields = merge_opinions(prepare_nocodb_data(writer, data))
+    values = prepare_nocodb_data(writer, data)
+    fields = merge_opinions(
+        {title: value for title, value in values.items() if title not in OPINION_LABELS or not NO_OPINION.match(str(value))}
+    )
+    if quote := fields.get(QUOTE_FIELD):
+        fields[QUOTE_FIELD] = without_lone_numbers(str(quote))
     return {title: value for title, value in fields.items() if title in (*SUMMARY_FIELDS, NOTES_FIELD)}
 
 
