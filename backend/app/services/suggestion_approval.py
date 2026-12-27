@@ -565,7 +565,7 @@ def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
 
 def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
-    """Return the URL and file name of the analyzed PDF, from the data column or else the payload."""
+    """Return the URL of the PDF stored with the draft and its file name, which the payload may give instead."""
     legacy_data = item.get("data", {})
     if isinstance(legacy_data, str):
         try:
@@ -575,10 +575,7 @@ def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
     if not isinstance(legacy_data, dict):
         legacy_data = {}
     payload: dict[str, Any] = item.get("payload") or {}
-    return (
-        legacy_data.get("pdf_url") or payload.get("pdf_url"),
-        legacy_data.get("file_name") or payload.get("file_name"),
-    )
+    return legacy_data.get("pdf_url"), legacy_data.get("file_name") or payload.get("file_name")
 
 
 @contextmanager

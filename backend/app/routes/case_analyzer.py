@@ -17,7 +17,9 @@ from app.case_analyzer import (
 )
 from app.case_analyzer.resume import ANALYSIS_STEP_KEYS, jurisdiction_from_analyzer_data, load_cached_results
 from app.case_analyzer.steps import AnalysisStep, persisted_key
+from app.case_analyzer.utils.pdf_handler import is_pdf
 from app.schemas.case_analyzer import (
+    PDF_DATA_URL_PREFIX,
     ConfirmAnalysisRequest,
     DraftRecoveryResponse,
     JurisdictionInfo,
@@ -27,7 +29,6 @@ from app.schemas.case_analyzer import (
     UserAnalysisSummary,
 )
 from app.services.azure_storage import (
-    download_blob_with_managed_identity,
     get_text_from_blob,
     upload_blob_with_managed_identity,
 )
@@ -38,6 +39,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/case-analyzer", tags=["Case Analyzer"], dependencies=[Depends(verify_frontend_request)])
 
 MAX_PDF_SIZE_BYTES = 50 * 1024 * 1024
+
+NOT_A_PDF_MESSAGE = "The file is not a valid PDF. Please choose another file."
 
 ANALYSIS_FAILED_MESSAGE = "The analysis failed. Please try again."
 
@@ -57,6 +60,14 @@ def _require_draft_owner(record: dict[str, Any], user: dict[str, Any], draft_id:
         raise HTTPException(status_code=403, detail=f"You can only {action} your own drafts")
 
 
+def _decode_pdf_data_url(data_url: str) -> bytes:
+    """Return the content of a PDF data URL, empty when its base64 is malformed; line breaks in it are allowed."""
+    try:
+        return base64.b64decode("".join(data_url.removeprefix(PDF_DATA_URL_PREFIX).split()), validate=True)
+    except ValueError:
+        return b""
+
+
 def get_suggestion_service() -> SuggestionService:
     return SuggestionService()
 
@@ -65,7 +76,7 @@ def get_suggestion_service() -> SuggestionService:
     "/upload",
     summary="Upload a court decision PDF for initial processing",
     description=(
-        "Upload a PDF court decision (base64-encoded or as an Azure blob URL). The system will:\n\n"
+        "Upload a PDF court decision as a base64-encoded data URL. The system will:\n\n"
         "1. **Upload to storage** — decode and persist the PDF in Azure Blob Storage\n"
         "2. **Validate text extraction** — confirm the PDF parses to machine-readable text\n"
         "3. **Save draft** — persist the draft in the database for subsequent analysis\n\n"
@@ -100,49 +111,38 @@ async def upload_document(
             yield f"data: {json.dumps({'step': 'uploading_to_storage', 'status': 'in_progress'})}\n\n"
 
             try:
-                if blob_url.startswith("data:application/pdf;base64,"):
-                    base64_content = blob_url.replace("data:application/pdf;base64,", "")
-                    pdf_bytes = base64.b64decode(base64_content)
+                pdf_bytes = _decode_pdf_data_url(blob_url)
 
-                    if len(pdf_bytes) > MAX_PDF_SIZE_BYTES:
-                        error_event = json.dumps(
-                            {
-                                "step": "error",
-                                "status": "error",
-                                "error": f"PDF file too large ({len(pdf_bytes) / 1024 / 1024:.1f}MB). Maximum size is {MAX_PDF_SIZE_BYTES / 1024 / 1024}MB",
-                            }
-                        )
-                        yield f"data: {error_event}\n\n"
-                        return
+                if len(pdf_bytes) > MAX_PDF_SIZE_BYTES:
+                    error_event = json.dumps(
+                        {
+                            "step": "error",
+                            "status": "error",
+                            "error": f"PDF file too large ({len(pdf_bytes) / 1024 / 1024:.1f}MB). Maximum size is {MAX_PDF_SIZE_BYTES / 1024 / 1024}MB",
+                        }
+                    )
+                    yield f"data: {error_event}\n\n"
+                    return
 
-                    try:
-                        # Run blocking I/O in thread pool
-                        azure_blob_url = await asyncio.to_thread(upload_blob_with_managed_identity, pdf_bytes, file_name)
-                    except Exception as upload_error:
-                        logger.exception("Failed to upload PDF to Azure: %s", str(upload_error))
-                        error_event = json.dumps(
-                            {
-                                "step": "error",
-                                "status": "error",
-                                "error": "Failed to upload PDF to storage. Please try again or contact support.",
-                            }
-                        )
-                        yield f"data: {error_event}\n\n"
-                        return
-                else:
+                if not await asyncio.to_thread(is_pdf, pdf_bytes):
+                    error_event = json.dumps({"step": "error", "status": "error", "error": NOT_A_PDF_MESSAGE})
+                    yield f"data: {error_event}\n\n"
+                    return
+
+                try:
                     # Run blocking I/O in thread pool
-                    pdf_bytes = await asyncio.to_thread(download_blob_with_managed_identity, blob_url)
-                    if len(pdf_bytes) > MAX_PDF_SIZE_BYTES:
-                        error_event = json.dumps(
-                            {
-                                "step": "error",
-                                "status": "error",
-                                "error": f"PDF file too large ({len(pdf_bytes) / 1024 / 1024:.1f}MB). Maximum size is {MAX_PDF_SIZE_BYTES / 1024 / 1024}MB",
-                            }
-                        )
-                        yield f"data: {error_event}\n\n"
-                        return
-                    azure_blob_url = blob_url
+                    azure_blob_url = await asyncio.to_thread(upload_blob_with_managed_identity, pdf_bytes, file_name)
+                except Exception as upload_error:
+                    logger.exception("Failed to upload PDF to Azure: %s", str(upload_error))
+                    error_event = json.dumps(
+                        {
+                            "step": "error",
+                            "status": "error",
+                            "error": "Failed to upload PDF to storage. Please try again or contact support.",
+                        }
+                    )
+                    yield f"data: {error_event}\n\n"
+                    return
             except Exception as e:
                 logger.exception("Failed to get PDF content: %s", str(e))
                 error_event = json.dumps({"step": "error", "status": "error", "error": "Failed to get PDF content"})
