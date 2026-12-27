@@ -1,6 +1,7 @@
 import type { Client } from "openapi-fetch";
 import { z } from "zod";
 import { entityRegistry } from "@/config/entityRegistry";
+import { ENTRY_TYPE_GUIDE, SEARCHABLE_TABLES } from "@/config/entryTypes";
 import type { paths } from "@/types/api-schema";
 
 type ColdApiClient = Pick<Client<paths>, "GET">;
@@ -12,6 +13,12 @@ const searchSchema = z.strictObject({
     .min(1)
     .max(1000)
     .describe("Search words, such as party autonomy or public policy"),
+  entryType: z
+    .enum(SEARCHABLE_TABLES)
+    .optional()
+    .describe(
+      "Only return this kind of record, named as in the sourceTable of a result. Other kinds cannot be searched; the entityPath of get_cold_record explains every kind and how to reach it",
+    ),
   jurisdiction: z
     .string()
     .max(200)
@@ -40,7 +47,7 @@ const searchSchema = z.strictObject({
 const recordSchema = z.strictObject({
   entityPath: z
     .enum(Object.keys(entityRegistry) as [string, ...string[]])
-    .describe("Entity section for the record"),
+    .describe(ENTRY_TYPE_GUIDE),
   coldId: z
     .string()
     .trim()
@@ -67,14 +74,15 @@ const guideSchema = z.strictObject({
 export const searchColdTool = {
   name: "search_cold",
   description:
-    "Search the Choice of Law Dataverse for court decisions, legal instruments, literature, arbitral materials, and jurisdiction answers. Returns structured records and the total match count.",
+    "Search the Choice of Law Dataverse for court decisions, legal instruments, literature, arbitral awards and rules, and jurisdiction answers, all together or one kind at a time. Returns structured records and the total match count.",
   schema: searchSchema,
   request(client: ColdApiClient, input: z.output<typeof searchSchema>) {
-    const { query, jurisdiction, theme, page, pageSize } = input;
+    const { query, entryType, jurisdiction, theme, page, pageSize } = input;
     return client.GET("/search/", {
       params: {
         query: {
           search_string: query,
+          tables: entryType ? [entryType] : undefined,
           jurisdictions: jurisdiction ? [jurisdiction] : undefined,
           themes: theme ? [theme] : undefined,
           page,
@@ -88,7 +96,7 @@ export const searchColdTool = {
 export const getColdRecordTool = {
   name: "get_cold_record",
   description:
-    "Retrieve a CoLD record and its related entities as structured data. Use an entity section and a CoLD identifier found in search results.",
+    "Retrieve a CoLD record and its related entities as structured data. Use the entity section that matches a search result's sourceTable, and its coldId. Records that search does not return, such as jurisdictions and legal provisions, open by ID; see entityPath.",
   schema: recordSchema,
   request(client: ColdApiClient, input: z.output<typeof recordSchema>) {
     const { entityPath, coldId } = input;

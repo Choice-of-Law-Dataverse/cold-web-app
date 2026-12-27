@@ -124,7 +124,7 @@ The full-table endpoint also accepts repeatable `filter=column:value` parameters
 
 ### Access for AI Assistants
 
-CoLD runs a [Model Context Protocol](https://modelcontextprotocol.io) server at `https://cold.global/mcp`. Add that address to an assistant that supports remote MCP servers over Streamable HTTP; no account or key is needed. It offers read-only tools: `search_cold` searches the database, `get_cold_record` returns a record with its related entities, and `read_cold_guide` returns the [glossary](/learn/glossary) or the [methodology](/learn/methodology).
+CoLD runs a [Model Context Protocol](https://modelcontextprotocol.io) server at `https://cold.global/mcp`. Add that address to an assistant that supports remote MCP servers over Streamable HTTP; no account or key is needed. It offers read-only tools: `search_cold` searches the database, optionally for one kind of record, `get_cold_record` returns a record with its related entities, and `read_cold_guide` returns the [glossary](/learn/glossary) or the [methodology](/learn/methodology).
 
 Every page is also available as Markdown by adding `.md` to its path, for example `https://cold.global/jurisdiction/CHE.md`. The [Agent Skills index](https://cold.global/.well-known/agent-skills/index.json) lists instructions that teach an assistant how to research and cite CoLD.
 

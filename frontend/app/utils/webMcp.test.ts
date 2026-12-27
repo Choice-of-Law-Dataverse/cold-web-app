@@ -114,6 +114,7 @@ describe("WebMCP", () => {
     const { tool, get } = setup();
     const result = await tool("search_cold").execute({
       query: " party autonomy ",
+      entryType: "Court Decisions",
       jurisdiction: "Switzerland",
       theme: "Public policy",
       page: 2,
@@ -123,6 +124,7 @@ describe("WebMCP", () => {
       params: {
         query: {
           search_string: "party autonomy",
+          tables: ["Court Decisions"],
           jurisdictions: ["Switzerland"],
           themes: ["Public policy"],
           page: 2,
@@ -137,6 +139,7 @@ describe("WebMCP", () => {
     const { tool, get } = setup();
     for (const input of [
       { query: " " },
+      { query: "law", entryType: "Jurisdictions" },
       { query: "law", page: 0 },
       { query: "law", pageSize: 101 },
     ]) {

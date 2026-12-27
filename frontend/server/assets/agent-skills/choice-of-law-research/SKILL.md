@@ -31,6 +31,12 @@ GET https://api.cold.global/api/v1/search/?search_string=party%20autonomy&jurisd
 concluding that something is not covered. If a search returns nothing, try a
 broader or synonymous term, such as "freedom of choice" for "party autonomy".
 
+Add `tables`, such as `tables=Court%20Decisions`, to search one kind of record;
+in `search_cold` the filter is `entryType`. Search never returns jurisdictions,
+legal provisions, arbitral institutions or specialists. Open a jurisdiction by
+its three-letter code, such as `table=Jurisdictions&id=CHE`, and find the IDs of
+the others in the `relations` of the records they belong to.
+
 ## Read a Record in Full
 
 Search results are summaries. Before relying on one, fetch the record using the

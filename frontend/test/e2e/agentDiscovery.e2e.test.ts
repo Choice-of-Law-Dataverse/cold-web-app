@@ -53,28 +53,57 @@ describe("Markdown pages", () => {
   });
 });
 
+async function callMcp(method: string, params?: Record<string, unknown>) {
+  const response = await fetch(new URL("/mcp", host), {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()).result;
+}
+
+async function callTool(name: string, args: Record<string, unknown>) {
+  const result = await callMcp("tools/call", { name, arguments: args });
+  const text: string = result.content[0].text;
+  expect(result.isError, text).toBeFalsy();
+  return text;
+}
+
 describe("MCP server", () => {
   it.each([
     ["glossary", "## Party autonomy"],
     ["methodology", "## Questionnaire"],
   ])("returns the %s as Markdown", async (guide, heading) => {
-    const response = await fetch(new URL("/mcp", host), {
-      method: "POST",
-      headers: {
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "read_cold_guide", arguments: { guide } },
-      }),
-    });
-    expect(response.status).toBe(200);
-    const body = await response.text();
-    expect(body).toContain(heading);
-    expect(body).not.toContain('"isError":true');
+    expect(await callTool("read_cold_guide", { guide })).toContain(heading);
+  });
+
+  it("describes entry types that can be searched and opened as stated", async () => {
+    const { tools } = await callMcp("tools/list");
+    const input = (name: string) =>
+      tools.find((tool: { name: string }) => tool.name === name).inputSchema
+        .properties;
+
+    for (const entryType of input("search_cold").entryType.enum) {
+      const text = await callTool("search_cold", {
+        query: "international",
+        entryType,
+        pageSize: 1,
+      });
+      expect(JSON.parse(text).results[0]?.sourceTable).toBe(entryType);
+    }
+
+    const { entityPath } = input("get_cold_record");
+    const examples = [
+      ...entityPath.description.matchAll(/^- (\S+) \(.+?, e\.g\. (.+?)\): /gm),
+    ];
+    expect(examples).toHaveLength(entityPath.enum.length);
+    for (const [, path, coldId] of examples) {
+      await callTool("get_cold_record", { entityPath: path, coldId });
+    }
   });
 });
 
