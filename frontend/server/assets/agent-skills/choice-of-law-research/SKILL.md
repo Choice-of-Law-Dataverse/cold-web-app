@@ -12,7 +12,7 @@ commercial contracts. Reading it needs no account or API key.
 ## Choose How to Connect
 
 - **MCP**: connect to `https://cold.global/mcp` (Streamable HTTP) and use
-  `search_cold` and `get_cold_record`.
+  `search_cold`, `get_cold_record` and `read_cold_guide`.
 - **HTTP**: call the JSON API at `https://api.cold.global/api/v1`. Its OpenAPI
   description is at `https://api.cold.global/api/v1/openapi.json`.
 - **Pages**: append `.md` to the path of a `https://cold.global` page to read it
@@ -41,6 +41,15 @@ GET https://api.cold.global/api/v1/search/details?table=Court%20Decisions&id=CD-
 ```
 
 The response includes related records, such as the provisions a decision applies.
+
+## Check Terms and Methodology
+
+The glossary defines the private international law terms CoLD uses, such as
+"dépeçage" and "tacit choice". The methodology explains how the data is produced
+and lists the questionnaire behind the jurisdiction answers. Read them with
+`read_cold_guide`, or at `https://cold.global/learn/glossary.md` and
+`https://cold.global/learn/methodology.md`, before defining a term or explaining
+where an answer comes from.
 
 ## Answer and Cite
 

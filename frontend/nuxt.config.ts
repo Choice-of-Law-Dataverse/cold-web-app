@@ -246,7 +246,7 @@ export default defineNuxtConfig({
     autoImports: false,
     browserRedirect: "/learn/technical-documentation",
     instructions:
-      "Use search_cold to find records, then get_cold_record with the coldId of a result to read it in full. Cite records by their cold.global page and credit the Choice of Law Dataverse (CC BY 4.0). CoLD is a research database, not legal advice.",
+      "Use search_cold to find records, then get_cold_record with the coldId of a result to read it in full. Use read_cold_guide for the glossary, which defines the terms CoLD uses, and for the methodology, which explains how its data is produced. Cite records by their cold.global page and credit the Choice of Law Dataverse (CC BY 4.0). CoLD is a research database, not legal advice.",
   },
   runtimeConfig: {
     apiBaseUrl: process.env.NUXT_API_BASE_URL,

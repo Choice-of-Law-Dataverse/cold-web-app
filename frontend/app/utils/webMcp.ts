@@ -7,7 +7,11 @@ import {
 import type { useApiClient } from "@/composables/useApiClient";
 import { entityRegistry } from "@/config/entityRegistry";
 import { toApiError } from "@/utils/apiError";
-import { getColdRecordTool, searchColdTool } from "@/utils/coldReadTools";
+import {
+  getColdRecordTool,
+  readColdGuideTool,
+  searchColdTool,
+} from "@/utils/coldReadTools";
 
 export interface WebMcpTool {
   name: string;
@@ -91,6 +95,18 @@ export function createWebMcpTools(
         );
         if (error) throw toApiError(error, "Failed to load CoLD record");
         return data;
+      },
+    },
+    {
+      name: readColdGuideTool.name,
+      description: readColdGuideTool.description,
+      inputSchema: z.toJSONSchema(readColdGuideTool.schema),
+      annotations: { readOnlyHint: true },
+      async execute(input) {
+        return readColdGuideTool.request(
+          (path) => fetch(path),
+          readColdGuideTool.schema.parse(input),
+        );
       },
     },
     {

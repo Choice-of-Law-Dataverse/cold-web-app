@@ -53,6 +53,31 @@ describe("Markdown pages", () => {
   });
 });
 
+describe("MCP server", () => {
+  it.each([
+    ["glossary", "## Party autonomy"],
+    ["methodology", "## Questionnaire"],
+  ])("returns the %s as Markdown", async (guide, heading) => {
+    const response = await fetch(new URL("/mcp", host), {
+      method: "POST",
+      headers: {
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "read_cold_guide", arguments: { guide } },
+      }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain(heading);
+    expect(body).not.toContain('"isError":true');
+  });
+});
+
 describe("Agent Skills discovery", () => {
   it("serves the exact bytes the index advertises", async () => {
     const index = await (await fetch(new URL("index.json", skills))).json();

@@ -51,6 +51,14 @@ const recordSchema = z.strictObject({
     ),
 });
 
+const guideSchema = z.strictObject({
+  guide: z
+    .enum(["glossary", "methodology"])
+    .describe(
+      "glossary defines the private international law terms CoLD uses; methodology explains how CoLD collects its data and lists the questionnaire behind the jurisdiction answers",
+    ),
+});
+
 /**
  * Read-only CoLD tools offered both in the browser through WebMCP and to remote
  * clients through the MCP server, so the two never describe or query the
@@ -95,5 +103,24 @@ export const getColdRecordTool = {
     return client.GET("/search/details", {
       params: { query: { table, id: coldId } },
     });
+  },
+};
+
+/**
+ * Reads the Markdown version of a published page, so an agent gets the same
+ * text as a reader and there is no second copy to keep up to date.
+ */
+export const readColdGuideTool = {
+  name: "read_cold_guide",
+  description:
+    "Read the CoLD glossary or methodology in full as Markdown. Use the glossary to define a term such as party autonomy, dépeçage, or tacit choice, and the methodology to explain how CoLD produces its data or what its questionnaire asks.",
+  schema: guideSchema,
+  async request(
+    fetchPage: (path: string) => Promise<Response>,
+    { guide }: z.output<typeof guideSchema>,
+  ) {
+    const response = await fetchPage(`/learn/${guide}.md`);
+    if (!response.ok) throw new Error(`The CoLD ${guide} is unavailable.`);
+    return response.text();
   },
 };
