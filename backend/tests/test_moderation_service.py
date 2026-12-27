@@ -35,6 +35,7 @@ from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.suggestion_approval import AnalysisChangedError, CreatedCourtDecision, FieldSelection
 from app.services.suggestions import (
+    AnalysisSubmittedError,
     PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
@@ -161,6 +162,30 @@ class TestCaseAnalyzerDecisions:
 
         with pytest.raises(SuggestionAlreadyModeratedError, match="already approved"):
             _service_with(table).set_submitted_data(1, {"abstract": "late edit"})
+
+    @pytest.mark.parametrize("submitted", ["pending", "approved", "rejected"])
+    def test_an_analysis_run_cannot_reopen_a_submitted_draft(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], submitted: str
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status=submitted)
+
+        for progress in ("analyzing", "completed", "failed"):
+            with pytest.raises(AnalysisSubmittedError, match=submitted):
+                _service_with(table).update_moderation_status(1, progress)
+
+        assert _row(engine, table)["moderation_status"] == submitted
+
+    @pytest.mark.parametrize("current", [None, "draft", "analyzing", "completed", "failed"])
+    def test_an_open_draft_can_be_analyzed_again(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], current: str | None
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status=current)
+
+        _service_with(table).update_moderation_status(1, "analyzing")
+
+        assert _row(engine, table)["moderation_status"] == "analyzing"
 
     @pytest.mark.parametrize("endpoint", [submit_for_approval, delete_suggestion])
     def test_waiting_for_an_update_does_not_block_other_requests(self, endpoint: Callable[..., Any]) -> None:

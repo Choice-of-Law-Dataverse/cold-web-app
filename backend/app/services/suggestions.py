@@ -15,6 +15,7 @@ from app.services.db_manager import suggestions_db_manager
 from app.services.suggestions_schema import SUGGESTION_TABLES, entity_feedback
 
 TERMINAL_STATUSES = frozenset({"approved", "rejected"})
+SUBMITTED_STATUSES = TERMINAL_STATUSES | {"pending"}
 
 
 class SuggestionNotFoundError(LookupError):
@@ -26,6 +27,14 @@ class SuggestionAlreadyModeratedError(Exception):
 
     def __init__(self, status: str) -> None:
         super().__init__(f"Suggestion already {status}")
+        self.status = status
+
+
+class AnalysisSubmittedError(Exception):
+    """Raised when an analysis run would change a case analysis that was already submitted for moderation."""
+
+    def __init__(self, status: str) -> None:
+        super().__init__(f"Draft already submitted for moderation (status: {status})")
         self.status = status
 
 
@@ -1081,17 +1090,20 @@ class SuggestionService:
         draft_id: int,
         status: str,
     ) -> None:
-        """
-        Update just the moderation_status column.
+        """Record the progress of an analysis run: 'draft', 'analyzing', 'completed' or 'failed'.
 
-        Valid statuses: 'draft', 'analyzing', 'completed', 'pending', 'approved', 'rejected', 'failed'
+        Raises:
+            AnalysisSubmittedError: the analysis was submitted for moderation, so its status belongs to the moderators.
         """
-        valid_statuses = {"draft", "analyzing", "completed", "pending", "approved", "rejected", "failed"}
+        valid_statuses = {"draft", "analyzing", "completed", "failed"}
         if status not in valid_statuses:
             raise ValueError(f"Invalid status '{status}'. Must be one of: {valid_statuses}")
 
         target = self.tables["case_analyzer"]
         with suggestions_db_manager.get_session() as session:
+            current = session.scalar(sa.select(target.c.moderation_status).where(target.c.id == draft_id).with_for_update())
+            if current in SUBMITTED_STATUSES:
+                raise AnalysisSubmittedError(current)
             upd = sa.update(target).where(target.c.id == draft_id).values(moderation_status=status)
             session.execute(upd)
             session.commit()

@@ -25,6 +25,7 @@ from app.schemas.case_analyzer import (
     SubmitForApprovalRequest,
     UploadDocumentRequest,
 )
+from app.services.suggestions import AnalysisSubmittedError
 
 
 def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
@@ -235,6 +236,56 @@ async def test_owner_recovers_and_submits_a_draft_without_stored_error_text() ->
 
     assert recovered.analyzer_data == {"abstract": {"abstract": "Text"}}
     service.set_submitted_data.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "approved", "rejected"])
+@pytest.mark.parametrize("resume", [True, False])
+async def test_a_submitted_draft_is_not_analyzed_again(status: str, resume: bool) -> None:
+    service = MagicMock()
+    service.get_case_analyzer_full.return_value = {
+        "id": 7,
+        "user_email": "owner@example.com",
+        "moderation_status": status,
+        "data": {"pdf_url": "https://storage.example/decision.pdf"},
+    }
+
+    with pytest.raises(HTTPException) as exc_info:
+        await analyze_document(
+            ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=resume),
+            user=OWNER,
+            service=service,
+        )
+
+    assert exc_info.value.status_code == 400
+    assert status in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_a_draft_submitted_while_its_document_loads_is_not_analyzed() -> None:
+    service = MagicMock()
+    service.get_case_analyzer_full.return_value = {
+        "id": 7,
+        "user_email": "owner@example.com",
+        "moderation_status": "completed",
+        "data": {"pdf_url": "https://storage.example/decision.pdf"},
+    }
+    service.update_moderation_status.side_effect = AnalysisSubmittedError("pending")
+
+    with (
+        patch("app.routes.case_analyzer.analyze_case_streaming") as analysis,
+        patch("app.routes.case_analyzer.get_text_from_blob", return_value="Decision text"),
+    ):
+        response = await analyze_document(
+            ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
+            user=OWNER,
+            service=service,
+        )
+        body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+    assert "already submitted" in body
+    analysis.assert_not_called()
+    service.clear_analyzer_steps.assert_not_called()
 
 
 @pytest.mark.asyncio

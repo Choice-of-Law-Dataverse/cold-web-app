@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.4"
+    "version": "1.6.0"
   },
   "paths": {
     "/search/": {
@@ -623,7 +623,7 @@
       "post": {
         "tags": ["Case Analyzer"],
         "summary": "Run full AI-powered case analysis",
-        "description": "Trigger the full analysis workflow on an uploaded draft. The system runs multiple LLM-powered extraction steps; jurisdiction detection and choice-of-law section extraction run concurrently as stage 1, then the dependent steps fan out:\n\n- **Jurisdiction detection** (parallel with col_section, unless `jurisdiction` is provided in the body as a user override from the Review & Submit screen)\n- **Choice-of-law section** extraction\n- **Theme** classification\n- **Case citation** extraction\n- **Relevant facts** extraction\n- **PIL provisions** extraction\n- **Choice-of-law issue** extraction\n- **Court's position** extraction\n- **Obiter dicta** and **dissenting opinions** (common-law and Indian decisions only)\n- **Abstract** generation\n\nReturns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). Requires authentication.",
+        "description": "Trigger the full analysis workflow on an uploaded draft. The system runs multiple LLM-powered extraction steps; jurisdiction detection and choice-of-law section extraction run concurrently as stage 1, then the dependent steps fan out:\n\n- **Jurisdiction detection** (parallel with col_section, unless `jurisdiction` is provided in the body as a user override from the Review & Submit screen)\n- **Choice-of-law section** extraction\n- **Theme** classification\n- **Case citation** extraction\n- **Relevant facts** extraction\n- **PIL provisions** extraction\n- **Choice-of-law issue** extraction\n- **Court's position** extraction\n- **Obiter dicta** and **dissenting opinions** (common-law and Indian decisions only)\n- **Abstract** generation\n\nReturns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). A draft that was submitted for moderation cannot be analyzed again. Requires authentication.",
         "operationId": "analyze_document_api_v1_case_analyzer_analyze_post",
         "parameters": [
           {
@@ -664,6 +664,9 @@
               },
               "text/event-stream": {}
             }
+          },
+          "400": {
+            "description": "Draft already submitted for moderation."
           },
           "422": {
             "description": "Validation Error",

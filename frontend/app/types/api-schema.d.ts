@@ -144,7 +144,7 @@ export interface paths {
      *     - **Obiter dicta** and **dissenting opinions** (common-law and Indian decisions only)
      *     - **Abstract** generation
      *
-     *     Returns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). Requires authentication.
+     *     Returns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). A draft that was submitted for moderation cannot be analyzed again. Requires authentication.
      */
     post: operations["analyze_document_api_v1_case_analyzer_analyze_post"];
     delete?: never;
@@ -3755,6 +3755,13 @@ export interface operations {
           "application/json": unknown;
           "text/event-stream": unknown;
         };
+      };
+      /** @description Draft already submitted for moderation. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

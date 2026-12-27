@@ -32,7 +32,13 @@ from app.services.azure_storage import (
     get_text_from_blob,
     upload_blob_with_managed_identity,
 )
-from app.services.suggestions import PendingDecisionUpdateError, SuggestionAlreadyModeratedError, SuggestionService
+from app.services.suggestions import (
+    SUBMITTED_STATUSES,
+    AnalysisSubmittedError,
+    PendingDecisionUpdateError,
+    SuggestionAlreadyModeratedError,
+    SuggestionService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -248,6 +254,7 @@ async def upload_document(
         "Returns a **Server-Sent Events (SSE)** stream with each step's result as it completes. "
         "The draft is updated in the database after each step for crash recovery. "
         "Set `resume=true` to skip already-completed steps (e.g. after a network interruption). "
+        "A draft that was submitted for moderation cannot be analyzed again. "
         "Requires authentication."
     ),
     responses={
@@ -255,6 +262,7 @@ async def upload_document(
             "description": "SSE stream of analysis steps. Final event has `analysis_complete` status.",
             "content": {"text/event-stream": {}},
         },
+        400: {"description": "Draft already submitted for moderation."},
     },
 )
 async def analyze_document(
@@ -269,6 +277,10 @@ async def analyze_document(
         raise HTTPException(status_code=404, detail="Draft not found")
 
     _require_draft_owner(record, user, draft_id, "analyze")
+
+    current_status = record.get("moderation_status")
+    if current_status in SUBMITTED_STATUSES:
+        raise HTTPException(status_code=400, detail=str(AnalysisSubmittedError(current_status)))
 
     jurisdiction_override: JurisdictionOutput | None = None
     if body.jurisdiction is not None:
@@ -337,6 +349,9 @@ async def analyze_document(
                         "jurisdiction",
                         {**jurisdiction_override.model_dump(), "user_confirmed": body.jurisdiction_confirmed},
                     )
+            except AnalysisSubmittedError as e:
+                yield f"data: {json.dumps({'step': 'error', 'status': 'error', 'error': str(e)})}\n\n"
+                return
             except Exception as e:
                 logger.exception("Failed to prepare draft state in database: %s", str(e))
 
@@ -497,7 +512,7 @@ def submit_for_approval(
 
         # Check that the draft is in a submittable state
         current_status = record.get("moderation_status")
-        if current_status in {"pending", "approved", "rejected"}:
+        if current_status in SUBMITTED_STATUSES:
             logger.warning(
                 "Draft %d already submitted (status: %s)",
                 body.draft_id,
@@ -572,7 +587,7 @@ async def get_draft_for_recovery(
 
     # Check status - don't allow recovery of already-submitted drafts
     status = record.get("moderation_status")
-    if status in {"pending", "approved", "rejected"}:
+    if status in SUBMITTED_STATUSES:
         raise HTTPException(
             status_code=400,
             detail=f"Draft already submitted (status: {status}). Cannot recover.",
