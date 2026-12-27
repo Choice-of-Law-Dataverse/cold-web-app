@@ -327,6 +327,38 @@ class TestCreateFromChosenFields:
         assert nocodb.created == []
         assert _row(*case_analyzer_table)["moderation_status"] == "pending"
 
+    @pytest.mark.parametrize(
+        ("fields", "position"),
+        [
+            (["Court's Position"], "Held."),
+            (["Court's Position", "Court's Position (Dissenting Opinions)"], "Held.\n\nDissenting Opinions: Dissent."),
+            (["Court's Position (Obiter Dicta)"], "Obiter Dicta: Aside."),
+            (None, "Held.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent."),
+        ],
+    )
+    def test_opinions_are_chosen_apart_from_the_position(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], fields: list[str] | None, position: str
+    ) -> None:
+        _insert_analysis(
+            *case_analyzer_table,
+            submitted_data={
+                "courts_position": "Held.",
+                "obiter_dicta": "Aside.",
+                "dissenting_opinions": "Dissent.",
+                "jurisdiction": "India",
+            },
+        )
+        nocodb = FakeNocoDB()
+        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+
+        if fields is None:
+            moderation.approve(CASE_ANALYZER, 1, MODERATOR)
+        else:
+            version = moderation.preview_court_decision(1).version
+            moderation.create_court_decision(1, FieldSelection(fields, version), MODERATOR)
+
+        assert nocodb.created == [{"Court's Position": position}]
+
     def test_an_edit_after_the_preview_is_not_published(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         self._insert(case_analyzer_table)
         nocodb = self.UploadingNocoDB()

@@ -1354,11 +1354,11 @@ export interface components {
     };
     /** CourtDecisionFieldChange */
     CourtDecisionFieldChange: {
-      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'). */
+      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)'). */
       field: string;
       /** @description Value the record has now, or null when it is empty. */
       current: string | null;
-      /** @description Value the record gets when this field is chosen. */
+      /** @description Value the record gets when this field is chosen. A part is added to the Court's Position. */
       proposed: string;
     };
     /** CourtDecisionMatch */
@@ -2747,7 +2747,7 @@ export interface components {
     };
     /** NewCourtDecisionField */
     NewCourtDecisionField: {
-      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'). */
+      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)'). */
       field: string;
       /** @description Value the new court decision gets when this field is chosen. */
       value: string;

@@ -28,17 +28,25 @@ from app.services.suggestions import SuggestionService
 
 logger = logging.getLogger(__name__)
 
+COURTS_POSITION_FIELD = "Court's Position"
+OBITER_DICTA_FIELD = f"{COURTS_POSITION_FIELD} (Obiter Dicta)"
+DISSENTING_OPINIONS_FIELD = f"{COURTS_POSITION_FIELD} (Dissenting Opinions)"
 JURISDICTIONS_FIELD = "Jurisdictions"
 PDF_FIELD = "Official Source (PDF)"
+
+OPINION_LABELS = {OBITER_DICTA_FIELD: "Obiter Dicta", DISSENTING_OPINIONS_FIELD: "Dissenting Opinions"}
+"""Parts of an analysis that a moderator chooses separately -> how each is introduced within the Court's Position."""
 
 NOCO_API_FIELD_TITLES = {
     "Case_Citation": "Case Citation",
     "Choice_of_Law_Issue": "Choice of Law Issue",
-    "Court_s_Position": "Court's Position",
+    "Court_s_Position": COURTS_POSITION_FIELD,
     "Date_of_Judgment": "Date of Judgment",
     "Internal_Notes": "Internal Notes",
     "PIL_Provisions": "PIL Provisions",
     "Relevant_Facts": "Relevant Facts",
+    "obiter_dicta": OBITER_DICTA_FIELD,
+    "dissenting_opinions": DISSENTING_OPINIONS_FIELD,
 }
 
 DECISION_DATE_KEYS = (
@@ -156,19 +164,14 @@ def is_new_submitted_data_format(payload: Any) -> bool:
     return ("abstract" in payload or "courts_position" in payload or "legal_provisions" in payload) and "data" not in payload
 
 
-def _courts_position(position: Any, obiter: Any, dissent: Any, *, include_opinions: bool) -> Any:
-    if not include_opinions:
-        return position
-    parts: list[str] = []
-    for field, label, value in (
-        ("courts_position", "", position),
-        ("obiter_dicta", "Obiter Dicta: ", obiter),
-        ("dissenting_opinions", "Dissenting Opinions: ", dissent),
-    ):
-        text = str(plain_text(field, value) or "").strip()
-        if text:
-            parts.append(f"{label}{text}")
-    return "\n\n".join(parts) or None
+def merge_opinions(values: dict[str, Any]) -> dict[str, Any]:
+    """Return the fields as NocoDB stores them: obiter dicta and dissenting opinions within the Court's Position."""
+    opinions = [f"{label}: {str(values[title]).strip()}" for title, label in OPINION_LABELS.items() if values.get(title)]
+    merged = {title: value for title, value in values.items() if title not in OPINION_LABELS}
+    if opinions:
+        position = str(values.get(COURTS_POSITION_FIELD) or "").strip()
+        merged[COURTS_POSITION_FIELD] = "\n\n".join([position, *opinions] if position else opinions)
+    return merged
 
 
 def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
@@ -254,15 +257,11 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["pil_provisions"] = submitted_data.get("legal_provisions")  # New format uses 'legal_provisions'
     result["choice_of_law_issue"] = submitted_data.get("choice_of_law_issue")
 
-    # Court's Position - check if common law for assembly
+    result["courts_position"] = submitted_data.get("courts_position")
     is_common_law = "common" in (jurisdiction_type or "").lower()
-
-    result["courts_position"] = _courts_position(
-        submitted_data.get("courts_position"),
-        submitted_data.get("obiter_dicta"),
-        submitted_data.get("dissenting_opinions"),
-        include_opinions=is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]),
-    )
+    if is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]):
+        result["obiter_dicta"] = submitted_data.get("obiter_dicta")
+        result["dissenting_opinions"] = submitted_data.get("dissenting_opinions")
 
     # Preserve raw data
     result["raw_data"] = submitted_data.get("raw_data")
@@ -299,9 +298,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
     - Jurisdiction Type -> jurisdiction(_edited)
     - Choice of Law Section(s) -> last item of col_section(_edited)
     - Theme -> last item of classification(_edited)
-    - Court's Position ->
-        * Civil law: courts_position_edited
-        * Common law: concat of courts_position_edited, obiter_dicta_edited, dissenting_opinions_edited
+    - Obiter dicta and dissenting opinions are kept for common law only
     """
     if not isinstance(raw, dict):
         raw = {}
@@ -380,7 +377,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         "col_issue",
     )
 
-    # Determine common vs civil law for Court's Position assembly
+    # Determine common vs civil law, which decides whether opinions are kept
     is_common_law_raw = pref("is_common_law_edited", "is_common_law", "common_law_edited", "common_law")
     is_common_law: bool | None = None
     if isinstance(is_common_law_raw, bool):
@@ -402,12 +399,10 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         elif "civil" in jt:
             is_common_law = False
 
-    result["courts_position"] = _courts_position(
-        pref("courts_position_edited", "courts_position"),
-        pref("obiter_dicta_edited", "obiter_dicta"),
-        pref("dissenting_opinions_edited", "dissenting_opinions"),
-        include_opinions=is_common_law is True or requires_common_law_steps(None, result["jurisdiction"]),
-    )
+    result["courts_position"] = pref("courts_position_edited", "courts_position")
+    if is_common_law is True or requires_common_law_steps(None, result["jurisdiction"]):
+        result["obiter_dicta"] = pref("obiter_dicta_edited", "obiter_dicta")
+        result["dissenting_opinions"] = pref("dissenting_opinions_edited", "dissenting_opinions")
 
     # Preserve raw analyzer output for copy/paste
     try:
@@ -452,7 +447,7 @@ def prepare_nocodb_data(
     writer: MainDBWriter,
     court_decision_data: dict[str, Any],
 ) -> dict[str, Any]:
-    """Map snake_case keys to NocoDB column names (PascalCase)."""
+    """Name the values by the fields a moderator chooses from; `merge_opinions` turns them into NocoDB's own."""
     column_mapping = writer.COLUMN_MAPPINGS.get("Court_Decisions", {})
     nocodb_data: dict[str, Any] = {}
 
@@ -603,7 +598,7 @@ class FieldSelection:
 
 @dataclass(frozen=True)
 class NewCourtDecision:
-    """The court decision a case analysis would create, with its fields named by their NocoDB titles."""
+    """The court decision a case analysis would create, by the fields a moderator chooses from."""
 
     values: dict[str, Any]
     jurisdiction: Any = None
@@ -685,7 +680,7 @@ def approve_case_analyzer(
         decision = decision.select(selection)
 
     jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, {"jurisdiction": decision.jurisdiction})
-    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, decision.values)
+    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, merge_opinions(decision.values))
     merged_id = created_record.get("id") or created_record.get("Id")
 
     if not merged_id:

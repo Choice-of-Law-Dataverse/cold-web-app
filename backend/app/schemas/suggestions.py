@@ -285,9 +285,15 @@ class CaseAnalyzerSuggestion(BaseModel):
 class CourtDecisionFieldChange(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
 
-    field: str = Field(..., description="Field name, as shown in NocoDB (e.g. 'Abstract').")
+    field: str = Field(
+        ...,
+        description="Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position "
+        "(e.g. 'Court's Position (Obiter Dicta)').",
+    )
     current: str | None = Field(..., description="Value the record has now, or null when it is empty.")
-    proposed: str = Field(..., description="Value the record gets when this field is chosen.")
+    proposed: str = Field(
+        ..., description="Value the record gets when this field is chosen. A part is added to the Court's Position."
+    )
 
 
 class PendingCourtDecisionUpdate(BaseModel):
@@ -334,7 +340,11 @@ class CourtDecisionComparisonResponse(BaseModel):
 class NewCourtDecisionField(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
-    field: str = Field(..., description="Field name, as shown in NocoDB (e.g. 'Abstract').")
+    field: str = Field(
+        ...,
+        description="Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position "
+        "(e.g. 'Court's Position (Obiter Dicta)').",
+    )
     value: str = Field(..., description="Value the new court decision gets when this field is chosen.")
 
 

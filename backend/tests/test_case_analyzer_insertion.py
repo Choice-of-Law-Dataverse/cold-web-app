@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from app.services.moderation_writer import MainDBWriter
 from app.services.suggestion_approval import (
     StructuredDataError,
+    merge_opinions,
     normalize_case_analyzer_payload,
     normalize_for_approval,
     prepare_nocodb_data,
@@ -284,7 +285,7 @@ class TestCaseCitation:
     @pytest.mark.parametrize(("country", "expected"), [("India", "Held.\n\nObiter Dicta: Aside."), ("France", "Held.")])
     def test_legacy_position_uses_same_opinion_rules(self, country: str, expected: str):
         payload = _old_format(precise_jurisdiction=country, courts_position_edited="Held.", obiter_dicta_edited="Aside.")
-        assert normalize_case_analyzer_payload(payload, {})["courts_position"] == expected
+        assert merge_opinions(_nocodb_data_for(payload))["Court's Position"] == expected
 
     @pytest.mark.parametrize(
         ("payload", "expected"),
@@ -351,7 +352,9 @@ class TestUnsubmittedAnalysis:
             "relevant_facts": "Facts.",
             "pil_provisions": "Art. 3, Art. 4",
             "choice_of_law_issue": "Issue?",
-            "courts_position": "Position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent.",
+            "courts_position": "Position.",
+            "obiter_dicta": "Aside.",
+            "dissenting_opinions": "Dissent.",
             "quote": "First passage.\n\nSecond passage.",
             "jurisdiction": "Australia",
             "internal_notes": (
@@ -362,7 +365,15 @@ class TestUnsubmittedAnalysis:
     def test_indian_decisions_keep_obiter_dicta(self):
         india = {"legal_system_type": "Indian jurisdiction", "precise_jurisdiction": "India"}
 
-        assert "Obiter Dicta: Aside." in _approved_data_for(_step_results(jurisdiction=india))["courts_position"]
+        assert _approved_data_for(_step_results(jurisdiction=india))["obiter_dicta"] == "Aside."
+
+    def test_civil_law_decisions_have_no_opinions(self):
+        france = {"legal_system_type": "Civil-law jurisdiction", "precise_jurisdiction": "France"}
+
+        data = _approved_data_for(_step_results(jurisdiction=france))
+
+        assert data["courts_position"] == "Position."
+        assert not {"obiter_dicta", "dissenting_opinions"} & data.keys()
 
     def test_placeholders_are_not_published(self):
         payload = _step_results(

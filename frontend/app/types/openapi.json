@@ -6040,7 +6040,7 @@
         "properties": {
           "field": {
             "type": "string",
-            "description": "Field name, as shown in NocoDB (e.g. 'Abstract')."
+            "description": "Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)')."
           },
           "current": {
             "anyOf": [
@@ -6055,7 +6055,7 @@
           },
           "proposed": {
             "type": "string",
-            "description": "Value the record gets when this field is chosen."
+            "description": "Value the record gets when this field is chosen. A part is added to the Court's Position."
           }
         },
         "type": "object",
@@ -13110,7 +13110,7 @@
         "properties": {
           "field": {
             "type": "string",
-            "description": "Field name, as shown in NocoDB (e.g. 'Abstract')."
+            "description": "Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)')."
           },
           "value": {
             "type": "string",

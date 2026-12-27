@@ -142,6 +142,7 @@ class FakeSuggestions:
         self.committed = False
         self.abstract = "New abstract."
         self.decision_date: str | None = None
+        self.opinions: dict[str, Any] = {}
         self.locked: list[int] = []
         self.fail_final_commit = False
 
@@ -175,6 +176,7 @@ class FakeSuggestions:
                 "courts_position": "Generated position.",
                 "jurisdiction": "Australia",
                 "decision_date": self.decision_date,
+                **self.opinions,
             },
         }
 
@@ -533,6 +535,68 @@ class TestUpdate:
             )
 
         assert nocodb.updates == []
+
+
+class TestOpinions:
+    """Obiter dicta and dissenting opinions are chosen separately and written into the Court's Position."""
+
+    POSITION = "Court's Position"
+    OBITER = "Court's Position (Obiter Dicta)"
+    DISSENT = "Court's Position (Dissenting Opinions)"
+
+    def _update(self, current: str | None, fields: list[str]) -> tuple[FakeNocoDB, FakeSuggestions]:
+        nocodb = FakeNocoDB(**{self.POSITION: current})
+        suggestions = self._suggestions()
+        service = _moderation(nocodb, suggestions)
+        version = service.compare_with_court_decision(1, COLD_ID).version
+        service.update_court_decision(1, COLD_ID, fields, version, MODERATOR)
+        return nocodb, suggestions
+
+    @staticmethod
+    def _suggestions() -> FakeSuggestions:
+        suggestions = FakeSuggestions()
+        suggestions.opinions = {
+            "obiter_dicta": "Aside.",
+            "dissenting_opinions": "Dissent.",
+            "raw_data": {"jurisdiction": {"legal_system_type": "Common-law jurisdiction"}},
+        }
+        return suggestions
+
+    def _offered(self, current: str | None) -> list[FieldChange]:
+        nocodb = FakeNocoDB(**{self.POSITION: current})
+        changes = _moderation(nocodb, self._suggestions()).compare_with_court_decision(1, COLD_ID).changes
+        return [change for change in changes if change.field.startswith(self.POSITION)]
+
+    @pytest.mark.parametrize("current", [None, "Curated."])
+    def test_each_part_is_offered(self, current: str | None) -> None:
+        assert self._offered(current) == [
+            FieldChange(self.POSITION, current, "Generated position."),
+            FieldChange(self.OBITER, current, "Aside."),
+            FieldChange(self.DISSENT, current, "Dissent."),
+        ]
+
+    def test_nothing_is_offered_again_once_the_record_has_it(self) -> None:
+        assert self._offered("Generated position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent.") == []
+        assert self._offered("Curated.\n\nObiter Dicta: Aside.") == [
+            FieldChange(self.POSITION, "Curated.\n\nObiter Dicta: Aside.", "Generated position.\n\nObiter Dicta: Aside."),
+            FieldChange(self.DISSENT, "Curated.\n\nObiter Dicta: Aside.", "Dissent."),
+        ]
+
+    @pytest.mark.parametrize(
+        ("current", "fields", "written"),
+        [
+            ("Curated.", [POSITION], "Generated position."),
+            ("Curated.", [OBITER], "Curated.\n\nObiter Dicta: Aside."),
+            ("Curated.", [DISSENT, OBITER], "Curated.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent."),
+            ("Curated.", [POSITION, DISSENT], "Generated position.\n\nDissenting Opinions: Dissent."),
+            (None, [OBITER], "Obiter Dicta: Aside."),
+        ],
+    )
+    def test_writes_the_chosen_parts_as_one_field(self, current: str | None, fields: list[str], written: str) -> None:
+        nocodb, suggestions = self._update(current, fields)
+
+        assert nocodb.updates == [(RECORD_ID, {self.POSITION: written})]
+        assert suggestions.stored["updated_court_decision"]["previous_values"] == {self.POSITION: current}
 
 
 class TestOpeningAnAnalysis:
