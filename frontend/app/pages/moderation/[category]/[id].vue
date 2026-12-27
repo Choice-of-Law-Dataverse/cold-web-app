@@ -23,6 +23,19 @@
           </UBadge>
         </div>
       </div>
+      <UButton
+        v-if="suggestion?.submittedPdfName"
+        :to="`/api/proxy/suggestions/case-analyzer/${suggestionId}/pdf`"
+        external
+        target="_blank"
+        variant="outline"
+        color="primary"
+        icon="i-material-symbols:picture-as-pdf-outline"
+        :title="suggestion.submittedPdfName"
+        data-testid="open-pdf"
+      >
+        Open PDF
+      </UButton>
     </div>
 
     <div v-if="pending && !suggestion" class="flex justify-center py-16">
@@ -39,6 +52,31 @@
     />
 
     <div v-else-if="suggestion">
+      <UAlert
+        v-if="lastUpdateError && !isActionable"
+        class="mb-4"
+        color="error"
+        :title="lastUpdateError"
+      />
+      <CourtDecisionRecovery
+        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
+        :key="suggestion.pendingCourtDecision.operationId"
+        :pending="suggestion.pendingCourtDecision"
+        :suggestion-id="suggestionId"
+        @resolved="handleUpdated"
+        @returned="handleReturnedToReview"
+        @failed="refreshSuggestion()"
+      />
+      <CourtDecisionReviewPanel
+        v-else-if="isCaseAnalyzer && isActionable"
+        v-model:updating="updating"
+        :suggestion-id="suggestionId"
+        :citation="caseCitation"
+        :disabled="approving || rejecting || deleting"
+        @updated="handleSaved"
+        @failed="handleUpdateFailure"
+      />
+
       <div v-if="isEditSuggestion" class="edit-banner mb-6">
         <div class="flex items-center gap-2">
           <UIcon
@@ -125,35 +163,10 @@
         </div>
       </UCard>
 
-      <UAlert
-        v-if="lastUpdateError && !isActionable"
-        class="mb-4"
-        color="error"
-        :title="lastUpdateError"
-      />
-      <CourtDecisionRecovery
-        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
-        :key="suggestion.pendingCourtDecision.operationId"
-        :pending="suggestion.pendingCourtDecision"
-        :suggestion-id="suggestionId"
-        @resolved="handleUpdated"
-        @returned="handleReturnedToReview"
-        @failed="refreshSuggestion()"
-      />
-      <CourtDecisionUpdatePanel
-        v-else-if="isCaseAnalyzer && isActionable"
-        v-model:updating="updating"
-        :suggestion-id="suggestionId"
-        :citation="caseCitation"
-        :disabled="approving || rejecting || deleting"
-        @updated="handleUpdated"
-        @failed="handleUpdateFailure"
-      />
-
       <div v-if="!suggestion.pendingCourtDecision" class="action-bar">
         <template v-if="isActionable">
           <UButton
-            v-if="!isEditSuggestion"
+            v-if="!isEditSuggestion && !isCaseAnalyzer"
             color="success"
             size="lg"
             :loading="approving"
@@ -163,10 +176,10 @@
             <template #leading>
               <UIcon name="i-heroicons-check-16-solid" class="h-4 w-4" />
             </template>
-            {{ isCaseAnalyzer ? "Approve as New Decision" : "Approve" }}
+            Approve
           </UButton>
           <UAlert
-            v-else
+            v-else-if="isEditSuggestion"
             color="info"
             variant="subtle"
             icon="i-heroicons-information-circle"
@@ -220,7 +233,17 @@
       <template #content>
         <UCard>
           <template #header>
-            <h3 class="text-lg font-semibold">Success</h3>
+            <h3
+              v-if="savedIncomplete"
+              class="flex items-center gap-2 text-lg font-semibold text-amber-700"
+            >
+              <UIcon
+                name="i-heroicons-exclamation-triangle"
+                class="h-5 w-5 shrink-0"
+              />
+              Saved, but Something May Be Missing
+            </h3>
+            <h3 v-else class="text-lg font-semibold">Success</h3>
           </template>
           <p class="text-cold-slate">{{ successMessage }}</p>
           <template #footer>
@@ -256,10 +279,7 @@
           </template>
           <p class="text-cold-slate">
             Are you sure you want to approve this submission? It will be
-            published to the database<template v-if="isCaseAnalyzer">
-              as a new court decision, even if the decision is already
-              there</template
-            >.
+            published to the database.
           </p>
           <template #footer>
             <div class="flex justify-end gap-2">
@@ -315,10 +335,13 @@
 
 <script setup lang="ts">
 import { getCategoryLabel } from "@/config/moderationConfig";
-import { useModerationApi } from "@/composables/useModerationApi";
+import {
+  useModerationApi,
+  type ModerationResponse,
+} from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
-import CourtDecisionUpdatePanel from "@/components/moderation/CourtDecisionUpdatePanel.vue";
+import CourtDecisionReviewPanel from "@/components/moderation/CourtDecisionReviewPanel.vue";
 import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
@@ -386,6 +409,7 @@ const showErrorModal = ref(false);
 const showApproveConfirm = ref(false);
 const showDeleteConfirm = ref(false);
 const successMessage = ref("");
+const savedIncomplete = ref(false);
 const errorMessage = ref("");
 
 const isCaseAnalyzer = computed(() => category.value === "case-analyzer");
@@ -532,6 +556,11 @@ const handleUpdated = async (message: string) => {
   successMessage.value = message;
   showSuccessModal.value = true;
   await refreshSuggestion();
+};
+
+const handleSaved = async (result: ModerationResponse) => {
+  savedIncomplete.value = result.status === "partial";
+  await handleUpdated(result.message);
 };
 
 const handleReturnedToReview = async (message: string) => {

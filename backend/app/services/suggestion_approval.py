@@ -1,9 +1,11 @@
 """Normalization and CoLD insertion steps for approving suggestions, used by the moderation service."""
 
+import hashlib
 import json
 import logging
-from collections.abc import Generator
-from contextlib import contextmanager
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
@@ -26,14 +28,25 @@ from app.services.suggestions import SuggestionService
 
 logger = logging.getLogger(__name__)
 
+COURTS_POSITION_FIELD = "Court's Position"
+OBITER_DICTA_FIELD = f"{COURTS_POSITION_FIELD} (Obiter Dicta)"
+DISSENTING_OPINIONS_FIELD = f"{COURTS_POSITION_FIELD} (Dissenting Opinions)"
+JURISDICTIONS_FIELD = "Jurisdictions"
+PDF_FIELD = "Official Source (PDF)"
+
+OPINION_LABELS = {OBITER_DICTA_FIELD: "Obiter Dicta", DISSENTING_OPINIONS_FIELD: "Dissenting Opinions"}
+"""Parts of an analysis that a moderator chooses separately -> how each is introduced within the Court's Position."""
+
 NOCO_API_FIELD_TITLES = {
     "Case_Citation": "Case Citation",
     "Choice_of_Law_Issue": "Choice of Law Issue",
-    "Court_s_Position": "Court's Position",
+    "Court_s_Position": COURTS_POSITION_FIELD,
     "Date_of_Judgment": "Date of Judgment",
     "Internal_Notes": "Internal Notes",
     "PIL_Provisions": "PIL Provisions",
     "Relevant_Facts": "Relevant Facts",
+    "obiter_dicta": OBITER_DICTA_FIELD,
+    "dissenting_opinions": DISSENTING_OPINIONS_FIELD,
 }
 
 DECISION_DATE_KEYS = (
@@ -151,19 +164,28 @@ def is_new_submitted_data_format(payload: Any) -> bool:
     return ("abstract" in payload or "courts_position" in payload or "legal_provisions" in payload) and "data" not in payload
 
 
-def _courts_position(position: Any, obiter: Any, dissent: Any, *, include_opinions: bool) -> Any:
-    if not include_opinions:
-        return position
-    parts: list[str] = []
-    for field, label, value in (
-        ("courts_position", "", position),
-        ("obiter_dicta", "Obiter Dicta: ", obiter),
-        ("dissenting_opinions", "Dissenting Opinions: ", dissent),
-    ):
-        text = str(plain_text(field, value) or "").strip()
-        if text:
-            parts.append(f"{label}{text}")
-    return "\n\n".join(parts) or None
+def merge_opinions(values: dict[str, Any]) -> dict[str, Any]:
+    """Return the fields as NocoDB stores them: obiter dicta and dissenting opinions within the Court's Position."""
+    opinions = [f"{label}: {str(values[title]).strip()}" for title, label in OPINION_LABELS.items() if values.get(title)]
+    merged = {title: value for title, value in values.items() if title not in OPINION_LABELS}
+    if opinions:
+        position = str(values.get(COURTS_POSITION_FIELD) or "").strip()
+        merged[COURTS_POSITION_FIELD] = "\n\n".join([position, *opinions] if position else opinions)
+    return merged
+
+
+def split_opinions(position: str | None) -> dict[str, str]:
+    """Undo `merge_opinions`: return the parts a stored Court's Position has, by the fields a moderator chooses from.
+
+    An opinion starts at a line with its label and ends at the next label. Opinions with the same label are one part.
+    """
+    titles = {label: title for title, label in OPINION_LABELS.items()}
+    main, *labelled = re.split(f"^({'|'.join(titles)}):", position or "", flags=re.MULTILINE)
+    parts = {COURTS_POSITION_FIELD: main.strip()}
+    for label, text in zip(labelled[::2], labelled[1::2], strict=True):
+        title = titles[label]
+        parts[title] = "\n\n".join(filter(None, [parts.get(title), text.strip()]))
+    return {title: text for title, text in parts.items() if text}
 
 
 def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
@@ -249,15 +271,11 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["pil_provisions"] = submitted_data.get("legal_provisions")  # New format uses 'legal_provisions'
     result["choice_of_law_issue"] = submitted_data.get("choice_of_law_issue")
 
-    # Court's Position - check if common law for assembly
+    result["courts_position"] = submitted_data.get("courts_position")
     is_common_law = "common" in (jurisdiction_type or "").lower()
-
-    result["courts_position"] = _courts_position(
-        submitted_data.get("courts_position"),
-        submitted_data.get("obiter_dicta"),
-        submitted_data.get("dissenting_opinions"),
-        include_opinions=is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]),
-    )
+    if is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]):
+        result["obiter_dicta"] = submitted_data.get("obiter_dicta")
+        result["dissenting_opinions"] = submitted_data.get("dissenting_opinions")
 
     # Preserve raw data
     result["raw_data"] = submitted_data.get("raw_data")
@@ -294,9 +312,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
     - Jurisdiction Type -> jurisdiction(_edited)
     - Choice of Law Section(s) -> last item of col_section(_edited)
     - Theme -> last item of classification(_edited)
-    - Court's Position ->
-        * Civil law: courts_position_edited
-        * Common law: concat of courts_position_edited, obiter_dicta_edited, dissenting_opinions_edited
+    - Obiter dicta and dissenting opinions are kept for common law only
     """
     if not isinstance(raw, dict):
         raw = {}
@@ -375,7 +391,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         "col_issue",
     )
 
-    # Determine common vs civil law for Court's Position assembly
+    # Determine common vs civil law, which decides whether opinions are kept
     is_common_law_raw = pref("is_common_law_edited", "is_common_law", "common_law_edited", "common_law")
     is_common_law: bool | None = None
     if isinstance(is_common_law_raw, bool):
@@ -397,12 +413,10 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         elif "civil" in jt:
             is_common_law = False
 
-    result["courts_position"] = _courts_position(
-        pref("courts_position_edited", "courts_position"),
-        pref("obiter_dicta_edited", "obiter_dicta"),
-        pref("dissenting_opinions_edited", "dissenting_opinions"),
-        include_opinions=is_common_law is True or requires_common_law_steps(None, result["jurisdiction"]),
-    )
+    result["courts_position"] = pref("courts_position_edited", "courts_position")
+    if is_common_law is True or requires_common_law_steps(None, result["jurisdiction"]):
+        result["obiter_dicta"] = pref("obiter_dicta_edited", "obiter_dicta")
+        result["dissenting_opinions"] = pref("dissenting_opinions_edited", "dissenting_opinions")
 
     # Preserve raw analyzer output for copy/paste
     try:
@@ -447,7 +461,7 @@ def prepare_nocodb_data(
     writer: MainDBWriter,
     court_decision_data: dict[str, Any],
 ) -> dict[str, Any]:
-    """Map snake_case keys to NocoDB column names (PascalCase)."""
+    """Name the values by the fields a moderator chooses from; `merge_opinions` turns them into NocoDB's own."""
     column_mapping = writer.COLUMN_MAPPINGS.get("Court_Decisions", {})
     nocodb_data: dict[str, Any] = {}
 
@@ -492,6 +506,12 @@ def link_jurisdictions(
     return True
 
 
+def pdf_file_name(pdf_url: str, file_name: str | None) -> str:
+    """Return the name a submitted PDF was uploaded with, or else its name in storage, always ending in .pdf."""
+    name = file_name or PurePosixPath(urlparse(pdf_url).path).name or "document"
+    return name if name.lower().endswith(".pdf") else f"{name}.pdf"
+
+
 def handle_pdf_upload(
     nocodb_service: NocoDBService,
     pdf_url: Any,
@@ -512,21 +532,14 @@ def handle_pdf_upload(
     try:
         pdf_data = download_blob_with_managed_identity(pdf_url)
 
-        parsed_url = urlparse(pdf_url)
-        filename = file_name or PurePosixPath(parsed_url.path).name
-        if not filename:
-            filename = "document.pdf"
-        elif not filename.endswith(".pdf"):
-            filename = f"{filename}.pdf"
-
         nocodb_service.upload_file(
             table_id=COURT_DECISIONS_TABLE_ID,
             record_id=int(merged_id),
             field_id=COURT_DECISIONS_PDF_FIELD_ID,
             file_data=pdf_data,
-            filename=filename,
+            filename=pdf_file_name(pdf_url, file_name),
             mime_type="application/pdf",
-            field_name="Official Source (PDF)",
+            field_name=PDF_FIELD,
         )
     except WriteOutcomeUnknownError:
         raise
@@ -578,13 +591,87 @@ def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
     return legacy_data.get("pdf_url"), legacy_data.get("file_name") or payload.get("file_name")
 
 
-@contextmanager
-def _keeping_new_record(merged_id: int | str) -> Generator[None]:
-    """Log an unconfirmed addition to a record just created: failing the approval would create it again."""
+class AnalysisChangedError(Exception):
+    """Raised when an analysis no longer matches what the moderator reviewed."""
+
+    def __init__(self) -> None:
+        super().__init__("The analysis has changed since you opened it")
+
+
+@dataclass(frozen=True)
+class FieldSelection:
+    """The fields a moderator chose to publish, and the `version` of the proposal they chose from."""
+
+    fields: Sequence[str]
+    version: str
+
+
+@dataclass(frozen=True)
+class NewCourtDecision:
+    """The court decision a case analysis would create, by the fields a moderator chooses from."""
+
+    values: dict[str, Any]
+    jurisdiction: Any = None
+    pdf_url: Any = None
+    file_name: Any = None
+
+    @property
+    def fields(self) -> dict[str, str]:
+        """Every field the decision would get, as text to review."""
+        fields = {title: str(value) for title, value in self.values.items()}
+        if self.jurisdiction:
+            fields[JURISDICTIONS_FIELD] = str(self.jurisdiction)
+        if self.pdf_url:
+            fields[PDF_FIELD] = str(self.file_name or "Submitted PDF")
+        return fields
+
+    @property
+    def version(self) -> str:
+        """Identify the content, so that a later edit of the analysis is not published unreviewed."""
+        return hashlib.sha256(json.dumps([self.fields, self.pdf_url], sort_keys=True).encode()).hexdigest()
+
+    def select(self, selection: FieldSelection) -> NewCourtDecision:
+        """Return the decision with only the chosen fields.
+
+        Raises:
+            AnalysisChangedError: the content is not the one the moderator chose from, or lacks a chosen field.
+        """
+        chosen = set(selection.fields)
+        if selection.version != self.version or not chosen or not chosen <= self.fields.keys():
+            raise AnalysisChangedError
+        return replace(
+            self,
+            values={title: value for title, value in self.values.items() if title in chosen},
+            jurisdiction=self.jurisdiction if JURISDICTIONS_FIELD in chosen else None,
+            pdf_url=self.pdf_url if PDF_FIELD in chosen else None,
+        )
+
+
+def propose_court_decision(writer: MainDBWriter, item: dict[str, Any], normalized: dict[str, Any]) -> NewCourtDecision:
+    """Return the court decision that approving a normalized case analysis would create."""
+    data = writer.prepare_case_analyzer_for_court_decisions(normalized)
+    pdf_url, file_name = submitted_pdf(item)
+    return NewCourtDecision(prepare_nocodb_data(writer, data), data.get("jurisdiction"), pdf_url, file_name)
+
+
+@dataclass(frozen=True)
+class CreatedCourtDecision:
+    """A new court decision, and the published fields that may be missing from it."""
+
+    record_id: int
+    unsaved_fields: list[str]
+
+
+def _added_to_new_record(merged_id: int | str, add: Callable[[], bool]) -> bool:
+    """Return whether an addition to a record just created is confirmed.
+
+    An unknown outcome counts as unconfirmed, not as an error: failing the approval would create the record again.
+    """
     try:
-        yield
+        return add()
     except WriteOutcomeUnknownError:
         logger.exception("Could not confirm an addition to new court decision %s", merged_id)
+        return False
 
 
 def approve_case_analyzer(
@@ -594,32 +681,42 @@ def approve_case_analyzer(
     item: dict[str, Any],
     *,
     session: Session,
-) -> int:
-    """Insert a case analysis into Court_Decisions via the NocoDB API and return the new record id.
+    selection: FieldSelection | None = None,
+) -> CreatedCourtDecision:
+    """Insert a case analysis into Court_Decisions via the NocoDB API.
 
-    The normalized legacy payload is stored back through `session`, which must be the
-    session holding the moderation lock on the suggestion row.
+    Publishes only the fields in `selection`, or every field without one. The normalized legacy
+    payload is stored back through `session`, which must be the session holding the moderation
+    lock on the suggestion row. A jurisdiction or PDF whose addition is not confirmed is reported
+    in `unsaved_fields`, because the record itself is already saved.
+
+    Raises:
+        AnalysisChangedError: the analysis is not the one `selection` was made from.
     """
     normalized, is_legacy = normalize_for_approval(item)
     if is_legacy:
         suggestion_service.update_payload("case_analyzer", item["id"], {"normalized": normalized}, session=session)
 
-    court_decision_data = writer.prepare_case_analyzer_for_court_decisions(normalized)
+    decision = propose_court_decision(writer, item, normalized)
+    if selection is not None:
+        decision = decision.select(selection)
 
-    jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, court_decision_data)
-    nocodb_data = prepare_nocodb_data(writer, court_decision_data)
-    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, nocodb_data)
+    jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, {"jurisdiction": decision.jurisdiction})
+    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, merge_opinions(decision.values))
     merged_id = created_record.get("id") or created_record.get("Id")
 
     if not merged_id:
         logger.error("Failed to get record ID from NocoDB response: %s", created_record)
         raise ValueError("Failed to create record in NocoDB")
 
-    with _keeping_new_record(merged_id):
-        link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
+    unsaved: list[str] = []
+    if decision.jurisdiction and not _added_to_new_record(
+        merged_id, lambda: link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
+    ):
+        unsaved.append(JURISDICTIONS_FIELD)
+    if decision.pdf_url and not _added_to_new_record(
+        merged_id, lambda: handle_pdf_upload(nocodb_service, decision.pdf_url, decision.file_name, merged_id)
+    ):
+        unsaved.append(PDF_FIELD)
 
-    pdf_url, file_name = submitted_pdf(item)
-    with _keeping_new_record(merged_id):
-        handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
-
-    return int(merged_id)
+    return CreatedCourtDecision(int(merged_id), unsaved)

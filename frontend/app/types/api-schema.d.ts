@@ -542,6 +542,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/suggestions/case-analyzer/{suggestion_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open the PDF a case analysis was made from
+     * @description Returns the submitted PDF, to check an analysis against it. Returns 404 when the suggestion does not exist or has no PDF. Requires editor or admin role.
+     */
+    get: operations["open_submitted_pdf_api_v1_suggestions_case_analyzer__suggestion_id__pdf_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/suggestions/case-analyzer/{suggestion_id}/same-date-decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find live court decisions with the jurisdiction and judgment date of a case analysis
+     * @description Suggests existing court decisions that may be the analyzed one, however they are cited. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.
+     */
+    get: operations["find_same_date_decisions_api_v1_suggestions_case_analyzer__suggestion_id__same_date_decisions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
     parameters: {
       query?: never;
@@ -553,6 +593,30 @@ export interface paths {
     put?: never;
     /** Record the verified outcome of an interrupted update */
     post: operations["reconcile_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/suggestions/case-analyzer/{suggestion_id}/court-decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Preview the court decision a case analysis would create
+     * @description Returns every field that approving a case analysis as a new court decision can publish, with its value. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.
+     */
+    get: operations["preview_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_get"];
+    put?: never;
+    /**
+     * Create a court decision from chosen fields of a case analysis
+     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.
+     */
+    post: operations["create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -578,7 +642,7 @@ export interface paths {
     head?: never;
     /**
      * Update an existing court decision from a case analysis
-     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
+     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
      */
     patch: operations["update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch"];
     trace?: never;
@@ -1257,6 +1321,13 @@ export interface components {
       /** @description Fields in which the analysis differs from the record. */
       changes: components["schemas"]["CourtDecisionFieldChange"][];
     };
+    /** CourtDecisionCreateRequest */
+    CourtDecisionCreateRequest: {
+      /** @description Fields to publish, from the preview's `fields`. */
+      fields: string[];
+      /** @description The preview's `version`. */
+      version: string;
+    };
     /** CourtDecisionDetail */
     CourtDecisionDetail: {
       /** @description CoLD unique identifier (e.g. 'CD-CHE-42', 'DI-FRA-3'). */
@@ -1323,11 +1394,11 @@ export interface components {
     };
     /** CourtDecisionFieldChange */
     CourtDecisionFieldChange: {
-      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'). */
+      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)'). */
       field: string;
       /** @description Value the record has now, or null when it is empty. */
       current: string | null;
-      /** @description Value the record gets when this field is chosen. */
+      /** @description Value the record gets when this field is chosen. Parts of the Court's Position that are not chosen stay as they are. */
       proposed: string;
     };
     /** CourtDecisionMatch */
@@ -2714,6 +2785,20 @@ export interface components {
       /** @description Number of suggestions awaiting moderation in this category. */
       pendingCount: number;
     };
+    /** NewCourtDecisionField */
+    NewCourtDecisionField: {
+      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)'). */
+      field: string;
+      /** @description Value the new court decision gets when this field is chosen. */
+      value: string;
+    };
+    /** NewCourtDecisionResponse */
+    NewCourtDecisionResponse: {
+      /** @description State of the analysis. Send it back when creating the court decision. */
+      version: string;
+      /** @description Everything the analysis can publish. */
+      fields: components["schemas"]["NewCourtDecisionField"][];
+    };
     /** PendingCourtDecisionUpdate */
     PendingCourtDecisionUpdate: {
       operationId: string;
@@ -3067,6 +3152,15 @@ export interface components {
       themes?: string | null;
       instrument?: string | null;
     };
+    /** SameDateDecisionsResponse */
+    SameDateDecisionsResponse: {
+      /** @description Jurisdiction looked up, or null when CoLD does not know it. */
+      jurisdiction: string | null;
+      /** @description Judgment date looked up (dd.mm.yyyy), or null without a full day. */
+      date: string | null;
+      /** @description Decisions of that day, then those with only its year. Empty when either value is null. */
+      results: components["schemas"]["CourtDecisionMatch"][];
+    };
     /** SearchResultBase */
     SearchResultBase: {
       /** @description CoLD unique identifier (e.g. 'CD-CHE-42', 'DI-FRA-3'). */
@@ -3195,8 +3289,11 @@ export interface components {
     };
     /** StatusMessage */
     StatusMessage: {
-      /** @description Result status (e.g. 'success', 'ok'). */
-      status: string;
+      /**
+       * @description Result status: 'partial' when something may be missing from a saved record, 'pending' when a suggestion is back in review.
+       * @enum {string}
+       */
+      status: "success" | "partial" | "pending" | "ok";
       /** @description Human-readable description of the outcome. */
       message: string;
     };
@@ -3236,6 +3333,8 @@ export interface components {
       id: number;
       pendingCourtDecision?:
         components["schemas"]["PendingCourtDecisionUpdate"] | null;
+      /** @description Name of the PDF a case analysis was made from, or null when it has none. */
+      submittedPdfName?: string | null;
       createdAt?: string | null;
       caseCitation?: string | null;
       payload?: {
@@ -4474,6 +4573,74 @@ export interface operations {
       };
     };
   };
+  open_submitted_pdf_api_v1_suggestions_case_analyzer__suggestion_id__pdf_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  find_same_date_decisions_api_v1_suggestions_case_analyzer__suggestion_id__same_date_decisions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SameDateDecisionsResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   reconcile_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_post: {
     parameters: {
       query?: never;
@@ -4489,6 +4656,78 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["ReconcileCourtDecisionRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusMessage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NewCourtDecisionResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CourtDecisionCreateRequest"];
       };
     };
     responses: {

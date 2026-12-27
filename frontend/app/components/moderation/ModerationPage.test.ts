@@ -6,9 +6,12 @@ import { computed, defineComponent, ref } from "vue";
 const api = vi.hoisted(() => ({
   getSuggestionDetail: vi.fn(),
   approveSuggestion: vi.fn(),
+  previewCourtDecision: vi.fn(),
+  createCourtDecision: vi.fn(),
   rejectSuggestion: vi.fn(),
   deleteSuggestion: vi.fn(),
   findCourtDecisions: vi.fn(),
+  findSameDateDecisions: vi.fn(),
   compareWithCourtDecision: vi.fn(),
   updateCourtDecision: vi.fn(),
   reconcileCourtDecision: vi.fn(),
@@ -85,7 +88,8 @@ async function mountPage() {
           UIcon: true,
           UBadge: slotStub,
           UCard: {
-            template: "<div><slot /><slot name='footer' /></div>",
+            template:
+              "<div><slot name='header' /><slot /><slot name='footer' /></div>",
           },
           DetailRow: slotStub,
           GradientTopBorder: true,
@@ -125,6 +129,13 @@ describe("case analysis moderation page", () => {
       totalMatches: 1,
       results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
     });
+    api.previewCourtDecision.mockResolvedValue({
+      version: "p1",
+      fields: [
+        { field: "Abstract", value: "New" },
+        { field: "Quote", value: "Generated quote" },
+      ],
+    });
     api.compareWithCourtDecision.mockResolvedValue({
       coldId: "CD-AUS-12",
       version: "v1",
@@ -152,14 +163,14 @@ describe("case analysis moderation page", () => {
     expect(toast.add).toHaveBeenCalledWith(
       expect.objectContaining({ description: "None saved" }),
     );
-    for (const label of ["Approve as New Decision", "Reject", "Delete"]) {
+    for (const label of ["None of these", "Reject", "Delete"]) {
       expect(button(label).attributes("disabled")).toBeUndefined();
     }
     expect(wrapper.get(".match").attributes("disabled")).toBeUndefined();
   });
 
   it.each([
-    ["Approve", api.approveSuggestion, ["Approve as New Decision"]],
+    ["Create", api.createCourtDecision, ["None of these", "Create New"]],
     ["Reject", api.rejectSuggestion, ["Reject"]],
     ["Delete", api.deleteSuggestion, ["Delete"]],
   ])(
@@ -170,7 +181,7 @@ describe("case analysis moderation page", () => {
       api.getSuggestionDetail.mockResolvedValue(INTERRUPTED);
 
       for (const label of clicks) await click(label);
-      if (action !== "Reject") {
+      if (action === "Delete") {
         const dialog = wrapper.get("[role='dialog']");
         await dialog
           .findAll("button")
@@ -183,6 +194,59 @@ describe("case analysis moderation page", () => {
       expect(wrapper.text()).toContain("Check the Interrupted Update");
     },
   );
+
+  it.each([
+    ["success", false],
+    ["partial", true],
+  ])(
+    "warns after a %s save when something may be missing",
+    async (status, warns) => {
+      const { wrapper, click } = await mountPage();
+      api.createCourtDecision.mockResolvedValue({
+        status,
+        message: "Outcome of the save",
+      });
+
+      await click("None of these");
+      await click("Create New");
+
+      const dialog = wrapper.get("[role='dialog']");
+      expect(dialog.text()).toContain("Outcome of the save");
+      expect(dialog.text().includes("Something May Be Missing")).toBe(warns);
+      expect(dialog.text().includes("Success")).toBe(!warns);
+    },
+  );
+
+  it("asks whether the decision is in CoLD before showing the analysis", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: { abstract: "Submitted abstract" },
+    });
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.text()).toMatch(
+      /Is This Decision Already in CoLD\?.*Submitted abstract/s,
+    );
+  });
+
+  it("links to the submitted PDF, also once the analysis is decided", async () => {
+    expect(
+      (await mountPage()).wrapper.find("[data-testid=open-pdf]").exists(),
+    ).toBe(false);
+
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      moderationStatus: "approved",
+      submittedPdfName: "judgment.pdf",
+    });
+    const { wrapper } = await mountPage();
+
+    const link = wrapper.get("[data-testid=open-pdf]");
+    expect(link.attributes("to")).toBe(
+      "/api/proxy/suggestions/case-analyzer/1/pdf",
+    );
+    expect(link.attributes("target")).toBe("_blank");
+  });
 
   it("searches by the row's citation when the submission has none", async () => {
     api.getSuggestionDetail.mockResolvedValue({

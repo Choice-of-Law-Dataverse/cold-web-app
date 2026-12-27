@@ -1,6 +1,7 @@
 """Tests for updating an existing court decision with a case analysis."""
 
 import asyncio
+import re
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Any, override
@@ -16,7 +17,9 @@ from app.auth import require_editor_or_admin
 from app.routes.suggestions import (
     compare_with_court_decision,
     find_decisions_for_moderation,
+    find_same_date_decisions,
     get_suggestion_detail,
+    open_submitted_pdf,
     reconcile_court_decision,
     router,
     update_court_decision,
@@ -24,6 +27,7 @@ from app.routes.suggestions import (
 from app.schemas.suggestions import CourtDecisionUpdateRequest
 from app.services import moderation, suggestion_approval
 from app.services.court_decision_update import (
+    NUMBER_SEPARATORS,
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
     CourtDecisionComparison,
@@ -31,6 +35,7 @@ from app.services.court_decision_update import (
     CourtDecisionNotWrittenError,
     CourtDecisionUpdate,
     FieldChange,
+    case_number_pattern,
 )
 from app.services.database import Database
 from app.services.moderation import ModerationService, wake_nocodb
@@ -142,6 +147,7 @@ class FakeSuggestions:
         self.committed = False
         self.abstract = "New abstract."
         self.decision_date: str | None = None
+        self.opinions: dict[str, Any] = {}
         self.locked: list[int] = []
         self.fail_final_commit = False
 
@@ -175,6 +181,7 @@ class FakeSuggestions:
                 "courts_position": "Generated position.",
                 "jurisdiction": "Australia",
                 "decision_date": self.decision_date,
+                **self.opinions,
             },
         }
 
@@ -193,7 +200,8 @@ def submitted_pdf_content(monkeypatch: pytest.MonkeyPatch) -> None:
         assert url == "https://blob.example/decision.pdf"
         return b"%PDF"
 
-    monkeypatch.setattr(suggestion_approval, "download_blob_with_managed_identity", download)
+    for module in (suggestion_approval, moderation):
+        monkeypatch.setattr(module, "download_blob_with_managed_identity", download)
 
 
 def _moderation(nocodb: FakeNocoDB, suggestions: FakeSuggestions | None = None) -> ModerationService:
@@ -535,6 +543,99 @@ class TestUpdate:
         assert nocodb.updates == []
 
 
+class TestOpinions:
+    """Obiter dicta and dissenting opinions are chosen separately and written into the Court's Position."""
+
+    POSITION = "Court's Position"
+    OBITER = "Court's Position (Obiter Dicta)"
+    DISSENT = "Court's Position (Dissenting Opinions)"
+
+    def _update(self, current: str | None, fields: list[str]) -> tuple[FakeNocoDB, FakeSuggestions]:
+        nocodb = FakeNocoDB(**{self.POSITION: current})
+        suggestions = self._suggestions()
+        service = _moderation(nocodb, suggestions)
+        version = service.compare_with_court_decision(1, COLD_ID).version
+        service.update_court_decision(1, COLD_ID, fields, version, MODERATOR)
+        return nocodb, suggestions
+
+    @staticmethod
+    def _suggestions() -> FakeSuggestions:
+        suggestions = FakeSuggestions()
+        suggestions.opinions = {
+            "obiter_dicta": "Aside.",
+            "dissenting_opinions": "Dissent.",
+            "raw_data": {"jurisdiction": {"legal_system_type": "Common-law jurisdiction"}},
+        }
+        return suggestions
+
+    def _offered(self, current: str | None) -> list[FieldChange]:
+        nocodb = FakeNocoDB(**{self.POSITION: current})
+        changes = _moderation(nocodb, self._suggestions()).compare_with_court_decision(1, COLD_ID).changes
+        return [change for change in changes if change.field.startswith(self.POSITION)]
+
+    @pytest.mark.parametrize("current", [None, "Curated."])
+    def test_each_part_is_offered(self, current: str | None) -> None:
+        assert self._offered(current) == [
+            FieldChange(self.POSITION, current, "Generated position."),
+            FieldChange(self.OBITER, None, "Aside."),
+            FieldChange(self.DISSENT, None, "Dissent."),
+        ]
+
+    def test_nothing_is_offered_again_once_the_record_has_it(self) -> None:
+        assert self._offered("Generated position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent.") == []
+        assert self._offered("Curated.\n\nObiter Dicta: Aside.") == [
+            FieldChange(self.POSITION, "Curated.", "Generated position."),
+            FieldChange(self.DISSENT, None, "Dissent."),
+        ]
+
+    @pytest.mark.parametrize("published", ["Old.", "Aside. And more.", "First.\n\nSecond."])
+    def test_a_different_opinion_is_offered_as_a_replacement(self, published: str) -> None:
+        assert FieldChange(self.OBITER, published, "Aside.") in self._offered(f"Curated.\n\nObiter Dicta: {published}")
+
+    def test_a_record_with_only_an_opinion_has_no_position(self) -> None:
+        assert self._offered("Obiter Dicta: Aside.\n\nDissenting Opinions: Dissent.") == [
+            FieldChange(self.POSITION, None, "Generated position.")
+        ]
+
+    def test_replacing_the_position_keeps_opinions_the_analysis_lacks(self) -> None:
+        current = "Curated.\n\nDissenting Opinions: Old."
+        nocodb = FakeNocoDB(**{self.POSITION: current})
+        service = _moderation(nocodb)
+        version = service.compare_with_court_decision(1, COLD_ID).version
+
+        service.update_court_decision(1, COLD_ID, [self.POSITION], version, MODERATOR)
+
+        assert nocodb.updates == [(RECORD_ID, {self.POSITION: "Generated position.\n\nDissenting Opinions: Old."})]
+
+    @pytest.mark.parametrize(
+        ("current", "fields", "written"),
+        [
+            ("Curated.", [POSITION], "Generated position."),
+            ("Curated.", [OBITER], "Curated.\n\nObiter Dicta: Aside."),
+            ("Curated.", [DISSENT, OBITER], "Curated.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent."),
+            ("Curated.", [POSITION, DISSENT], "Generated position.\n\nDissenting Opinions: Dissent."),
+            (None, [OBITER], "Obiter Dicta: Aside."),
+            ("Curated.\n\nObiter Dicta: Old.", [POSITION], "Generated position.\n\nObiter Dicta: Old."),
+            ("Curated.\n\nObiter Dicta: Old.", [OBITER], "Curated.\n\nObiter Dicta: Aside."),
+            (
+                "Curated.\n\nObiter Dicta: Old.\n\nDissenting Opinions: Old.",
+                [POSITION, OBITER],
+                "Generated position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Old.",
+            ),
+            (
+                "Curated.\n\nObiter Dicta: Old.",
+                [DISSENT],
+                "Curated.\n\nObiter Dicta: Old.\n\nDissenting Opinions: Dissent.",
+            ),
+        ],
+    )
+    def test_writes_the_chosen_parts_as_one_field(self, current: str | None, fields: list[str], written: str) -> None:
+        nocodb, suggestions = self._update(current, fields)
+
+        assert nocodb.updates == [(RECORD_ID, {self.POSITION: written})]
+        assert suggestions.stored["updated_court_decision"]["previous_values"] == {self.POSITION: current}
+
+
 class TestOpeningAnAnalysis:
     @pytest.mark.parametrize(
         ("category", "status", "wakes"),
@@ -558,6 +659,26 @@ class TestOpeningAnAnalysis:
         assert detail.model_dump(by_alias=True)["caseCitation"] == "Citation"
         assert [task.func for task in background.tasks] == ([wake_nocodb] if wakes else [])
 
+    @pytest.mark.parametrize(
+        ("data", "name"),
+        [
+            ({"pdf_url": "https://blob.example/a1.pdf", "file_name": "Judgment.PDF"}, "Judgment.PDF"),
+            ({"pdf_url": "https://blob.example/a1.pdf", "file_name": None}, "a1.pdf"),
+            ({"file_name": "Judgment.pdf"}, None),
+            (None, None),
+        ],
+    )
+    def test_names_the_submitted_pdf(self, data: dict[str, Any] | None, name: str | None) -> None:
+        class Suggestions:
+            def get_suggestion_by_id(self, table: str, suggestion_id: int, **kwargs: Any) -> dict[str, Any]:
+                return {"id": suggestion_id, "payload": {}, "data": data, "moderation_status": "approved"}
+
+        user = {**EDITOR, "https://cold.global/roles": ["editor"]}
+
+        detail = asyncio.run(get_suggestion_detail("case-analyzer", 1, BackgroundTasks(), user, Suggestions()))  # type: ignore[arg-type]
+
+        assert detail.submitted_pdf_name == name
+
     @pytest.mark.parametrize("error", [requests.ConnectionError("unavailable"), ValueError("not configured")])
     def test_an_unavailable_nocodb_is_ignored(self, error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
         def unavailable() -> NocoDBService:
@@ -568,6 +689,87 @@ class TestOpeningAnAnalysis:
         wake_nocodb()
 
 
+class TestSubmittedPdf:
+    def _open(self, suggestion_id: int = 1, **data: Any) -> Any:
+        suggestions = FakeSuggestions()
+        suggestions.stored = data
+        return open_submitted_pdf(suggestion_id, EDITOR, _moderation(FakeNocoDB(), suggestions))
+
+    def test_opens_in_the_browser_under_its_own_name(self) -> None:
+        response = self._open(file_name='Décision "1"\r\n.pdf')
+
+        assert response.body == b"%PDF"
+        assert response.media_type == "application/pdf"
+        assert response.headers["content-disposition"] == "inline; filename*=UTF-8''D%C3%A9cision%20%221%22%0D%0A.pdf"
+        assert response.headers["cache-control"] == "private, no-store"
+
+    @pytest.mark.parametrize(
+        ("suggestion_id", "data", "status_code"),
+        [(2, {}, 404), (1, {"pdf_url": None}, 404), (1, {"pdf_url": "https://blob.example/deleted.pdf"}, 500)],
+    )
+    def test_reports_a_pdf_that_cannot_be_opened(
+        self, suggestion_id: int, data: dict[str, Any], status_code: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def missing(url: str) -> bytes:
+            raise ValueError(f"Blob does not exist in storage: {url}")
+
+        monkeypatch.setattr(moderation, "download_blob_with_managed_identity", missing)
+
+        with pytest.raises(HTTPException) as exc:
+            self._open(suggestion_id, **data)
+
+        assert exc.value.status_code == status_code
+        assert "blob.example" not in exc.value.detail
+
+
+class TestSameDateDecisions:
+    def _find(self, date: str | None, *, known: bool = True, suggestion_id: int = 1) -> tuple[dict[str, Any], list[Any]]:
+        suggestions = FakeSuggestions()
+        suggestions.decision_date = date
+        row = {"cold_id": COLD_ID, "case_title": "Ice Cream", "case_citation": None, "date": "2018"}
+        jurisdictions = [{"name": "Australia", "alpha_3_code": "AUS"}] if known else []
+        with patch.object(Database, "execute_query", side_effect=[jurisdictions, [row]]) as query:
+            found = find_same_date_decisions(suggestion_id, EDITOR, _moderation(FakeNocoDB(), suggestions))
+        return found.model_dump(by_alias=True), [call.args[1] for call in query.call_args_list]
+
+    @pytest.mark.parametrize("date", ["2018-07-13", "13.07.2018"])
+    def test_looks_up_the_jurisdiction_and_every_way_the_date_is_written(self, date: str) -> None:
+        found, params = self._find(date)
+
+        assert params == [
+            {"jurisdiction": "Australia"},
+            {
+                "alpha_3_code": "AUS",
+                "same_day": ["2018-07-13", "13.07.2018"],
+                "only_year": ["2018", "2018-01-01", "01.01.2018"],
+            },
+        ]
+        assert found == {
+            "jurisdiction": "Australia",
+            "date": "13.07.2018",
+            "results": [{"coldId": COLD_ID, "caseCitation": None, "caseTitle": "Ice Cream", "date": "2018"}],
+        }
+
+    @pytest.mark.parametrize(
+        ("date", "known", "looked_up"),
+        [(None, True, ("Australia", None)), ("2018", True, ("Australia", None)), ("2018-07-13", False, (None, "13.07.2018"))],
+    )
+    def test_says_what_is_missing_instead_of_guessing(
+        self, date: str | None, known: bool, looked_up: tuple[str | None, str | None]
+    ) -> None:
+        found, params = self._find(date, known=known)
+
+        assert (found["jurisdiction"], found["date"]) == looked_up
+        assert found["results"] == []
+        assert len(params) == 1
+
+    def test_unknown_suggestion(self) -> None:
+        with pytest.raises(HTTPException) as exc:
+            self._find("2018-07-13", suggestion_id=2)
+
+        assert exc.value.status_code == 404
+
+
 class FakeModeration:
     def __init__(self, error: Exception | None = None, failed_fields: list[str] | None = None) -> None:
         self.error = error
@@ -576,7 +778,7 @@ class FakeModeration:
     def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
         if self.error:
             raise self.error
-        return CourtDecisionComparison(RECORD_ID, cold_id, "Citation", VERSION, [FieldChange("Abstract", None, "New")])
+        return CourtDecisionComparison(RECORD_ID, cold_id, "Citation", VERSION, [FieldChange("Abstract", None, "New")], None)
 
     def update_court_decision(self, suggestion_id: int, cold_id: str, *args: Any) -> CourtDecisionUpdate:
         if self.error:
@@ -597,6 +799,23 @@ def _call_update(moderation: FakeModeration) -> Any:
 
 
 class TestRoutes:
+    @pytest.mark.parametrize(
+        ("query", "citation", "matches"),
+        [
+            ("AgRg no AREsp Nº 250.873 - SP (2012/0229690-9)", "AgRg AREsp No 250873/SP", True),
+            ("250873", "AgRg AREsp No 250873/SP", True),
+            ("AREsp 250873", "REsp 1.250.873/SP", False),
+            ("Cass. 1re civ., n° 08-16.943", "Cass civ 1, 0816943", True),
+            ("[2018] FCA 1033", "[2018] FCA 1033", False),
+        ],
+    )
+    def test_case_numbers_match_however_punctuated(self, query: str, citation: str, matches: bool) -> None:
+        pattern = case_number_pattern(query)
+
+        found = pattern is not None and re.search(pattern, re.sub(NUMBER_SEPARATORS, "", citation)) is not None
+
+        assert found is matches
+
     def test_live_search_pages_by_title_and_citation(self) -> None:
         row = {"cold_id": COLD_ID, "case_title": "Ice Cream", "case_citation": None, "date": "2018", "total": 6}
         with patch.object(Database, "execute_query", return_value=[row]) as query:
@@ -604,7 +823,13 @@ class TestRoutes:
         sql, params = query.call_args.args
         assert "data_views.rel_court_decisions" in sql
         assert "case_title, case_citation" in sql
-        assert params == {"query": "Ice Cream", "offset": 5, "limit": 5}
+        assert params == {
+            "query": "Ice Cream",
+            "separators": NUMBER_SEPARATORS,
+            "case_numbers": None,
+            "offset": 5,
+            "limit": 5,
+        }
         assert matches.total_matches == 6
         assert matches.results[0].cold_id == COLD_ID
 
@@ -647,7 +872,14 @@ class TestRoutes:
 
     @pytest.mark.parametrize(
         "endpoint",
-        [compare_with_court_decision, update_court_decision, find_decisions_for_moderation, reconcile_court_decision],
+        [
+            compare_with_court_decision,
+            update_court_decision,
+            find_decisions_for_moderation,
+            find_same_date_decisions,
+            reconcile_court_decision,
+            open_submitted_pdf,
+        ],
     )
     def test_requires_a_moderator(self, endpoint: Callable[..., Any]) -> None:
         route = next(r for r in router.routes if isinstance(r, APIRoute) and r.endpoint is endpoint)

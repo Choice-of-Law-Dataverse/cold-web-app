@@ -11,18 +11,31 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import config
+from app.services.azure_storage import download_blob_with_managed_identity
 from app.services.court_decision_update import (
-    JURISDICTIONS_FIELD,
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
     CourtDecisionComparison,
     CourtDecisionUpdate,
     CourtDecisionUpdater,
+    SameDateDecisions,
     current_cold_id,
+    find_same_date_decisions,
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
-from app.services.suggestion_approval import approve_case_analyzer, normalize_domestic_instruments
+from app.services.suggestion_approval import (
+    JURISDICTIONS_FIELD,
+    CreatedCourtDecision,
+    FieldSelection,
+    NewCourtDecision,
+    approve_case_analyzer,
+    normalize_domestic_instruments,
+    normalize_for_approval,
+    pdf_file_name,
+    propose_court_decision,
+    submitted_pdf,
+)
 from app.services.suggestions import StaleReconciliationError, SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
@@ -100,6 +113,21 @@ class UnknownCategoryError(LookupError):
     """Raised when a slug names no moderation category."""
 
 
+class SubmittedPdfMissingError(LookupError):
+    """Raised when a case analysis has no submitted PDF."""
+
+    def __init__(self) -> None:
+        super().__init__("This analysis has no submitted PDF")
+
+
+@dataclass(frozen=True)
+class SubmittedPdf:
+    """The PDF a case analysis was made from."""
+
+    name: str
+    content: bytes
+
+
 def category_for_slug(slug: str) -> ModerationCategory:
     """Return the moderation category for a URL slug.
 
@@ -175,7 +203,7 @@ class ModerationService:
                     self._nocodb_factory(),
                     item,
                     session=session,
-                )
+                ).record_id
                 note = CASE_ANALYZER_APPROVAL_NOTE
             else:
                 merged_id = self._insert_into_target(category, category.target_table, item.get("payload") or {})
@@ -191,6 +219,77 @@ class ModerationService:
             )
         return merged_id
 
+    def _analysis(self, suggestion_id: int) -> dict[str, Any]:
+        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id)
+        if item is None:
+            raise SuggestionNotFoundError(f"Suggestion {suggestion_id} not found in {CASE_ANALYZER.table}")
+        return item
+
+    def read_submitted_pdf(self, suggestion_id: int) -> SubmittedPdf:
+        """Return the PDF a case analysis was made from.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+            SubmittedPdfMissingError: the analysis has no PDF.
+        """
+        pdf_url, file_name = submitted_pdf(self._analysis(suggestion_id))
+        if not pdf_url:
+            raise SubmittedPdfMissingError
+        return SubmittedPdf(pdf_file_name(pdf_url, file_name), download_blob_with_managed_identity(pdf_url))
+
+    def preview_court_decision(self, suggestion_id: int) -> NewCourtDecision:
+        """Return the court decision that approving a case analysis would create, without creating it.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+        """
+        item = self._analysis(suggestion_id)
+        normalized, _ = normalize_for_approval(item)
+        return propose_court_decision(self._writer_factory(), item, normalized)
+
+    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> CreatedCourtDecision:
+        """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
+
+        A jurisdiction or PDF whose addition is not confirmed is reported in `unsaved_fields`.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+            SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            AnalysisChangedError: the analysis changed since the moderator chose the fields.
+        """
+        table = CASE_ANALYZER.table
+        with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
+            created = approve_case_analyzer(
+                self._suggestions,
+                self._writer_factory(),
+                self._nocodb_factory(),
+                self._locked_analysis(session, suggestion_id),
+                session=session,
+                selection=selection,
+            )
+            note = f"Created a court decision with: {', '.join(selection.fields)}"
+            if created.unsaved_fields:
+                note += f"; could not confirm: {', '.join(created.unsaved_fields)}"
+            self._suggestions.mark_status(
+                table,
+                suggestion_id,
+                "approved",
+                moderator,
+                note=note,
+                merged_id=created.record_id,
+                session=session,
+            )
+        return created
+
+    def find_same_date_decisions(self, suggestion_id: int) -> SameDateDecisions:
+        """Return the existing court decisions with the jurisdiction and judgment date of a case analysis.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+        """
+        normalized, _ = normalize_for_approval(self._analysis(suggestion_id))
+        return find_same_date_decisions(normalized.get("jurisdiction"), normalized.get("date"))
+
     def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
         """Return how a case analysis differs from an existing court decision, without changing either.
 
@@ -199,10 +298,7 @@ class ModerationService:
             CourtDecisionNotFoundError: no court decision has `cold_id`.
             CourtDecisionAmbiguousError: several court decisions have `cold_id`.
         """
-        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id)
-        if item is None:
-            raise SuggestionNotFoundError(f"Suggestion {suggestion_id} not found in {CASE_ANALYZER.table}")
-        return self._updater().compare(item, cold_id)
+        return self._updater().compare(self._analysis(suggestion_id), cold_id)
 
     def update_court_decision(
         self,

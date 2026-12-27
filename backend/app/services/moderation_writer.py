@@ -252,6 +252,10 @@ class MainDBWriter:
             prepared["choice_of_law_issue"] = normalized["choice_of_law_issue"]
         if normalized.get("courts_position"):
             prepared["courts_position"] = normalized["courts_position"]
+        for opinion in ("obiter_dicta", "dissenting_opinions"):
+            text = str(normalized.get(opinion) or "").strip()
+            if text:
+                prepared[opinion] = text
         if normalized.get("choice_of_law_sections"):
             prepared["quote"] = normalized["choice_of_law_sections"]
 

@@ -1,12 +1,14 @@
 """Updates of existing court decisions with the results of a case analysis.
 
 A moderator first compares the analysis with the published record, then picks the fields to
-write. Fields are named by their NocoDB titles, which both the read and the write use.
+write. Fields are named by their NocoDB titles, which both the read and the write use. Obiter
+dicta and dissenting opinions are compared and chosen separately but stored within the Court's Position.
 """
 
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,14 +16,20 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.database import Database
-from app.services.moderation_writer import MainDBWriter, parse_day
+from app.services.moderation_writer import PUBLISHED_DATE_FORMAT, MainDBWriter, parse_day
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
 from app.services.suggestion_approval import (
+    COURTS_POSITION_FIELD,
+    JURISDICTIONS_FIELD,
+    OPINION_LABELS,
+    PDF_FIELD,
     handle_pdf_upload,
     link_jurisdictions,
+    merge_opinions,
     normalize_for_approval,
     prepare_nocodb_data,
     resolve_jurisdiction_ids,
+    split_opinions,
     submitted_pdf,
 )
 
@@ -31,9 +39,14 @@ CITATION_FIELD = "Case Citation"
 DATE_FIELD = "Date"
 INTERNAL_NOTES_FIELD = "Internal Notes"
 JUDGMENT_DATE_FIELD = "Date of Judgment"
-JURISDICTIONS_FIELD = "Jurisdictions"
-PDF_FIELD = "Official Source (PDF)"
 VERSION_FIELD = "UpdatedAt"
+
+POSITION_PARTS = {COURTS_POSITION_FIELD, *OPINION_LABELS}
+
+NUMBER_SEPARATORS = "(?<=[0-9])[./-](?=[0-9])"
+"""Punctuation within a case number, which courts and CoLD write differently. Valid in both Python and PostgreSQL."""
+
+MAX_CASE_NUMBERS = 10
 
 
 class CourtDecisionNotFoundError(LookupError):
@@ -71,7 +84,8 @@ class FieldChange:
 class CourtDecisionComparison:
     """An existing court decision and the fields in which an analysis differs from it.
 
-    `version` identifies both the record and the proposal that were compared.
+    `version` identifies both the record and the proposal that were compared. `position` is the
+    record's whole Court's Position, of which `changes` name the parts.
     """
 
     record_id: int
@@ -79,13 +93,28 @@ class CourtDecisionComparison:
     case_citation: str | None
     version: str
     changes: list[FieldChange]
+    position: str | None
 
     def select(self, fields: Sequence[str], version: str) -> list[FieldChange]:
+        """Return the changes the chosen fields make to the record.
+
+        Chosen parts of the Court's Position become one change, which keeps the parts that were not chosen.
+
+        Raises:
+            CourtDecisionChangedError: this is not the comparison of `version`, or lacks a chosen field.
+        """
         selected = set(fields)
         chosen = [change for change in self.changes if change.field in selected]
         if version != self.version or not chosen or len(chosen) != len(selected):
             raise CourtDecisionChangedError(self.cold_id)
-        return chosen
+        parts = {change.field: change.proposed for change in chosen if change.field in POSITION_PARTS}
+        if not parts:
+            return chosen
+        position = merge_opinions({**split_opinions(self.position), **parts})[COURTS_POSITION_FIELD]
+        return [
+            *(change for change in chosen if change.field not in parts),
+            FieldChange(COURTS_POSITION_FIELD, self.position, position),
+        ]
 
 
 @dataclass(frozen=True)
@@ -99,23 +128,105 @@ class CourtDecisionUpdate:
     failed_fields: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class SameDateDecisions:
+    """Existing court decisions that may be the analyzed one, by its jurisdiction and judgment date.
+
+    `jurisdiction` is None when CoLD does not know it, and `date` when the analysis names no full day.
+    Without both, nothing was looked up.
+    """
+
+    jurisdiction: str | None
+    date: str | None
+    results: list[dict[str, Any]] = field(default_factory=list)
+
+
+def case_number_pattern(query: str) -> str | None:
+    """Return a pattern for the case numbers in a query, to match against text without `NUMBER_SEPARATORS`.
+
+    Shorter numbers are left to the word search: years and page numbers would match unrelated decisions.
+    Only the first `MAX_CASE_NUMBERS` count, so that a long query cannot slow the search down.
+    """
+    numbers = re.findall("[0-9]{5,}", re.sub(NUMBER_SEPARATORS, "", query))
+    return f"(^|[^0-9])({'|'.join(list(dict.fromkeys(numbers))[:MAX_CASE_NUMBERS])})([^0-9]|$)" if numbers else None
+
+
 def search_court_decisions(query: str, page: int, page_size: int) -> dict[str, Any]:
-    """Look up live titles and citations, including decisions created since the last index refresh."""
+    """Look up live titles and citations, including decisions created since the last index refresh.
+
+    A decision matches when it has every word of the query, or one of its numbers of five or more digits,
+    however punctuated.
+    """
     rows = Database().execute_query(
         """
         SELECT cold_id, case_title, case_citation, date, count(*) OVER () AS total
         FROM data_views.rel_court_decisions
+        CROSS JOIN LATERAL (
+            SELECT COALESCE(
+                regexp_replace(concat_ws(' ', case_title, case_citation), CAST(:separators AS text), '', 'g')
+                    ~ CAST(:case_numbers AS text),
+                false
+            ) AS same_number
+        ) AS numbers
         WHERE cold_id IS NOT NULL AND (
             lower(cold_id) = lower(:query)
+            OR same_number
             OR to_tsvector('simple', concat_ws(' ', case_title, case_citation)) @@ plainto_tsquery('simple', :query)
         )
         ORDER BY (lower(cold_id) = lower(:query)) DESC,
-                 (lower(case_citation) = lower(:query)) DESC NULLS LAST, id
+                 (lower(case_citation) = lower(:query)) DESC NULLS LAST, same_number DESC, id
         LIMIT :limit OFFSET :offset
         """,
-        {"query": query.strip(), "limit": page_size, "offset": (page - 1) * page_size},
+        {
+            "query": query.strip(),
+            "separators": NUMBER_SEPARATORS,
+            "case_numbers": case_number_pattern(query),
+            "limit": page_size,
+            "offset": (page - 1) * page_size,
+        },
     )
     return {"total_matches": rows[0]["total"] if rows else 0, "results": rows}
+
+
+def find_same_date_decisions(jurisdiction: Any, decision_date: Any) -> SameDateDecisions:
+    """Look up the live court decisions of a jurisdiction with a judgment date, however they are cited.
+
+    A decision's general date stands in for a missing judgment date. Decisions with only the year follow
+    those of the same day. January 1 counts as only a year, because CoLD also records years that way.
+    """
+    known = Database().execute_query(
+        """
+        SELECT name, alpha_3_code FROM data_views.base_jurisdictions
+        WHERE lower(name) = lower(:jurisdiction) OR lower(alpha_3_code) = lower(:jurisdiction)
+        LIMIT 1
+        """,
+        {"jurisdiction": _text(jurisdiction)},
+    )
+    name = known[0]["name"] if known else None
+    day = parse_day(decision_date)
+    if name is None or day is None:
+        return SameDateDecisions(name, day.strftime(PUBLISHED_DATE_FORMAT) if day else None)
+    published = day.strftime(PUBLISHED_DATE_FORMAT)
+    year = published[-4:]
+    rows = Database().execute_query(
+        """
+        SELECT cold_id, case_title, case_citation, dated.date
+        FROM data_views.base_court_decisions
+        CROSS JOIN LATERAL (
+            SELECT left(COALESCE(CAST(date_of_judgment AS text), CAST(base_court_decisions.date AS text)), 10) AS date
+        ) AS dated
+        WHERE cold_id IS NOT NULL
+            AND jurisdictions_alpha_3_code = :alpha_3_code
+            AND (dated.date = ANY(:same_day) OR dated.date = ANY(:only_year))
+        ORDER BY (dated.date = ANY(:same_day)) DESC, id
+        """,
+        {
+            "alpha_3_code": known[0]["alpha_3_code"],
+            "same_day": [day.isoformat(), published],
+            "only_year": [year, f"{year}-01-01", f"01.01.{year}"],
+        },
+    )
+    return SameDateDecisions(name, published, rows)
 
 
 def find_court_decision_id(cold_id: str) -> int:
@@ -195,11 +306,14 @@ class CourtDecisionUpdater:
         record_id = find_court_decision_id(cold_id)
         data = self._court_decision_data(item)
         values = prepare_nocodb_data(self._writer, data)
-        row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *values})
+        stored_fields = {COURTS_POSITION_FIELD if title in OPINION_LABELS else title for title in values}
+        row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *stored_fields})
+        position = _text(row.get(COURTS_POSITION_FIELD))
+        parts = split_opinions(position)
 
         changes: list[FieldChange] = []
         for title, value in values.items():
-            current = _text(row[title])
+            current = parts.get(title) if title in POSITION_PARTS else _text(row[title])
             proposed = _proposed_text(title, current, value)
             if proposed is not None and proposed != current:
                 changes.append(FieldChange(title, current, proposed))
@@ -212,7 +326,7 @@ class CourtDecisionUpdater:
         if pdf_url and not row[PDF_FIELD]:
             changes.append(FieldChange(PDF_FIELD, None, _text(file_name) or "Submitted PDF"))
 
-        compared = {title: row[title] for title in (*values, CITATION_FIELD, VERSION_FIELD)}
+        compared = {title: row[title] for title in (*stored_fields, CITATION_FIELD, VERSION_FIELD)}
         compared[PDF_FIELD] = bool(row[PDF_FIELD])
         compared[JURISDICTIONS_FIELD] = bool(row[JURISDICTIONS_FIELD])
         snapshot = json.dumps(
@@ -225,6 +339,7 @@ class CourtDecisionUpdater:
             case_citation=_text(row[CITATION_FIELD]),
             version=hashlib.sha256(snapshot.encode()).hexdigest(),
             changes=changes,
+            position=position,
         )
 
     def update(
