@@ -51,6 +51,16 @@ def require_open(status: str | None) -> None:
         raise AnalysisSubmittedError(status)
 
 
+def _require_no_pending_update(record: dict[str, Any]) -> None:
+    """Refuse an analysis while an interrupted update of a court decision awaits its outcome.
+
+    Raises:
+        PendingDecisionUpdateError: the outcome of the update is not recorded yet.
+    """
+    if record["data"].get("pending_court_decision"):
+        raise PendingDecisionUpdateError
+
+
 def _persistable_citation(value: Any) -> str | None:
     """Return a citation to store in the searchable column, mapping model placeholders to SQL null."""
     if not isinstance(value, str):
@@ -248,8 +258,7 @@ class CaseAnalysisStore:
             PendingDecisionUpdateError: an interrupted update of a court decision awaits its outcome.
         """
         with self._change_open(analysis_id) as (session, record):
-            if record["data"].get("pending_court_decision"):
-                raise PendingDecisionUpdateError
+            _require_no_pending_update(record)
             self._update(
                 session,
                 analysis_id,
@@ -274,8 +283,8 @@ class CaseAnalysisStore:
         with self._change(analysis_id) as (session, record):
             if record["moderation_status"] in TERMINAL_STATUSES:
                 raise SuggestionAlreadyModeratedError(record["moderation_status"])
-            if not resume_update and record["data"].get("pending_court_decision"):
-                raise PendingDecisionUpdateError
+            if not resume_update:
+                _require_no_pending_update(record)
             yield LockedAnalysis(session, self._table, record)
 
     def delete(self, analysis_id: int) -> None:
@@ -286,8 +295,7 @@ class CaseAnalysisStore:
             PendingDecisionUpdateError: an interrupted update of a court decision awaits its outcome.
         """
         with self._change(analysis_id) as (session, record):
-            if record["data"].get("pending_court_decision"):
-                raise PendingDecisionUpdateError
+            _require_no_pending_update(record)
             session.execute(sa.delete(self._table).where(self._table.c.id == analysis_id))
 
     @contextmanager

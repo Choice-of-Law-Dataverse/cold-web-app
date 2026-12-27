@@ -411,7 +411,7 @@ class ModerationService:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
         """
-        if category == CASE_ANALYZER:
+        if category.target_table is None:
             with self._analyses.lock_for_decision(suggestion_id) as analysis:
                 analysis.record_decision("rejected", moderator)
             return
