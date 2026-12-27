@@ -32,7 +32,11 @@
     >
       Searching…
     </p>
-    <InlineError v-else-if="searchError" class="mt-4" :error="searchError" />
+    <InlineError
+      v-else-if="searchError && matches.length === 0"
+      class="mt-4"
+      :error="searchError"
+    />
     <p
       v-else-if="submittedText && matches.length === 0"
       class="text-cold-slate mt-4 text-sm"
@@ -62,6 +66,7 @@
           </button>
         </li>
       </ul>
+      <InlineError v-if="searchError" class="mt-3" :error="searchError" />
       <UButton
         v-if="hasNextPage"
         class="mt-3"
@@ -211,6 +216,8 @@ const {
   },
   staleTime: 0,
   gcTime: 0,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
   throwOnError: false,
 });
 
@@ -296,10 +303,12 @@ async function update() {
   } catch (err: unknown) {
     updateError.value =
       err instanceof Error ? err.message : "Failed to update court decision";
-    emit("failed", updateError.value);
-    await compareAgain();
   } finally {
     updating.value = false;
+  }
+  if (updateError.value) {
+    emit("failed", updateError.value);
+    void compareAgain();
   }
 }
 </script>

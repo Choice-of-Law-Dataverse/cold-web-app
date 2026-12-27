@@ -137,6 +137,7 @@
         :pending="suggestion.pendingCourtDecision"
         :suggestion-id="suggestionId"
         @resolved="handleUpdated"
+        @returned="handleReturnedToReview"
         @failed="refreshSuggestion()"
       />
       <CourtDecisionUpdatePanel
@@ -162,7 +163,7 @@
             <template #leading>
               <UIcon name="i-heroicons-check-16-solid" class="h-4 w-4" />
             </template>
-            {{ isCaseAnalyzer ? "Approve as new decision" : "Approve" }}
+            {{ isCaseAnalyzer ? "Approve as New Decision" : "Approve" }}
           </UButton>
           <UAlert
             v-else
@@ -486,8 +487,11 @@ const analyzerFields = computed(() => {
   return results;
 });
 
-const caseCitation = computed(() =>
-  getAnalyzerFieldText("caseCitation", suggestion.value?.payload ?? {}),
+const caseCitation = computed(
+  () =>
+    getAnalyzerFieldText("caseCitation", suggestion.value?.payload ?? {}) ||
+    suggestion.value?.caseCitation ||
+    "",
 );
 
 const formatFieldName = (key: string): string => {
@@ -517,6 +521,7 @@ const handleApprove = async () => {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to approve suggestion";
     showErrorModal.value = true;
+    await refreshSuggestion();
   } finally {
     approving.value = false;
   }
@@ -529,7 +534,14 @@ const handleUpdated = async (message: string) => {
   await refreshSuggestion();
 };
 
+const handleReturnedToReview = async (message: string) => {
+  lastUpdateError.value = "";
+  toast.add({ title: "Back in Review", description: message, color: "info" });
+  await refreshSuggestion();
+};
+
 const handleUpdateFailure = async (message: string) => {
+  updating.value = false;
   lastUpdateError.value = message;
   await refreshSuggestion();
 };
@@ -545,6 +557,7 @@ const handleReject = async () => {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to reject suggestion";
     showErrorModal.value = true;
+    await refreshSuggestion();
   } finally {
     rejecting.value = false;
   }
@@ -566,6 +579,7 @@ const handleDelete = async () => {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to delete analysis";
     showErrorModal.value = true;
+    await refreshSuggestion();
     deleting.value = false;
     return;
   }

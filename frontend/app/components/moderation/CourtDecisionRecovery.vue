@@ -61,7 +61,11 @@ const props = defineProps<{
   suggestionId: number;
   pending: components["schemas"]["PendingCourtDecisionUpdate"];
 }>();
-const emit = defineEmits<{ resolved: [message: string]; failed: [] }>();
+const emit = defineEmits<{
+  resolved: [message: string];
+  returned: [message: string];
+  failed: [];
+}>();
 const { reconcileCourtDecision } = useModerationApi();
 const savedFields = ref<string[]>([]);
 const verified = ref(false);
@@ -78,7 +82,8 @@ async function resolve() {
       operationId: props.pending.operationId,
       savedFields: savedFields.value,
     });
-    emit("resolved", result.message);
+    if (savedFields.value.length) emit("resolved", result.message);
+    else emit("returned", result.message);
   } catch (err) {
     error.value =
       err instanceof Error ? err.message : "Could not record the outcome.";

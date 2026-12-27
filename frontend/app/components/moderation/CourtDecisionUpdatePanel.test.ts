@@ -117,6 +117,35 @@ describe("CourtDecisionUpdatePanel", () => {
     expect(api.compareWithCourtDecision).toHaveBeenCalledWith(1, "CD-AUS-12");
   });
 
+  it("keeps the loaded matches when loading more fails", async () => {
+    api.findCourtDecisions
+      .mockResolvedValueOnce({
+        totalMatches: 2,
+        results: [{ coldId: "CD-AUS-12" }],
+      })
+      .mockRejectedValueOnce(new Error("Search is unavailable"));
+    const wrapper = await mountPanel();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Load More")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Search is unavailable");
+    expect(wrapper.findAll(".match")).toHaveLength(1);
+    expect(wrapper.text()).toContain("Load More");
+  });
+
+  it("does not search again when the moderator returns to the tab", async () => {
+    const wrapper = await mountPanel();
+
+    window.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+
+    expect(api.findCourtDecisions).toHaveBeenCalledTimes(1);
+    expect(wrapper.findAll(".match")).toHaveLength(1);
+  });
+
   it("writes only the empty fields unless the moderator selects more", async () => {
     api.updateCourtDecision.mockResolvedValue({
       status: "success",
@@ -159,6 +188,19 @@ describe("CourtDecisionUpdatePanel", () => {
     expect(wrapper.get("[role='alert']").text()).toBe("Record has changed");
     expect(api.compareWithCourtDecision).toHaveBeenCalledTimes(2);
     expect(wrapper.emitted("updated")).toBeUndefined();
+  });
+
+  it("unlocks the page before it reports a failed update", async () => {
+    api.updateCourtDecision.mockRejectedValue(new Error("Interrupted"));
+    const wrapper = await mountWithComparison();
+    api.compareWithCourtDecision.mockReturnValue(new Promise(() => {}));
+
+    await wrapper.get("[data-testid='update-court-decision']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.emitted("failed")).toEqual([["Interrupted"]]);
+    expect(wrapper.emitted("update:updating")).toEqual([[true], [false]]);
+    wrapper.unmount();
   });
 
   it("keeps the error visible when the refreshed comparison is empty", async () => {
@@ -233,7 +275,12 @@ describe("CourtDecisionRecovery", () => {
         savedFields: saved ? ["Abstract"] : [],
       });
       expect(api.updateCourtDecision).not.toHaveBeenCalled();
-      expect(wrapper.emitted("resolved")).toEqual([["Recorded"]]);
+      expect(wrapper.emitted("resolved")).toEqual(
+        saved ? [["Recorded"]] : undefined,
+      );
+      expect(wrapper.emitted("returned")).toEqual(
+        saved ? undefined : [["Recorded"]],
+      );
     },
   );
 });
