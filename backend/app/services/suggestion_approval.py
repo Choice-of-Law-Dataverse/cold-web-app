@@ -506,7 +506,6 @@ def approve_case_analyzer(
 
     link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
 
-    # Get pdf_url from the data column (legacy data), not submitted_data
     legacy_data = item.get("data", {})
     if isinstance(legacy_data, str):
         try:
@@ -516,7 +515,7 @@ def approve_case_analyzer(
     if not isinstance(legacy_data, dict):
         legacy_data = {}
 
-    pdf_url = legacy_data.get("pdf_url") or original_payload.get("pdf_url")
+    pdf_url = legacy_data.get("pdf_url")
     file_name = legacy_data.get("file_name") or original_payload.get("file_name")
 
     handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
