@@ -28,14 +28,17 @@ class NocoDBService:
     def _records_url(self, table_id: str) -> str:
         return f"{self.api_root}/api/v2/tables/{table_id}/records"
 
-    def get_row(self, table_id: str, record_id: str) -> dict[str, Any]:
+    def get_row(self, table_id: str, record_id: str, fields: Sequence[str] | None = None) -> dict[str, Any]:
         """
-        Fetch full record data and metadata for a specific row from NocoDB.
+        Fetch a specific row from NocoDB: the given fields, or by default the full record data and metadata.
+
+        Naming the fields spares NocoDB from resolving every linked record of the row.
         """
         logger.debug("Fetching row %s from table %s in NocoDB", record_id.strip(), table_id.strip())
         url = f"{self._records_url(table_id)}/{record_id}"
         logger.debug("NocoDBService.get_row: GET %s", url)
-        resp = self.session.get(url, headers=self.headers)
+        params = {"fields": ",".join(fields)} if fields else None
+        resp = self.session.get(url, headers=self.headers, params=params)
         logger.debug("Response from nocoDB: %s %s", resp.status_code, resp.text.strip())
         resp.raise_for_status()
         payload = resp.json()

@@ -8,9 +8,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.services.database import Database
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
-from app.services.search import SearchService
 from app.services.suggestion_approval import (
     handle_pdf_upload,
     link_jurisdictions,
@@ -20,9 +20,11 @@ from app.services.suggestion_approval import (
     submitted_pdf,
 )
 
+CITATION_FIELD = "Case Citation"
 INTERNAL_NOTES_FIELD = "Internal Notes"
 JURISDICTIONS_FIELD = "Jurisdictions"
 PDF_FIELD = "Official Source (PDF)"
+VERSION_FIELD = "UpdatedAt"
 
 
 class CourtDecisionNotFoundError(LookupError):
@@ -69,8 +71,11 @@ class CourtDecisionUpdate:
 
 def find_court_decision_id(cold_id: str) -> int | None:
     """Return the record id of the court decision with a CoLD ID, or None when there is none."""
-    detail = SearchService().get_entity_detail("Court Decisions", cold_id)
-    return int(detail["id"]) if detail else None
+    rows = Database().execute_query(
+        "SELECT id FROM data_views.rel_court_decisions WHERE cold_id = :cold_id LIMIT 1",
+        {"cold_id": cold_id},
+    )
+    return int(rows[0]["id"]) if rows else None
 
 
 def _text(value: Any) -> str | None:
@@ -112,29 +117,30 @@ class CourtDecisionUpdater:
         record_id = self._find_record_id(cold_id)
         if record_id is None:
             raise CourtDecisionNotFoundError(cold_id)
-        row = self._nocodb.get_row(COURT_DECISIONS_TABLE_ID, str(record_id))
         data = self._court_decision_data(item)
+        values = prepare_nocodb_data(self._writer, data)
+        row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *values})
 
         changes: list[FieldChange] = []
-        for title, value in prepare_nocodb_data(self._writer, data).items():
-            current = _text(row.get(title))
+        for title, value in values.items():
+            current = _text(row[title])
             proposed = _proposed_text(title, current, value)
             if proposed is not None and proposed != current:
                 changes.append(FieldChange(title, current, proposed))
 
         jurisdiction = _text(data.get("jurisdiction"))
-        if jurisdiction and not row.get(JURISDICTIONS_FIELD):
+        if jurisdiction and not row[JURISDICTIONS_FIELD]:
             changes.append(FieldChange(JURISDICTIONS_FIELD, None, jurisdiction))
 
         pdf_url, file_name = submitted_pdf(item)
-        if pdf_url and not row.get(PDF_FIELD):
+        if pdf_url and not row[PDF_FIELD]:
             changes.append(FieldChange(PDF_FIELD, None, _text(file_name) or "Submitted PDF"))
 
         return CourtDecisionComparison(
             record_id=record_id,
             cold_id=cold_id,
-            case_citation=_text(row.get("Case Citation")),
-            version=_text(row.get("UpdatedAt")) or "",
+            case_citation=_text(row[CITATION_FIELD]),
+            version=_text(row[VERSION_FIELD]) or "",
             changes=changes,
         )
 
@@ -180,6 +186,14 @@ class CourtDecisionUpdater:
             previous_values={change.field: change.current for change in updated},
             failed_fields=failed,
         )
+
+    def _read_fields(self, record_id: int, fields: set[str]) -> dict[str, Any]:
+        """Return the fields of the record, refusing a response that lacks one: it would look empty and be overwritten."""
+        row = self._nocodb.get_row(COURT_DECISIONS_TABLE_ID, str(record_id), sorted(fields))
+        missing = fields - row.keys()
+        if missing:
+            raise RuntimeError(f"NocoDB did not return {', '.join(sorted(missing))} of court decision {record_id}")
+        return row
 
     def _court_decision_data(self, item: dict[str, Any]) -> dict[str, Any]:
         normalized, _ = normalize_for_approval(item)

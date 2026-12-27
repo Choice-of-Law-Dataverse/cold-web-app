@@ -78,7 +78,21 @@ def test_create_and_read_use_v2_table_endpoint(mocker: MockerFixture) -> None:
     service.session.get.assert_called_once_with(
         f"https://nocodb.example/api/v2/tables/{COURT_DECISIONS_TABLE_ID}/records/7",
         headers={"xc-token": "token"},
+        params=None,
     )
+
+
+def test_get_row_asks_only_for_the_given_fields(mocker: MockerFixture) -> None:
+    response = mocker.Mock()
+    response.json.return_value = {"Id": 7, "Court's Position": None}
+    response.text = ""
+    service = NocoDBService("https://nocodb.example", "token")
+    service.session = mocker.Mock()
+    service.session.get.return_value = response
+
+    service.get_row(COURT_DECISIONS_TABLE_ID, "7", ["Id", "Court's Position"])
+
+    assert service.session.get.call_args.kwargs["params"] == {"fields": "Id,Court's Position"}
 
 
 def test_link_records_uses_named_table_and_field_ids(mocker: MockerFixture) -> None:

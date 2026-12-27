@@ -1,6 +1,6 @@
 """Tests for updating an existing court decision with a case analysis."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -49,9 +49,9 @@ class FakeNocoDB:
         self.uploads: list[str] = []
         self.jurisdiction_ids = [5]
 
-    def get_row(self, table_id: str, record_id: str) -> dict[str, Any]:
+    def get_row(self, table_id: str, record_id: str, fields: Sequence[str]) -> dict[str, Any]:
         assert record_id == str(RECORD_ID)
-        return dict(self.row)
+        return {field: self.row[field] for field in fields if field in self.row}
 
     def update_row(self, table_id: str, record_id: int, data: dict[str, Any]) -> dict[str, Any]:
         self.updates.append((record_id, data))
@@ -154,6 +154,13 @@ class TestCompare:
 
         assert FieldChange("Jurisdictions", None, "Australia") in changes
         assert FieldChange("Official Source (PDF)", None, "decision.pdf") in changes
+
+    def test_refuses_a_record_read_incompletely(self) -> None:
+        nocodb = FakeNocoDB()
+        del nocodb.row["Abstract"]
+
+        with pytest.raises(RuntimeError, match="did not return Abstract"):
+            _moderation(nocodb).compare_with_court_decision(1, COLD_ID)
 
     def test_unknown_court_decision(self) -> None:
         with pytest.raises(CourtDecisionNotFoundError):
