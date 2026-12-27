@@ -7,7 +7,11 @@ import {
 import type { useApiClient } from "@/composables/useApiClient";
 import { entityRegistry } from "@/config/entityRegistry";
 import { toApiError } from "@/utils/apiError";
-import { getColdRecordTool, searchColdTool } from "@/utils/coldReadTools";
+import {
+  getColdRecordTool,
+  readColdGuideTool,
+  searchColdTool,
+} from "@/utils/coldReadTools";
 
 export interface WebMcpTool {
   name: string;
@@ -57,6 +61,9 @@ export function createWebMcpTools(
   router: Pick<Router, "push">,
 ): WebMcpTool[] {
   const navigationSchema = getColdRecordTool.schema.extend({
+    entityPath: getColdRecordTool.schema.shape.entityPath.describe(
+      "Entity section for the record. Legal provisions and HCCH answers have no page to open; read them with get_cold_record",
+    ),
     coldId: getColdRecordTool.schema.shape.coldId
       .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/)
       .describe(
@@ -91,6 +98,18 @@ export function createWebMcpTools(
         );
         if (error) throw toApiError(error, "Failed to load CoLD record");
         return data;
+      },
+    },
+    {
+      name: readColdGuideTool.name,
+      description: readColdGuideTool.description,
+      inputSchema: z.toJSONSchema(readColdGuideTool.schema),
+      annotations: { readOnlyHint: true },
+      async execute(input) {
+        return readColdGuideTool.request(
+          (path) => fetch(path),
+          readColdGuideTool.schema.parse(input),
+        );
       },
     },
     {

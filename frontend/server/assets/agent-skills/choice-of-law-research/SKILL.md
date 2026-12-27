@@ -12,7 +12,7 @@ commercial contracts. Reading it needs no account or API key.
 ## Choose How to Connect
 
 - **MCP**: connect to `https://cold.global/mcp` (Streamable HTTP) and use
-  `search_cold` and `get_cold_record`.
+  `search_cold`, `get_cold_record`, and `read_cold_guide`.
 - **HTTP**: call the JSON API at `https://api.cold.global/api/v1`. Its OpenAPI
   description is at `https://api.cold.global/api/v1/openapi.json`.
 - **Pages**: append `.md` to the path of a `https://cold.global` page to read it
@@ -31,6 +31,12 @@ GET https://api.cold.global/api/v1/search/?search_string=party%20autonomy&jurisd
 concluding that something is not covered. If a search returns nothing, try a
 broader or synonymous term, such as "freedom of choice" for "party autonomy".
 
+Add `tables`, such as `tables=Court%20Decisions`, to search one kind of record;
+in `search_cold` the filter is `entryType`. Search never returns jurisdictions,
+legal provisions, arbitral institutions, or specialists. Open a jurisdiction by
+its three-letter code, such as `table=Jurisdictions&id=CHE`, and find the IDs of
+the others in the `relations` of the records they belong to.
+
 ## Read a Record in Full
 
 Search results are summaries. Before relying on one, fetch the record using the
@@ -41,6 +47,15 @@ GET https://api.cold.global/api/v1/search/details?table=Court%20Decisions&id=CD-
 ```
 
 The response includes related records, such as the provisions a decision applies.
+
+## Check Terms and Methodology
+
+The glossary defines the private international law terms CoLD uses, such as
+"dépeçage" and "tacit choice". The methodology explains how the data is produced
+and lists the questionnaire behind the jurisdiction answers. Read them with
+`read_cold_guide`, or at `https://cold.global/learn/glossary.md` and
+`https://cold.global/learn/methodology.md`, before defining a term or explaining
+where an answer comes from.
 
 ## Answer and Cite
 

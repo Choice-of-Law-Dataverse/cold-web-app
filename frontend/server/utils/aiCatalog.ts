@@ -78,7 +78,7 @@ export function buildAiCatalog(
         identifier: urn("mcp", "choice-of-law"),
         displayName: "CoLD MCP server",
         description:
-          "Model Context Protocol server for searching CoLD and reading its records. No account needed.",
+          "Model Context Protocol server for searching CoLD and reading its records, glossary, and methodology. No account needed.",
         type: MCP_SERVER_CARD_TYPE,
         url: joinURL(site, MCP_SERVER_CARD_PATH),
         representativeQueries: [

@@ -14,6 +14,7 @@ import type { useApiClient } from "@/composables/useApiClient";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "modelContext");
   Reflect.deleteProperty(navigator, "modelContext");
 });
@@ -113,6 +114,7 @@ describe("WebMCP", () => {
     const { tool, get } = setup();
     const result = await tool("search_cold").execute({
       query: " party autonomy ",
+      entryType: "Court Decisions",
       jurisdiction: "Switzerland",
       theme: "Public policy",
       page: 2,
@@ -122,6 +124,7 @@ describe("WebMCP", () => {
       params: {
         query: {
           search_string: "party autonomy",
+          tables: ["Court Decisions"],
           jurisdictions: ["Switzerland"],
           themes: ["Public policy"],
           page: 2,
@@ -136,6 +139,7 @@ describe("WebMCP", () => {
     const { tool, get } = setup();
     for (const input of [
       { query: " " },
+      { query: "law", entryType: "Jurisdictions" },
       { query: "law", page: 0 },
       { query: "law", pageSize: 101 },
     ]) {
@@ -229,6 +233,40 @@ describe("WebMCP", () => {
     expect(get).toHaveBeenLastCalledWith("/search/details", {
       params: { query: { table: "Answers", id: "CHE_30.2-AoC" } },
     });
+  });
+
+  it.each(["glossary", "methodology"])(
+    "reads the published %s as Markdown",
+    async (guide) => {
+      const fetchPage = vi.fn().mockResolvedValue(new Response("# Guide"));
+      vi.stubGlobal("fetch", fetchPage);
+      const { tool } = setup();
+      await expect(tool("read_cold_guide").execute({ guide })).resolves.toBe(
+        "# Guide",
+      );
+      expect(fetchPage).toHaveBeenCalledWith(`/learn/${guide}.md`);
+    },
+  );
+
+  it("rejects unknown guides without requesting a page", async () => {
+    const fetchPage = vi.fn();
+    vi.stubGlobal("fetch", fetchPage);
+    const { tool } = setup();
+    await expect(
+      tool("read_cold_guide").execute({ guide: "../moderation" }),
+    ).rejects.toThrow();
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it("does not pass an error page off as a guide", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("Oops", { status: 500 })),
+    );
+    const { tool } = setup();
+    await expect(
+      tool("read_cold_guide").execute({ guide: "glossary" }),
+    ).rejects.toThrow("The CoLD glossary is unavailable.");
   });
 
   it("propagates API errors to the calling agent", async () => {
