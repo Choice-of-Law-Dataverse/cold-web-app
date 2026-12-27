@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
@@ -171,6 +172,20 @@ def merge_opinions(values: dict[str, Any]) -> dict[str, Any]:
         position = str(values.get(COURTS_POSITION_FIELD) or "").strip()
         merged[COURTS_POSITION_FIELD] = "\n\n".join([position, *opinions] if position else opinions)
     return merged
+
+
+def split_opinions(position: str | None) -> dict[str, str]:
+    """Undo `merge_opinions`: return the parts a stored Court's Position has, by the fields a moderator chooses from.
+
+    An opinion starts at a line with its label and ends at the next label. Opinions with the same label are one part.
+    """
+    titles = {label: title for title, label in OPINION_LABELS.items()}
+    main, *labelled = re.split(f"^({'|'.join(titles)}):", position or "", flags=re.MULTILINE)
+    parts = {COURTS_POSITION_FIELD: main.strip()}
+    for label, text in zip(labelled[::2], labelled[1::2], strict=True):
+        title = titles[label]
+        parts[title] = "\n\n".join(filter(None, [parts.get(title), text.strip()]))
+    return {title: text for title, text in parts.items() if text}
 
 
 def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:

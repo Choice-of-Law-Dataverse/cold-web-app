@@ -161,9 +161,9 @@
             </template>
             <template v-else>
               Empty fields are selected for you. Selecting a field that has a
-              value replaces it, except that obiter dicta and dissenting
-              opinions are added to the Court's Position. Unselected fields stay
-              as they are. Not listed: fields that already match, and a
+              value replaces it. Unselected fields stay as they are, and so do
+              obiter dicta and dissenting opinions when you replace only the
+              Court's Position. Not listed: fields that already match, and a
               jurisdiction or PDF the record already has.
             </template>
           </p>

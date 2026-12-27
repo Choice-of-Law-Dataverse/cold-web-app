@@ -574,16 +574,35 @@ class TestOpinions:
     def test_each_part_is_offered(self, current: str | None) -> None:
         assert self._offered(current) == [
             FieldChange(self.POSITION, current, "Generated position."),
-            FieldChange(self.OBITER, current, "Aside."),
-            FieldChange(self.DISSENT, current, "Dissent."),
+            FieldChange(self.OBITER, None, "Aside."),
+            FieldChange(self.DISSENT, None, "Dissent."),
         ]
 
     def test_nothing_is_offered_again_once_the_record_has_it(self) -> None:
         assert self._offered("Generated position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent.") == []
         assert self._offered("Curated.\n\nObiter Dicta: Aside.") == [
-            FieldChange(self.POSITION, "Curated.\n\nObiter Dicta: Aside.", "Generated position.\n\nObiter Dicta: Aside."),
-            FieldChange(self.DISSENT, "Curated.\n\nObiter Dicta: Aside.", "Dissent."),
+            FieldChange(self.POSITION, "Curated.", "Generated position."),
+            FieldChange(self.DISSENT, None, "Dissent."),
         ]
+
+    @pytest.mark.parametrize("published", ["Old.", "Aside. And more.", "First.\n\nSecond."])
+    def test_a_different_opinion_is_offered_as_a_replacement(self, published: str) -> None:
+        assert FieldChange(self.OBITER, published, "Aside.") in self._offered(f"Curated.\n\nObiter Dicta: {published}")
+
+    def test_a_record_with_only_an_opinion_has_no_position(self) -> None:
+        assert self._offered("Obiter Dicta: Aside.\n\nDissenting Opinions: Dissent.") == [
+            FieldChange(self.POSITION, None, "Generated position.")
+        ]
+
+    def test_replacing_the_position_keeps_opinions_the_analysis_lacks(self) -> None:
+        current = "Curated.\n\nDissenting Opinions: Old."
+        nocodb = FakeNocoDB(**{self.POSITION: current})
+        service = _moderation(nocodb)
+        version = service.compare_with_court_decision(1, COLD_ID).version
+
+        service.update_court_decision(1, COLD_ID, [self.POSITION], version, MODERATOR)
+
+        assert nocodb.updates == [(RECORD_ID, {self.POSITION: "Generated position.\n\nDissenting Opinions: Old."})]
 
     @pytest.mark.parametrize(
         ("current", "fields", "written"),
@@ -593,6 +612,18 @@ class TestOpinions:
             ("Curated.", [DISSENT, OBITER], "Curated.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent."),
             ("Curated.", [POSITION, DISSENT], "Generated position.\n\nDissenting Opinions: Dissent."),
             (None, [OBITER], "Obiter Dicta: Aside."),
+            ("Curated.\n\nObiter Dicta: Old.", [POSITION], "Generated position.\n\nObiter Dicta: Old."),
+            ("Curated.\n\nObiter Dicta: Old.", [OBITER], "Curated.\n\nObiter Dicta: Aside."),
+            (
+                "Curated.\n\nObiter Dicta: Old.\n\nDissenting Opinions: Old.",
+                [POSITION, OBITER],
+                "Generated position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Old.",
+            ),
+            (
+                "Curated.\n\nObiter Dicta: Old.",
+                [DISSENT],
+                "Curated.\n\nObiter Dicta: Old.\n\nDissenting Opinions: Dissent.",
+            ),
         ],
     )
     def test_writes_the_chosen_parts_as_one_field(self, current: str | None, fields: list[str], written: str) -> None:
@@ -643,7 +674,7 @@ class FakeModeration:
     def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
         if self.error:
             raise self.error
-        return CourtDecisionComparison(RECORD_ID, cold_id, "Citation", VERSION, [FieldChange("Abstract", None, "New")])
+        return CourtDecisionComparison(RECORD_ID, cold_id, "Citation", VERSION, [FieldChange("Abstract", None, "New")], None)
 
     def update_court_decision(self, suggestion_id: int, cold_id: str, *args: Any) -> CourtDecisionUpdate:
         if self.error:

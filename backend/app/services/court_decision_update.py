@@ -2,7 +2,7 @@
 
 A moderator first compares the analysis with the published record, then picks the fields to
 write. Fields are named by their NocoDB titles, which both the read and the write use. Obiter
-dicta and dissenting opinions are chosen separately but written into the Court's Position.
+dicta and dissenting opinions are compared and chosen separately but stored within the Court's Position.
 """
 
 import hashlib
@@ -29,6 +29,7 @@ from app.services.suggestion_approval import (
     normalize_for_approval,
     prepare_nocodb_data,
     resolve_jurisdiction_ids,
+    split_opinions,
     submitted_pdf,
 )
 
@@ -39,6 +40,8 @@ DATE_FIELD = "Date"
 INTERNAL_NOTES_FIELD = "Internal Notes"
 JUDGMENT_DATE_FIELD = "Date of Judgment"
 VERSION_FIELD = "UpdatedAt"
+
+POSITION_PARTS = {COURTS_POSITION_FIELD, *OPINION_LABELS}
 
 NUMBER_SEPARATORS = "(?<=[0-9])[./-](?=[0-9])"
 """Punctuation within a case number, which courts and CoLD write differently. Valid in both Python and PostgreSQL."""
@@ -77,25 +80,12 @@ class FieldChange:
     proposed: str
 
 
-def _with_merged_opinions(chosen: list[FieldChange]) -> list[FieldChange]:
-    """Replace chosen opinions with one change of the Court's Position.
-
-    They follow the chosen position, or else the one the record has.
-    """
-    parts = {change.field: change for change in chosen if change.field in {COURTS_POSITION_FIELD, *OPINION_LABELS}}
-    if not parts.keys() & OPINION_LABELS.keys():
-        return chosen
-    current = next(iter(parts.values())).current
-    texts = {COURTS_POSITION_FIELD: current, **{title: change.proposed for title, change in parts.items()}}
-    merged = FieldChange(COURTS_POSITION_FIELD, current, merge_opinions(texts)[COURTS_POSITION_FIELD])
-    return [*(change for change in chosen if change.field not in parts), merged]
-
-
 @dataclass(frozen=True)
 class CourtDecisionComparison:
     """An existing court decision and the fields in which an analysis differs from it.
 
-    `version` identifies both the record and the proposal that were compared.
+    `version` identifies both the record and the proposal that were compared. `position` is the
+    record's whole Court's Position, of which `changes` name the parts.
     """
 
     record_id: int
@@ -103,9 +93,12 @@ class CourtDecisionComparison:
     case_citation: str | None
     version: str
     changes: list[FieldChange]
+    position: str | None
 
     def select(self, fields: Sequence[str], version: str) -> list[FieldChange]:
-        """Return the changes the chosen fields make to the record, with chosen opinions merged into its position.
+        """Return the changes the chosen fields make to the record.
+
+        Chosen parts of the Court's Position become one change, which keeps the parts that were not chosen.
 
         Raises:
             CourtDecisionChangedError: this is not the comparison of `version`, or lacks a chosen field.
@@ -114,7 +107,14 @@ class CourtDecisionComparison:
         chosen = [change for change in self.changes if change.field in selected]
         if version != self.version or not chosen or len(chosen) != len(selected):
             raise CourtDecisionChangedError(self.cold_id)
-        return _with_merged_opinions(chosen)
+        parts = {change.field: change.proposed for change in chosen if change.field in POSITION_PARTS}
+        if not parts:
+            return chosen
+        position = merge_opinions({**split_opinions(self.position), **parts})[COURTS_POSITION_FIELD]
+        return [
+            *(change for change in chosen if change.field not in parts),
+            FieldChange(COURTS_POSITION_FIELD, self.position, position),
+        ]
 
 
 @dataclass(frozen=True)
@@ -232,20 +232,6 @@ def _proposed_text(title: str, current: str | None, value: Any) -> str | None:
     return current if proposed in current else f"{current}\n\n{proposed}"
 
 
-def _position_changes(current: str | None, position: Any, opinions: dict[str, Any]) -> list[FieldChange]:
-    """Return the changes an analysis offers to the Court's Position, each part on its own.
-
-    An opinion the record already has is not offered again, and stays when the position is replaced.
-    """
-    kept = {title: text for title, text in opinions.items() if current and f"{OPINION_LABELS[title]}: {text}" in current}
-    changes = [FieldChange(title, current, text) for title, text in opinions.items() if title not in kept]
-    if _text(position):
-        proposed = _text(merge_opinions({COURTS_POSITION_FIELD: position, **kept})[COURTS_POSITION_FIELD])
-        if proposed is not None and proposed != current:
-            changes.insert(0, FieldChange(COURTS_POSITION_FIELD, current, proposed))
-    return changes
-
-
 class CourtDecisionUpdater:
     """Compares a case analysis with an existing court decision and writes the chosen fields to it."""
 
@@ -266,17 +252,14 @@ class CourtDecisionUpdater:
         record_id = find_court_decision_id(cold_id)
         data = self._court_decision_data(item)
         values = prepare_nocodb_data(self._writer, data)
-        opinions = {title: values.pop(title) for title in OPINION_LABELS if title in values}
-        if opinions:
-            values.setdefault(COURTS_POSITION_FIELD, None)
-        row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *values})
+        stored_fields = {COURTS_POSITION_FIELD if title in OPINION_LABELS else title for title in values}
+        row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *stored_fields})
+        position = _text(row.get(COURTS_POSITION_FIELD))
+        parts = split_opinions(position)
 
         changes: list[FieldChange] = []
         for title, value in values.items():
-            current = _text(row[title])
-            if title == COURTS_POSITION_FIELD:
-                changes.extend(_position_changes(current, value, opinions))
-                continue
+            current = parts.get(title) if title in POSITION_PARTS else _text(row[title])
             proposed = _proposed_text(title, current, value)
             if proposed is not None and proposed != current:
                 changes.append(FieldChange(title, current, proposed))
@@ -289,7 +272,7 @@ class CourtDecisionUpdater:
         if pdf_url and not row[PDF_FIELD]:
             changes.append(FieldChange(PDF_FIELD, None, _text(file_name) or "Submitted PDF"))
 
-        compared = {title: row[title] for title in (*values, CITATION_FIELD, VERSION_FIELD)}
+        compared = {title: row[title] for title in (*stored_fields, CITATION_FIELD, VERSION_FIELD)}
         compared[PDF_FIELD] = bool(row[PDF_FIELD])
         compared[JURISDICTIONS_FIELD] = bool(row[JURISDICTIONS_FIELD])
         snapshot = json.dumps(
@@ -302,6 +285,7 @@ class CourtDecisionUpdater:
             case_citation=_text(row[CITATION_FIELD]),
             version=hashlib.sha256(snapshot.encode()).hexdigest(),
             changes=changes,
+            position=position,
         )
 
     def update(
