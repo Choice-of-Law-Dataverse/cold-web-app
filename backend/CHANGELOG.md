@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.4.4](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.3...backend-v1.4.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **case-analyzer:** save the decision date instead of the submission time ([#599](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/599)) ([ce0686d](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/ce0686d947f9108829d360343f8e8771932d4a89))
+* **search:** list arbitral awards and rules in results again ([#596](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/596)) ([746f270](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/746f27050a8e121c0670ba189399661840a0a28c))
+* **statistics:** count domestic instruments by jurisdiction again ([#600](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/600)) ([54c0281](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/54c0281c2c324468c44384963cc1684194300f20))
+
 ## [1.4.3](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.2...backend-v1.4.3) (2026-12-26)
 
 
