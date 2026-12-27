@@ -58,6 +58,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_PROVIDER = {"require_parameters": True, "data_collection": "deny"}
 USER_AGENT = "cold-model-comparison/1.0"
 MIN_TEXT_CHARS = 1000
+PARALLEL_DECISIONS = 8
 
 DEFAULT_DECISIONS = (
     "CD-CHE-1319",
@@ -337,9 +338,14 @@ async def run_task(decision: str, task: str, model: TaskModel, call: TaskCall, r
     return run, output
 
 
-async def compare_decision(decision: str, candidates: dict[str, list[TaskModel]], cache: Path) -> list[TaskRun]:
-    """Run every task with its configured model, then with each candidate on the same upstream results."""
-    record, document = await asyncio.to_thread(fetch_decision, decision, cache)
+async def compare_decision(
+    decision: str,
+    record: dict[str, Any],
+    document: DocumentContext,
+    candidates: dict[str, list[TaskModel]],
+    folder: Path,
+) -> list[TaskRun]:
+    """Run every task with its configured model and each candidate on the same upstream results."""
     runs: list[TaskRun] = []
 
     async def step(task: str, call: TaskCall) -> Any:
@@ -384,7 +390,7 @@ async def compare_decision(decision: str, candidates: dict[str, list[TaskModel]]
         )
     except RuntimeError as error:
         print(f"{decision} stopped: {error}", flush=True)
-    write_review(decision, record, runs, cache.parent)
+    write_review(decision, record, runs, folder)
     return runs
 
 
@@ -445,12 +451,25 @@ def openrouter_client(names: set[str]) -> openai.AsyncOpenAI:
     return openai.AsyncOpenAI(api_key=api_key, base_url=OPENROUTER_URL, timeout=180.0, max_retries=3)
 
 
-async def compare(decisions: list[str], candidates: dict[str, list[TaskModel]], texts: Path) -> list[TaskRun]:
-    """Compare the candidates on every decision, one decision at a time."""
-    runs: list[TaskRun] = []
-    for decision in decisions:
-        runs += await compare_decision(decision, candidates, texts)
-    return runs
+async def compare(decisions: list[str], candidates: dict[str, list[TaskModel]], folder: Path) -> list[TaskRun]:
+    """Compare the candidates on several decisions at once and return the runs in decision order.
+
+    Texts are extracted one at a time because PyMuPDF is not thread-safe.
+    """
+    extraction = asyncio.Lock()
+    slots = asyncio.Semaphore(PARALLEL_DECISIONS)
+
+    async def compare_one(decision: str) -> list[TaskRun]:
+        async with slots:
+            try:
+                async with extraction:
+                    record, document = await asyncio.to_thread(fetch_decision, decision, folder / "texts")
+            except (requests.RequestException, ValueError) as error:
+                print(f"{decision} skipped: {error}", flush=True)
+                return []
+            return await compare_decision(decision, record, document, candidates, folder)
+
+    return [run for runs in await asyncio.gather(*map(compare_one, decisions)) for run in runs]
 
 
 def main() -> None:
@@ -473,7 +492,7 @@ def main() -> None:
     set_tracing_disabled(True)
     output.mkdir(parents=True, exist_ok=True)
     with patch.object(agent_factory, "build_model", build_model), patch.object(agent_factory, "get_task_model", task_model):
-        runs = asyncio.run(compare(args.decisions, candidates, output / "texts"))
+        runs = asyncio.run(compare(args.decisions, candidates, output))
     (output / "runs.json").write_text(json.dumps([asdict(run) for run in runs], indent=2, ensure_ascii=False))
     summary = summarize(runs)
     (output / "summary.md").write_text(summary + "\n")

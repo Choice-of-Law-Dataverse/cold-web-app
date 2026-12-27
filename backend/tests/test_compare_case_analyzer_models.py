@@ -1,7 +1,9 @@
 """Tests for the scoring and OpenRouter replay of the model comparison script."""
 
 import argparse
+import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -127,3 +129,24 @@ async def test_swallowed_api_error_fails_the_run_instead_of_scoring_the_fallback
     assert run.error.startswith("AuthenticationError")
     assert run.score is None
     assert output is None
+
+
+@pytest.mark.asyncio
+async def test_decisions_run_together_and_an_unreadable_one_is_skipped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    both_started = asyncio.Barrier(2)
+
+    def fetch(decision: str, _cache: Path) -> tuple[dict[str, Any], None]:
+        if decision == "CD-2":
+            raise ValueError("no extractable text")
+        return RECORD, None
+
+    async def compare_one(decision: str, *_args: Any) -> list[comparison.TaskRun]:
+        await asyncio.wait_for(both_started.wait(), timeout=5)
+        return [comparison.TaskRun(decision, "themes", "gpt-6-luna@none", 0.0, comparison.Meter())]
+
+    monkeypatch.setattr(comparison, "fetch_decision", fetch)
+    monkeypatch.setattr(comparison, "compare_decision", compare_one)
+
+    runs = await comparison.compare(["CD-1", "CD-2", "CD-3"], {}, tmp_path)
+
+    assert [run.decision for run in runs] == ["CD-1", "CD-3"]
