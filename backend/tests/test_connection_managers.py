@@ -1,5 +1,7 @@
 """Tests for database and HTTP connection managers."""
 
+from typing import Any
+
 import pytest
 from requests.adapters import HTTPAdapter
 from sqlalchemy.pool import QueuePool
@@ -96,7 +98,7 @@ class TestDatabaseManager:
         assert manager._engine is None
         assert manager._session_factory is None
 
-    def test_reinitialize_warning(self, caplog):
+    def test_reinitialize_warning(self, caplog: pytest.LogCaptureFixture):
         """Test that re-initialization logs a warning."""
         manager = DatabaseManager()
         manager._engine = None  # Reset state
@@ -189,7 +191,7 @@ class TestHTTPSessionManager:
         manager2 = HTTPSessionManager()
         assert manager1 is manager2
 
-    def test_auto_initialize_on_get_session(self, caplog):
+    def test_auto_initialize_on_get_session(self, caplog: pytest.LogCaptureFixture):
         """Test that get_session auto-initializes if not already initialized."""
         import logging
 
@@ -238,7 +240,7 @@ class TestHTTPSessionManager:
         assert not manager.is_initialized
         assert manager._session is None
 
-    def test_reinitialize_warning(self, caplog):
+    def test_reinitialize_warning(self, caplog: pytest.LogCaptureFixture):
         """Test that re-initialization logs a warning."""
         manager = HTTPSessionManager()
         manager._session = None  # Reset state
@@ -268,11 +270,11 @@ class TestHTTPSessionManager:
         # Cleanup
         manager.close()
 
-    def test_adapter_applies_default_timeout(self, monkeypatch):
+    def test_adapter_applies_default_timeout(self, monkeypatch: pytest.MonkeyPatch):
         """Requests without an explicit timeout receive the configured default."""
-        captured: dict = {}
+        captured: dict[str, Any] = {}
 
-        def fake_send(self, request, **kwargs):
+        def fake_send(self: Any, request: Any, **kwargs: Any) -> Any:
             captured.update(kwargs)
             raise RuntimeError("stop")
 

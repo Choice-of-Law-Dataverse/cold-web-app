@@ -1,5 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { AI_TRAINING_CRAWLERS } from "./config/aiTrainingCrawlers";
+import { CONTENT_SIGNAL } from "./config/contentSignal";
+import { MCP_PATH, MCP_SERVER_INFO } from "./server/utils/mcpServerCard";
 import { SITEMAP_GROUPS } from "./server/utils/sitemapSources";
 
 const NON_PUBLIC_PATHS = ["/search", "/moderation", "*/new", "*/edit"];
@@ -97,11 +99,29 @@ const ENTITY_SITEMAPS = Object.fromEntries(
   ]),
 );
 
-const CONTENT_SIGNAL = {
-  search: "yes",
-  "ai-input": "yes",
-  "ai-train": "no",
-} as const;
+/** Checks beyond `strict`, applied to the app, server, shared and node projects. */
+const STRICT_COMPILER_OPTIONS = {
+  allowUnreachableCode: false,
+  allowUnusedLabels: false,
+  noFallthroughCasesInSwitch: true,
+  noImplicitOverride: true,
+  noImplicitReturns: true,
+  noUncheckedSideEffectImports: true,
+  noUnusedLocals: true,
+  noUnusedParameters: true,
+};
+
+/**
+ * Tooling and test files outside `app/` and `server/`, relative to `.nuxt/`.
+ * No generated project includes them, so without this they go unchecked.
+ */
+const NODE_CONTEXT_FILES = [
+  "../config/**/*.ts",
+  "../content.config.ts",
+  "../content/**/*.test.ts",
+  "../test/e2e/**/*.ts",
+  "../vitest*.ts",
+];
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-01-01",
@@ -171,6 +191,8 @@ export default defineNuxtConfig({
   },
   typescript: {
     typeCheck: false,
+    tsConfig: { compilerOptions: STRICT_COMPILER_OPTIONS },
+    nodeTsConfig: { include: NODE_CONTEXT_FILES },
   },
   vite: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -216,7 +238,16 @@ export default defineNuxtConfig({
     "@nuxt/scripts",
     "@nuxt/eslint",
     "@auth0/auth0-nuxt",
+    "@nuxtjs/mcp-toolkit",
   ],
+  mcp: {
+    ...MCP_SERVER_INFO,
+    route: MCP_PATH,
+    autoImports: false,
+    browserRedirect: "/learn/technical-documentation",
+    instructions:
+      "Use search_cold to find records, then get_cold_record with the coldId of a result to read it in full. Use read_cold_guide for the glossary, which defines the terms CoLD uses, and for the methodology, which explains how its data is produced. Cite records by their cold.global page and credit the Choice of Law Dataverse (CC BY 4.0). CoLD is a research database, not legal advice.",
+  },
   runtimeConfig: {
     apiBaseUrl: process.env.NUXT_API_BASE_URL,
     apiKey: process.env.NUXT_API_KEY,

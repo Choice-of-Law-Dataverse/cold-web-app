@@ -148,6 +148,22 @@ Progress is saved continuously, so if the connection drops mid-analysis the user
 
 Try it at [cold.global/court-decision/new](https://cold.global/court-decision/new).
 
+#### How to Moderate a Case Analysis
+
+Open the analysis in **Moderation → Case Analyzer**. Choose **Open PDF** and check the citation and judgment against the submitted file. The page first asks whether the decision is already in CoLD and searches current court decisions by citation. Case numbers match however they are punctuated. If the search is empty, try only the case number, a distinctive party name or the CoLD ID. Use **Load More** to check additional matches. Below the search results, the page suggests decisions with the same jurisdiction and judgment date that the search did not find, including those for which CoLD has only the year. It needs a full judgment date in the analysis and says so when there is none. Confirm the court, parties, and judgment date before choosing a record.
+
+| What you find                                             | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A new decision                                            | Once you have ruled out an existing match, choose **Create a new decision**. Every field starts selected; clear any you do not accept. Obiter dicta and dissenting opinions are selected separately and saved within the Court's Position. Choose **Create New Decision**. This creates a record in NocoDB and approves the analysis.                                                                                                                                                                                                                                                                                                                            |
+| An existing decision with missing or outdated information | Select the matching decision and compare each proposed value with the published value. Empty fields start selected. Clear any you cannot verify. Select an occupied field only to replace its text. Obiter dicta and dissenting opinions are compared separately from the rest of the Court's Position; the parts you do not select stay as they are. Internal notes are appended, and a jurisdiction or PDF is offered only if missing. The submitted decision date is offered as **Date of Judgment**; **Date** is offered only if empty, because it often holds the publication date. Choose **Update** for the matching CoLD ID. This approves the analysis. |
+| An existing decision that needs no changes                | Choose **Reject** to close the duplicate submission and leave the published decision unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+If the analysis or decision changes while you are reviewing it, check the refreshed status and compare the values again before updating.
+
+If an update or a new decision is saved only in part, the analysis is approved. Check the record for the fields named in the message and add any that are missing directly in NocoDB.
+
+If **Check the Interrupted Update** appears, open the indicated NocoDB record and compare it with the saved before and proposed values. Select only the fields you verified were saved, confirm the check, and choose **Approve Verified Changes**. Add any remaining changes in NocoDB. If nothing was saved, leave all fields unchecked, confirm the check, and choose **Nothing Saved — Return to Review**. Both actions record the outcome without repeating the write.
+
 ## Quick Start
 
 ### Prerequisites
@@ -163,7 +179,35 @@ From the repository root:
 ```bash
 pnpm install       # root dev tooling — also installs the git commit hooks
 pnpm run setup     # installs frontend (pnpm) and backend (uv) dependencies
+```
 
+#### Try CoLD with sample data
+
+With Docker and Docker Compose installed, run these commands in separate terminals.
+You can use a fresh checkout without database credentials, a dump, or any migrations.
+
+```bash
+pnpm run dev:sample:api
+pnpm run dev:sample:web
+```
+
+Open [the homepage](http://localhost:3000/) and pick a pair under **Compare Jurisdictions**,
+or open [Switzerland](http://localhost:3000/jurisdiction/CHE) and add Canada.
+You can also browse the [jurisdictions API](http://127.0.0.1:8000/api/v1/entities/jurisdictions).
+
+The [SQL seed](scripts/local-db/seed.sql) fills the homepage counters, case chart, leading cases,
+and domestic instrument cards. Browse a collection, open a record, or compare jurisdictions.
+Treat all sample content as test data, including fictional cases, legislation, and HCCH
+compatibility labels. Full-text search, sign-in, submissions, and case analysis require a
+full environment.
+
+The API command starts PostgreSQL on `127.0.0.1:55432`. Its data lives in memory.
+To reset the sample, stop both servers with Ctrl+C, run `pnpm run dev:sample:stop`,
+then start them again. The next start loads the current seed.
+
+#### Run with your own configuration
+
+```bash
 pnpm run dev:web   # in one terminal  — http://localhost:3000/
 pnpm run dev:api   # in another       — http://localhost:8000/api/v1/docs
 ```

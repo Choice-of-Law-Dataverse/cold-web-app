@@ -1,13 +1,30 @@
 """Focused route tests for case-analyzer authorization and upload limits."""
 
+import base64
+from collections.abc import AsyncGenerator
+from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pymupdf
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.auth import EMAIL_CLAIM
-from app.routes.case_analyzer import analyze_document, upload_document
-from app.schemas.case_analyzer import ConfirmAnalysisRequest, UploadDocumentRequest
+from app.routes.case_analyzer import (
+    ANALYSIS_FAILED_MESSAGE,
+    NOT_A_PDF_MESSAGE,
+    analyze_document,
+    get_draft_for_recovery,
+    submit_for_approval,
+    upload_document,
+)
+from app.schemas.case_analyzer import (
+    PDF_DATA_URL_PREFIX,
+    ConfirmAnalysisRequest,
+    SubmitForApprovalRequest,
+    UploadDocumentRequest,
+)
 
 
 def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
@@ -16,6 +33,19 @@ def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
     if isinstance(chunk, memoryview):
         return chunk.tobytes().decode()
     return chunk.decode()
+
+
+def _make_pdf() -> bytes:
+    document = pymupdf.open()
+    document.new_page()
+    return document.tobytes()
+
+
+PDF = _make_pdf()
+
+
+def _pdf_data_url(content: bytes) -> str:
+    return f"{PDF_DATA_URL_PREFIX}{base64.b64encode(content).decode()}"
 
 
 @pytest.mark.asyncio
@@ -70,24 +100,166 @@ async def test_analyze_fails_closed_when_draft_has_no_owner() -> None:
 
 
 @pytest.mark.asyncio
-async def test_blob_url_upload_rejects_oversized_download_before_extraction() -> None:
-    oversized_pdf = b"x" * 11
-    body = UploadDocumentRequest(file_name="large.pdf", blob_url="https://storage.example/large.pdf")
-    request = MagicMock()
+async def test_upload_rejects_oversized_pdf_before_storage_and_extraction() -> None:
+    body = UploadDocumentRequest(file_name="large.pdf", blob_url=_pdf_data_url(b"x" * 11))
     service = MagicMock()
 
     with (
-        patch(
-            "app.routes.case_analyzer.download_blob_with_managed_identity",
-            return_value=oversized_pdf,
-        ),
+        patch("app.routes.case_analyzer.upload_blob_with_managed_identity") as upload_blob,
         patch("app.routes.case_analyzer.MAX_PDF_SIZE_BYTES", 10),
         patch("app.routes.case_analyzer.extract_text_from_pdf") as extract_text,
     ):
-        response = await upload_document(body, request, user={EMAIL_CLAIM: "owner@example.com"}, service=service)
+        response = await upload_document(body, MagicMock(), user={EMAIL_CLAIM: "owner@example.com"}, service=service)
         body_chunks = [chunk async for chunk in response.body_iterator]
 
     response_text = "".join(_decode_stream_chunk(chunk) for chunk in body_chunks)
     assert "PDF file too large" in response_text
+    upload_blob.assert_not_called()
     extract_text.assert_not_called()
     service.save_suggestion.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "blob_url",
+    [
+        PDF_DATA_URL_PREFIX,
+        _pdf_data_url(b"<h1>Decision</h1>"),
+        f"{_pdf_data_url(PDF)}!",
+        f"{_pdf_data_url(PDF)}é",
+    ],
+    ids=["empty", "other content", "malformed base64", "non-ASCII text"],
+)
+async def test_upload_stores_nothing_when_the_content_is_not_a_pdf(blob_url: str) -> None:
+    service = MagicMock()
+
+    with patch("app.routes.case_analyzer.upload_blob_with_managed_identity") as upload_blob:
+        response = await upload_document(
+            UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url),
+            MagicMock(),
+            user={EMAIL_CLAIM: "owner@example.com"},
+            service=service,
+        )
+        response_text = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+    assert NOT_A_PDF_MESSAGE in response_text
+    upload_blob.assert_not_called()
+    service.save_suggestion.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "blob_url",
+    [_pdf_data_url(PDF), f"{PDF_DATA_URL_PREFIX}{base64.encodebytes(PDF).decode()}"],
+    ids=["one line", "wrapped lines"],
+)
+async def test_upload_stores_the_sent_pdf_and_saves_its_address(blob_url: str) -> None:
+    stored_url = "https://storage.example/case-analysis/decision.pdf"
+    service = MagicMock()
+    service.save_suggestion.return_value = 7
+
+    with (
+        patch("app.routes.case_analyzer.upload_blob_with_managed_identity", return_value=stored_url) as upload_blob,
+        patch("app.routes.case_analyzer.extract_text_from_pdf", return_value="Decision text"),
+    ):
+        response = await upload_document(
+            UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url),
+            MagicMock(),
+            user={EMAIL_CLAIM: "owner@example.com"},
+            service=service,
+        )
+        response_text = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+    assert "upload_complete" in response_text
+    upload_blob.assert_called_once_with(PDF, "decision.pdf")
+    assert service.save_suggestion.call_args.kwargs["payload"]["pdf_url"] == stored_url
+
+
+@pytest.mark.parametrize(
+    "blob_url",
+    [
+        "https://storage.example/decision.pdf",
+        "https://account.blob.core.windows.net/container/decision.pdf",
+        "data:text/html;base64,PGgxPg==",
+        " data:application/pdf;base64,JVBERg==",
+        "https://storage.example/\ndata:application/pdf;base64,JVBERg==",
+        "",
+    ],
+)
+def test_upload_accepts_only_a_pdf_data_url(blob_url: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url)
+
+    assert [error["type"] for error in exc_info.value.errors()] == ["string_pattern_mismatch"]
+
+
+OWNER = {EMAIL_CLAIM: "owner@example.com"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("owner", "user", "status_code"),
+    [
+        (None, OWNER, 403),
+        ("", OWNER, 403),
+        ("owner@example.com", {EMAIL_CLAIM: "attacker@example.com"}, 403),
+        ("owner@example.com", {}, 401),
+    ],
+)
+async def test_only_the_recorded_owner_reaches_a_draft(owner: str | None, user: dict[str, Any], status_code: int) -> None:
+    service = MagicMock()
+    service.get_case_analyzer_full.return_value = {"id": 7, "user_email": owner, "moderation_status": "completed"}
+
+    with pytest.raises(HTTPException) as recovery:
+        await get_draft_for_recovery(7, user=user, service=service)
+    with pytest.raises(HTTPException) as submission:
+        submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=user, service=service)
+
+    assert recovery.value.status_code == status_code
+    assert submission.value.status_code == status_code
+    service.set_submitted_data.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_owner_recovers_and_submits_a_draft_without_stored_error_text() -> None:
+    service = MagicMock()
+    service.get_case_analyzer_full.return_value = {
+        "id": 7,
+        "user_email": "owner@example.com",
+        "moderation_status": "failed",
+        "analyzer": {"error": {"message": "connection to db-internal refused"}, "abstract": {"abstract": "Text"}},
+    }
+
+    recovered = await get_draft_for_recovery(7, user=OWNER, service=service)
+    submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, service=service)
+
+    assert recovered.analyzer_data == {"abstract": {"abstract": "Text"}}
+    service.set_submitted_data.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_analysis_hides_the_internal_error() -> None:
+    async def failing_analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+        raise RuntimeError("connection to db-internal refused")
+        yield {}
+
+    service = MagicMock()
+    service.get_case_analyzer_full.return_value = {
+        "id": 7,
+        "user_email": "owner@example.com",
+        "data": {"full_text": "Decision text", "pdf_url": "https://storage.example/decision.pdf"},
+    }
+    with (
+        patch("app.routes.case_analyzer.analyze_case_streaming", failing_analysis),
+        patch("app.routes.case_analyzer.get_text_from_blob", return_value="Decision text"),
+    ):
+        response = await analyze_document(
+            ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
+            user=OWNER,
+            service=service,
+        )
+        body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+    assert ANALYSIS_FAILED_MESSAGE in body
+    assert "db-internal" not in body
+    assert "db-internal" not in str(service.update_analyzer_step.call_args_list)

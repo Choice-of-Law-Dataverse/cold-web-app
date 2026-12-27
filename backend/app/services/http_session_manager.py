@@ -93,7 +93,8 @@ class HTTPSessionManager:
             # Auto-initialize with default settings if not already initialized
             logger.info("HTTP session not initialized, initializing with defaults")
             self.initialize()
-        assert self._session is not None
+        if self._session is None:
+            raise RuntimeError("HTTP session could not be initialized")
         return self._session
 
     def close(self) -> None:

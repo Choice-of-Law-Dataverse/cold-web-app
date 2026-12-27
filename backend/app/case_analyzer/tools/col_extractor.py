@@ -73,13 +73,13 @@ async def _generate_case_specific_queries(doc_ctx: DocumentContext) -> list[str]
     )
     try:
         result = await Runner.run(planner, input=planner_input)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Case-specific retrieval query planning failed: %s", type(exc).__name__)
         return []
     return list(dict.fromkeys(query.strip() for query in result.final_output.queries if query.strip()))[:6]
 
 
-async def jev_paragraph_probabilities(paragraphs: Sequence[str], timeout: float | None = None) -> list[float | None]:
+async def jev_paragraph_probabilities(paragraphs: Sequence[str], timeout_seconds: float | None = None) -> list[float | None]:
     """Jev's probability that each paragraph belongs to the court's choice-of-law analysis.
 
     None where Jev gave no answer, including every paragraph still unanswered when the timeout passes.
@@ -99,7 +99,7 @@ async def jev_paragraph_probabilities(paragraphs: Sequence[str], timeout: float 
     if not tasks:
         return []
     try:
-        done, pending = await asyncio.wait(tasks, timeout=timeout)
+        done, pending = await asyncio.wait(tasks, timeout=timeout_seconds)
     finally:
         for task in tasks:
             task.cancel()
@@ -157,7 +157,7 @@ async def _retrieve_with_jev(doc_ctx: DocumentContext) -> list[CandidatePassage]
     """Jev-selected candidates, or none when Jev is unavailable, leaves over a tenth of the paragraphs unanswered,
     or finds nothing relevant. Unanswered paragraphs can only be ranked by position, so beyond a few of them hybrid
     retrieval chooses better."""
-    probabilities = await jev_paragraph_probabilities(doc_ctx.paragraphs, timeout=_JEV_PRUNING_TIMEOUT_SECONDS)
+    probabilities = await jev_paragraph_probabilities(doc_ctx.paragraphs, timeout_seconds=_JEV_PRUNING_TIMEOUT_SECONDS)
     unanswered = sum(probability is None for probability in probabilities)
     if not probabilities or unanswered > _JEV_MAX_UNANSWERED_SHARE * len(probabilities):
         return []
@@ -265,7 +265,7 @@ async def extract_col_section(
             try:
                 audit_step = await _audit(doc_ctx, candidates, audit_task)
             except Exception as e:
-                logger.warning("CoL audit of Jev's candidates failed, falling back to hybrid retrieval: %s", e)
+                logger.warning("CoL audit of Jev's candidates failed, falling back to hybrid retrieval: %s", e, exc_info=True)
                 jev_failure = f"{type(e).__name__}: {e}"[:300]
         if audit_step is not None:
             retrieval_evidence: dict[str, object] = {
@@ -323,5 +323,5 @@ async def extract_col_section(
                 },
             )
         except Exception as e:
-            logger.error("Error in extract_col_section: %s", e)
+            logger.exception("Error in extract_col_section: %s", e)
             raise

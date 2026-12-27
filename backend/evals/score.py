@@ -120,4 +120,5 @@ async def score(step: str, output: dict[str, Any], gold: dict[str, Any], budget:
             }
         case "relevant_facts" | "col_issue" | "courts_position" | "abstract":
             return await judge(str(output.get(step, "")), gold[step], budget)
-    raise ValueError(f"No scorer for step {step}")
+        case _:
+            raise ValueError(f"No scorer for step {step}")

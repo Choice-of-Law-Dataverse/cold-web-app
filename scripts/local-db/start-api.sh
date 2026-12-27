@@ -1,0 +1,11 @@
+set -eu
+
+export HOST=127.0.0.1
+export SQL_CONN_STRING=postgresql://postgres:local-only@127.0.0.1:55432/cold_local
+export SUGGESTIONS_SQL_CONN_STRING="$SQL_CONN_STRING"
+export NOCODB_POSTGRES_SCHEMA=public
+
+export NOCODB_BASE_URL= NOCODB_API_TOKEN= OPENAI_API_KEY= LOGFIRE_TOKEN=
+export AUTH0_DOMAIN= AUTH0_AUDIENCE= API_KEY= RESEND_API_KEY=
+
+exec pnpm run dev:api

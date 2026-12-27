@@ -3,18 +3,17 @@ import * as logfire from "@pydantic/logfire-node";
 
 export default defineEventHandler(async (event) => {
   const auth0Client = useAuth0(event);
-  const auth0ClientOptions = event.context.auth0ClientOptions;
+  const { appBaseUrl } = event.context.auth0ClientOptions as {
+    appBaseUrl: string;
+  };
 
   try {
     const { appState } = await auth0Client.completeInteractiveLogin<
       { returnTo?: string } | undefined
-    >(new URL(event.node.req.url as string, auth0ClientOptions.appBaseUrl));
+    >(new URL(event.node.req.url as string, appBaseUrl));
 
-    const target = toSameOriginRedirect(
-      appState?.returnTo,
-      auth0ClientOptions.appBaseUrl,
-    );
-    return sendRedirect(event, target);
+    const target = toSameOriginRedirect(appState?.returnTo, appBaseUrl);
+    return await sendRedirect(event, target);
   } catch (error) {
     logfire.warning("Auth0 callback failed; restarting login", {
       error: error instanceof Error ? error.message : String(error),

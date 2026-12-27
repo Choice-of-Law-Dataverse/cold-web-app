@@ -1,5 +1,5 @@
 import type { components } from "./api-schema";
-import type { AnySearchResult as AnySearchResultType } from "./search";
+import type { AnySearchResult } from "./search";
 import type { AnswerResponse, AnswerDetailResponse } from "./entities/answer";
 import type {
   ArbitralAwardResponse,
@@ -138,10 +138,8 @@ export type TypedFilter<T extends TableName> = {
   value: string | number | boolean;
 };
 
-export type { AnySearchResult } from "./search";
-
 export interface SearchResponse {
-  results: AnySearchResultType[];
+  results: AnySearchResult[];
   totalMatches: number;
 }
 

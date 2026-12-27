@@ -28,7 +28,8 @@
 import { ref, onMounted, watch, computed, nextTick } from "vue";
 import { useRoute } from "vue-router";
 import SearchResults from "@/components/search-results/SearchResults.vue";
-import { useSearch } from "@/composables/useSearch";
+import { searchFiltersFromQuery, useSearch } from "@/composables/useSearch";
+import { useServerPrefetch } from "@/composables/useServerPrefetch";
 import { useHead, useSeoMeta } from "#imports";
 import type { SearchFilters, SearchParams } from "@/types/api";
 
@@ -48,7 +49,9 @@ const filter = ref<SearchFilters>({
 
 const searchText = ref(String(route.query.q || ""));
 
-const isInitialized = ref(false);
+const renderingMarkdown =
+  import.meta.server && useRequestEvent()?.context.renderingMarkdown === true;
+const isInitialized = ref(renderingMarkdown);
 
 const searchParams = computed<SearchParams>(() => {
   if (!isInitialized.value) {
@@ -69,12 +72,20 @@ const searchParams = computed<SearchParams>(() => {
 
 const {
   data: searchData,
+  isEnabled,
+  suspense,
   isLoading,
   error,
   fetchNextPage,
   hasNextPage,
   isFetchingNextPage,
 } = useSearch(searchParams);
+
+if (renderingMarkdown && isEnabled.value) {
+  useServerPrefetch(suspense, () => {
+    throw createError({ statusCode: 502, statusMessage: "Search unavailable" });
+  });
+}
 
 const searchResults = computed(() => {
   if (!searchData.value?.pages) return [];
@@ -128,7 +139,10 @@ watch(
       }
     }
 
-    navigateTo({ path: "/search", query: cleanedQuery }, { replace: true });
+    void navigateTo(
+      { path: "/search", query: cleanedQuery },
+      { replace: true },
+    );
   },
   { deep: true },
 );
@@ -140,20 +154,14 @@ watch(
 
     searchQuery.value = String(newQuery.q || "");
 
-    const newFilters: SearchFilters = {};
-    if (newQuery.jurisdiction)
-      newFilters.jurisdiction = String(newQuery.jurisdiction);
-    if (newQuery.sortBy)
-      newFilters.sortBy = String(newQuery.sortBy) as SearchFilters["sortBy"];
-    if (newQuery.theme) newFilters.theme = String(newQuery.theme);
-    if (newQuery.type) newFilters.type = String(newQuery.type);
+    const newFilters = searchFiltersFromQuery(newQuery);
 
     if (JSON.stringify(newFilters) !== JSON.stringify(filter.value)) {
       filter.value = newFilters;
     }
 
     if (!isInitialized.value) {
-      nextTick(() => {
+      void nextTick(() => {
         isInitialized.value = true;
       });
     }
@@ -163,7 +171,7 @@ watch(
 
 function loadMoreResults() {
   if (hasNextPage.value && !isFetchingNextPage.value) {
-    fetchNextPage();
+    void fetchNextPage();
   }
 }
 

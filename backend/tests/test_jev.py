@@ -20,6 +20,8 @@ from app.case_analyzer.tools.models import StepResult, Theme, ThemeClassificatio
 from app.case_analyzer.tools.theme_classifier import classify_themes, jev_theme_probabilities
 from app.config import config
 
+type InstallJev = Callable[[Callable[[httpx2.Request], httpx2.Response]], None]
+
 DECISION_TEXT = "The Federal Supreme Court held that the parties validly chose Swiss law. " * 3
 
 
@@ -39,9 +41,13 @@ def _respond(
 
 
 @pytest.fixture
-def use_jev(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[httpx2.Request], httpx2.Response]], None]:
+def use_jev(monkeypatch: pytest.MonkeyPatch) -> InstallJev:
     monkeypatch.setattr(config, "OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setattr(jev, "_backoff_seconds", lambda _attempt, _retry_after: 0.0)
+
+    def no_backoff(_attempt: int, _retry_after: str | None) -> float:
+        return 0.0
+
+    monkeypatch.setattr(jev, "_backoff_seconds", no_backoff)
 
     def install(handler: Callable[[httpx2.Request], httpx2.Response]) -> None:
         client = httpx2.AsyncClient(base_url="https://jev.test", transport=httpx2.MockTransport(handler))
@@ -57,13 +63,13 @@ async def test_ask_jev_is_disabled_without_api_key(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.asyncio
-async def test_ask_jev_returns_none_on_http_error(use_jev) -> None:
+async def test_ask_jev_returns_none_on_http_error(use_jev: InstallJev) -> None:
     use_jev(lambda _request: httpx2.Response(500, json={"detail": "boom"}))
     assert await jev.ask_jev("step", "text", {"q": jev.noul_question("?")}) is None
 
 
 @pytest.mark.asyncio
-async def test_legal_system_uses_confident_jev_answer(use_jev) -> None:
+async def test_legal_system_uses_confident_jev_answer(use_jev: InstallJev) -> None:
     requests: list[dict[str, Any]] = []
     use_jev(_respond({"legal_system": _choice("Common-law jurisdiction", 0.95)}, requests))
 
@@ -83,7 +89,7 @@ async def test_legal_system_uses_confident_jev_answer(use_jev) -> None:
 
 
 @pytest.mark.asyncio
-async def test_legal_system_falls_back_when_jev_is_unsure(use_jev) -> None:
+async def test_legal_system_falls_back_when_jev_is_unsure(use_jev: InstallJev) -> None:
     use_jev(_respond({"legal_system": _choice("Common-law jurisdiction", 0.55)}))
     fallback = MagicMock(final_output="Civil-law jurisdiction")
 
@@ -98,7 +104,7 @@ async def test_legal_system_falls_back_when_jev_is_unsure(use_jev) -> None:
 
 
 @pytest.mark.asyncio
-async def test_jurisdiction_uses_csv_code_and_mapped_legal_system(use_jev) -> None:
+async def test_jurisdiction_uses_csv_code_and_mapped_legal_system(use_jev: InstallJev) -> None:
     requests: list[dict[str, Any]] = []
     use_jev(_respond({"jurisdiction": _choice("Switzerland", 0.97)}, requests))
 
@@ -119,7 +125,7 @@ async def test_jurisdiction_uses_csv_code_and_mapped_legal_system(use_jev) -> No
 
 
 @pytest.mark.asyncio
-async def test_jurisdiction_asks_legal_system_for_unmapped_jurisdiction(use_jev) -> None:
+async def test_jurisdiction_asks_legal_system_for_unmapped_jurisdiction(use_jev: InstallJev) -> None:
     requests: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -137,7 +143,7 @@ async def test_jurisdiction_asks_legal_system_for_unmapped_jurisdiction(use_jev)
 
 
 @pytest.mark.asyncio
-async def test_jurisdiction_keeps_result_when_legal_system_detection_fails(use_jev) -> None:
+async def test_jurisdiction_keeps_result_when_legal_system_detection_fails(use_jev: InstallJev) -> None:
     use_jev(_respond({"jurisdiction": _choice("Aruba", 0.95)}))
 
     with (
@@ -166,7 +172,7 @@ def _theme_answers(probabilities: dict[str, float]) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_themes_selects_decisive_jev_answers(use_jev) -> None:
+async def test_themes_selects_decisive_jev_answers(use_jev: InstallJev) -> None:
     use_jev(_respond(_theme_answers({"Tacit choice": 0.91})))
 
     with patch("app.case_analyzer.tools.theme_classifier.run_extractor", new=AsyncMock()) as agent:
@@ -181,7 +187,7 @@ async def test_themes_selects_decisive_jev_answers(use_jev) -> None:
 
 
 @pytest.mark.asyncio
-async def test_theme_probabilities_follow_the_hierarchy(use_jev) -> None:
+async def test_theme_probabilities_follow_the_hierarchy(use_jev: InstallJev) -> None:
     requests: list[dict[str, Any]] = []
     use_jev(_respond(_theme_answers({"Dépeçage": 0.9, "Freedom of Choice": 0.4}), requests))
 
@@ -206,7 +212,7 @@ async def test_theme_probabilities_follow_the_hierarchy(use_jev) -> None:
     ],
 )
 @pytest.mark.asyncio
-async def test_themes_fall_back_to_agent(use_jev, probabilities: dict[str, float]) -> None:
+async def test_themes_fall_back_to_agent(use_jev: InstallJev, probabilities: dict[str, float]) -> None:
     use_jev(_respond(_theme_answers(probabilities)))
     fallback = StepResult(output=ThemeClassificationOutput(themes=["NA"], confidence="high", reasoning="ok"))
 
@@ -222,7 +228,7 @@ async def test_themes_fall_back_to_agent(use_jev, probabilities: dict[str, float
 
 
 @pytest.mark.asyncio
-async def test_ask_jev_retries_once_on_timeout(use_jev) -> None:
+async def test_ask_jev_retries_once_on_timeout(use_jev: InstallJev) -> None:
     calls: list[int] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -261,7 +267,7 @@ def test_curated_family_decides_known_jurisdictions() -> None:
 
 
 @pytest.mark.asyncio
-async def test_ask_jev_returns_none_on_unexpected_errors(use_jev) -> None:
+async def test_ask_jev_returns_none_on_unexpected_errors(use_jev: InstallJev) -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
         raise RuntimeError("client closed")
 
@@ -270,7 +276,7 @@ async def test_ask_jev_returns_none_on_unexpected_errors(use_jev) -> None:
 
 
 @pytest.mark.asyncio
-async def test_legal_system_uses_the_jurisdiction_step_answer_before_the_llm(use_jev) -> None:
+async def test_legal_system_uses_the_jurisdiction_step_answer_before_the_llm(use_jev: InstallJev) -> None:
     use_jev(_respond({"legal_system": _choice("Civil-law jurisdiction", 0.5)}))
 
     with patch("app.case_analyzer.tools.jurisdiction_detector.Runner.run", new=AsyncMock()) as runner:
@@ -301,7 +307,7 @@ def _statuses_then_answer(statuses: list[int], calls: list[int]) -> Callable[[ht
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [429, 529])
-async def test_ask_jev_retries_rate_limits_and_overload(use_jev, status: int) -> None:
+async def test_ask_jev_retries_rate_limits_and_overload(use_jev: InstallJev, status: int) -> None:
     calls: list[int] = []
     use_jev(_statuses_then_answer([status], calls))
 
@@ -310,7 +316,7 @@ async def test_ask_jev_retries_rate_limits_and_overload(use_jev, status: int) ->
 
 
 @pytest.mark.asyncio
-async def test_ask_jev_gives_up_after_three_rate_limited_attempts(use_jev) -> None:
+async def test_ask_jev_gives_up_after_three_rate_limited_attempts(use_jev: InstallJev) -> None:
     calls: list[int] = []
     use_jev(_statuses_then_answer([429, 429, 429], calls))
 
@@ -319,7 +325,7 @@ async def test_ask_jev_gives_up_after_three_rate_limited_attempts(use_jev) -> No
 
 
 @pytest.mark.asyncio
-async def test_ask_jev_does_not_retry_a_rejected_request(use_jev) -> None:
+async def test_ask_jev_does_not_retry_a_rejected_request(use_jev: InstallJev) -> None:
     calls: list[int] = []
     use_jev(_statuses_then_answer([422], calls))
 

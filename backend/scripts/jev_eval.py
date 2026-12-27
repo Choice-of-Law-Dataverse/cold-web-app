@@ -17,6 +17,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Any, get_args
 
@@ -213,7 +214,7 @@ async def evaluate_themes(
         result = await jev_theme_probabilities(text) if text else None
         return {**item, "probabilities": result[1] if result else None}
 
-    rows = await gather_limited([lambda item=item: predict(item) for item in items], concurrency)
+    rows = await gather_limited([partial(predict, item) for item in items], concurrency)
     scored = [r for r in rows if r["probabilities"] is not None]
 
     lines = [f"### Themes — input: `{variant}`", ""]
@@ -281,7 +282,7 @@ async def evaluate_paragraphs(
         answer = response.answers.get("relevant") if response else None
         return {**item, "probability": answer.noul if isinstance(answer, NoulAnswer) else None}
 
-    rows = await gather_limited([lambda item=item: predict(item) for item in items], concurrency)
+    rows = await gather_limited([partial(predict, item) for item in items], concurrency)
     scored = [r for r in rows if r["probability"] is not None]
     decisions = {r["id"] for r in rows}
     positives = sum(r["relevant"] for r in scored)
@@ -358,8 +359,10 @@ async def main() -> None:
     sections = [
         "## Jev evaluation",
         "",
-        f"{len(corpus)} court decisions fetched from {args.api_base}; "
-        f"up to {args.limit or 'all'} usable decisions evaluated per experiment.",
+        (
+            f"{len(corpus)} court decisions fetched from {args.api_base}; "
+            f"up to {args.limit or 'all'} usable decisions evaluated per experiment."
+        ),
         "",
         coverage_report(corpus),
     ]

@@ -1,6 +1,7 @@
 """Integration tests for analyze_case_streaming event sequence and SSE contract."""
 
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -38,7 +39,7 @@ _COMMON_JURISDICTION = JurisdictionOutput(
 )
 
 
-def _step(output: object, response_id: str = "resp-001") -> StepResult:
+def _step(output: object, response_id: str = "resp-001") -> StepResult[Any]:
     return StepResult(output=output, response_id=response_id)
 
 
@@ -97,10 +98,10 @@ def _valid_cached_col() -> dict[str, object]:
 
 async def _collect(
     jurisdiction: JurisdictionOutput,
-    cached: dict | None = None,
+    cached: dict[str, Any] | None = None,
     draft_id: int = 0,
     file_name: str | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     events = []
     async for event in analyze_case_streaming(
         "decision text",
@@ -113,7 +114,7 @@ async def _collect(
     return events
 
 
-def _by_step(events: list[dict]) -> dict[str, list[str]]:
+def _by_step(events: list[dict[str, Any]]) -> dict[str, list[str]]:
     result: dict[str, list[str]] = {}
     for e in events:
         result.setdefault(e["step"], []).append(e["status"])
@@ -357,7 +358,7 @@ class TestResumeFromCache:
         assert "previous_response_id" not in citation_call.kwargs
 
 
-async def _collect_auto_detect(cached: dict | None = None, draft_id: int = 0) -> list[dict]:
+async def _collect_auto_detect(cached: dict[str, Any] | None = None, draft_id: int = 0) -> list[dict[str, Any]]:
     events = []
     async for event in analyze_case_streaming("decision text", cached, draft_id=draft_id):
         events.append(event)
@@ -454,7 +455,7 @@ class TestCancellation:
             await asyncio.sleep(60)
             return _CIVIL_JURISDICTION
 
-        async def blocked_col(_doc: object) -> StepResult:
+        async def blocked_col(_doc: object) -> StepResult[ColSectionOutput]:
             col_started.set()
             try:
                 await asyncio.sleep(60)

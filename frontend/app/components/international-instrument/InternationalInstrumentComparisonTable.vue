@@ -182,6 +182,11 @@
                   <a
                     :href="`/hcch-answer/${item.row.hcchColdId}`"
                     class="answer-button max-w-full truncate"
+                    :aria-current="
+                      isOpenRecord('/hcch-answer', item.row.hcchColdId)
+                        ? 'true'
+                        : undefined
+                    "
                     @click="handleHcchClick($event, item.row.hcchColdId)"
                   >
                     <template v-if="shouldShowDash(item.row.instrumentAnswer)">
@@ -346,6 +351,11 @@
                       <a
                         :href="`/hcch-answer/${item.row.hcchColdId}`"
                         class="answer-button"
+                        :aria-current="
+                          isOpenRecord('/hcch-answer', item.row.hcchColdId)
+                            ? 'true'
+                            : undefined
+                        "
                         @click="handleHcchClick($event, item.row.hcchColdId)"
                       >
                         <template
@@ -395,6 +405,14 @@
                           )
                         "
                         class="answer-button"
+                        :aria-current="
+                          isAnswerOpen(
+                            jurisdiction.coldId,
+                            item.row.questionColdId,
+                          )
+                            ? 'true'
+                            : undefined
+                        "
                         @click="
                           handleAnswerClick(
                             $event,
@@ -500,6 +518,11 @@
                     v-if="item.row.instrumentAnswer"
                     :href="`/hcch-answer/${item.row.hcchColdId}`"
                     class="answer-button !inline-flex max-w-[10rem] items-center gap-2"
+                    :aria-current="
+                      isOpenRecord('/hcch-answer', item.row.hcchColdId)
+                        ? 'true'
+                        : undefined
+                    "
                     @click="handleHcchClick($event, item.row.hcchColdId)"
                   >
                     <UIcon
@@ -547,6 +570,14 @@
                         )
                       "
                       class="answer-button !inline-flex max-w-[10rem] items-center gap-2"
+                      :aria-current="
+                        isAnswerOpen(
+                          jurisdiction.coldId,
+                          item.row.questionColdId,
+                        )
+                          ? 'true'
+                          : undefined
+                      "
                       @click="
                         handleAnswerClick(
                           $event,
@@ -587,18 +618,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from "vue";
-import { useRoute } from "vue-router";
+import { computed, ref } from "vue";
 import {
   useAnswersByJurisdictions,
   processAnswerText,
 } from "~/composables/useAnswers";
+import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
+import { useComparedJurisdictions } from "@/composables/useComparedJurisdictions";
 import { useJurisdictions } from "@/composables/useJurisdictions";
 import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelectMenu.vue";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
+import { useOpenRecord } from "@/composables/useOpenRecord";
 import type { JurisdictionOption } from "@/types/analyzer";
 
 interface HcchAnswerRow {
@@ -615,9 +648,8 @@ const props = defineProps<{
 }>();
 
 const { openDrawer } = useEntityDrawer();
-const route = useRoute();
+const { isOpenRecord } = useOpenRecord();
 
-const comparisonJurisdictions = ref<JurisdictionOption[]>([]);
 const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
 const showCaveats = ref(false);
 
@@ -627,45 +659,9 @@ const {
   error: jurisdictionsError,
 } = useJurisdictions();
 
-onMounted(() => {
-  const compareParam = route.query.compare;
-  if (compareParam && allJurisdictionsData.value) {
-    const compareCodes = Array.isArray(compareParam)
-      ? compareParam
-      : [compareParam];
-    const jurisdictionsToAdd = compareCodes
-      .filter((code) => code != null)
-      .map((code) =>
-        allJurisdictionsData.value?.find(
-          (j) => j.coldId?.toUpperCase() === code.toString().toUpperCase(),
-        ),
-      )
-      .filter((j): j is NonNullable<typeof j> => Boolean(j));
-
-    comparisonJurisdictions.value = jurisdictionsToAdd;
-  }
-});
-
-watch(
-  comparisonJurisdictions,
-  () => {
-    const codes = comparisonJurisdictions.value
-      .map((j) => j.coldId)
-      .filter((code): code is string => Boolean(code));
-
-    const url = new URL(window.location.href);
-
-    if (codes.length > 0) {
-      url.searchParams.delete("compare");
-      codes.forEach((code) => url.searchParams.append("compare", code));
-    } else {
-      url.searchParams.delete("compare");
-    }
-
-    url.hash = "#hcch-answers";
-    window.history.replaceState({}, "", url.toString());
-  },
-  { deep: true },
+const comparisonJurisdictions = useComparedJurisdictions(
+  allJurisdictionsData,
+  "#hcch-answers",
 );
 
 const excludedJurisdictionCodes = computed(() => {
@@ -701,7 +697,7 @@ const removeJurisdiction = (coldId?: string) => {
 
 const hasComparison = computed(() => comparisonJurisdictions.value.length > 0);
 
-const BOLD_QUESTIONS = new Set(["03-PA", "07-PA", "08-PA", "09-FoC"]);
+const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
 const isBoldQuestion = (questionColdId: string) =>
   BOLD_QUESTIONS.has(questionColdId);
 
@@ -942,6 +938,10 @@ const matchStats = computed(() => {
   return aggregateMatchStats(rows.value);
 });
 
+function isAnswerOpen(coldId: string, questionId: string): boolean {
+  return isOpenRecord("/question", `${coldId}_${questionId}`);
+}
+
 function handleAnswerClick(
   event: MouseEvent,
   coldId: string,
@@ -1181,6 +1181,12 @@ function handleHcchClick(event: MouseEvent, hcchColdId: string) {
   cursor: pointer;
   text-align: center;
   vertical-align: middle;
+}
+
+.answer-button[aria-current] {
+  background: color-mix(in srgb, var(--color-label-question) 14%, white);
+  color: var(--color-label-question);
+  box-shadow: inset 0 0 0 1.5px var(--color-label-question);
 }
 
 .answer-button:hover {

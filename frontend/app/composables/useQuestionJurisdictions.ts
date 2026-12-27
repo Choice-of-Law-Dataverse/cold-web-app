@@ -19,7 +19,8 @@ export interface QuestionJurisdictionsData {
   answerGroups: Map<string, Jurisdiction[]>;
 }
 
-const EXCLUDED_ANSWERS = new Set([
+/** Recorded when nobody has answered the question for a jurisdiction. */
+export const UNANSWERED = new Set([
   "No data",
   "Nothing found",
   "No information",
@@ -48,17 +49,15 @@ function processAnswers(
 
   for (const record of relevantRecords) {
     const answer = record.answer;
-    if (!answer || !answer.trim() || EXCLUDED_ANSWERS.has(answer)) {
+    if (!answer || !answer.trim() || UNANSWERED.has(answer)) {
       continue;
     }
 
     uniqueAnswers.add(answer);
 
-    if (!answerGroups.has(answer)) {
-      answerGroups.set(answer, []);
-    }
-
-    answerGroups.get(answer)!.push({
+    const group = answerGroups.get(answer) ?? [];
+    answerGroups.set(answer, group);
+    group.push({
       name: record.jurisdictions || "",
       code: record.jurisdictionsAlpha3Code || "",
       region: record.jurisdictionsRegion || "",
@@ -98,4 +97,9 @@ export function useQuestionJurisdictions(suffix: Ref<string>) {
     select: (data) => processAnswers(data, suffix.value),
     enabled: computed(() => !!suffix.value),
   });
+}
+
+/** The part of an answer's id all jurisdictions share, as in `_03-PA`. */
+export function questionSuffixOf(coldId: string): string {
+  return `_${coldId.split("_").slice(1).join("_") || coldId}`;
 }

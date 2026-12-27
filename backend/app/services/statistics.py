@@ -1,14 +1,20 @@
+from typing import Any
+
 from app.config import config
 from app.schemas.responses import JurisdictionCount
 from app.services.database import Database
 
 
+class UnsupportedTableError(LookupError):
+    """Raised when records of the requested table cannot be counted by jurisdiction."""
+
+
 class StatisticsService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.db = Database()
         self.schema = config.NOCODB_POSTGRES_SCHEMA
 
-    def get_jurisdictions_with_answer_coverage(self) -> list[dict]:
+    def get_jurisdictions_with_answer_coverage(self) -> list[dict[str, Any]]:
         """
         Returns list of all jurisdictions with the percentage of answers that are not 'no data'.
 
@@ -34,7 +40,7 @@ class StatisticsService:
         LEFT JOIN "{self.schema}"."Answers" a ON a.id = m."Answers_id"
         GROUP BY j.id
         ORDER BY name
-        """
+        """  # noqa: S608
         return self.db.execute_query(query)
 
     def count_by_jurisdiction(self, table_name: str, limit: int | None = None) -> list[JurisdictionCount]:
@@ -47,6 +53,9 @@ class StatisticsService:
 
         Returns:
             List of JurisdictionCount objects with jurisdiction name and count, ordered by count descending.
+
+        Raises:
+            UnsupportedTableError: If the table is not one of the supported tables.
         """
         # Map frontend table names (with spaces) to database table names (with underscores)
         table_name_map = {
@@ -61,12 +70,12 @@ class StatisticsService:
         # Map of database table names to their m2m link table names
         link_table_map = {
             "Court_Decisions": "_nc_m2m_Jurisdictions_Court_Decisions",
-            "Domestic_Instruments": "_nc_m2m_Jurisdictions_Domestic_Instruments",
+            "Domestic_Instruments": "_nc_m2m_Jurisdictions_Domestic_Instru",
             "Literature": "_nc_m2m_Jurisdictions_Literature",
         }
 
         if db_table_name not in link_table_map:
-            return []
+            raise UnsupportedTableError(f"Unsupported table: {table_name}")
 
         link_table = link_table_map[db_table_name]
         table_id_column = f"{db_table_name}_id"
@@ -81,6 +90,6 @@ class StatisticsService:
         GROUP BY j."Name"
         ORDER BY n DESC
         {limit_clause}
-        """
+        """  # noqa: S608
         results = self.db.execute_query(query)
         return [JurisdictionCount(**row) for row in results]

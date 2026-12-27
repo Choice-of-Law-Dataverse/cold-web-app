@@ -113,13 +113,13 @@ def test_unanswered_paragraphs_rank_below_relevant_ones() -> None:
 
 @pytest.mark.asyncio
 async def test_paragraphs_unanswered_by_the_timeout_are_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def slow_for_second(step: str, state: str, questions: dict) -> SystemOneResponse:
+    async def slow_for_second(step: str, state: str, questions: dict[str, Any]) -> SystemOneResponse:
         if state == "slow":
             await asyncio.sleep(5)
         return SystemOneResponse(model="jev-1", answers={"relevant": NoulAnswer(type="noul", noul=0.9)})
 
     monkeypatch.setattr(col_extractor, "ask_jev", slow_for_second)
-    assert await col_extractor.jev_paragraph_probabilities(["fast", "slow"], timeout=0.2) == [0.9, None]
+    assert await col_extractor.jev_paragraph_probabilities(["fast", "slow"], timeout_seconds=0.2) == [0.9, None]
 
 
 @pytest.mark.asyncio
@@ -128,7 +128,7 @@ async def test_cancelling_the_caller_cancels_every_paragraph_request(monkeypatch
     in_flight: list[str] = []
     cancelled: list[str] = []
 
-    async def blocked(step: str, state: str, questions: dict) -> SystemOneResponse:
+    async def blocked(step: str, state: str, questions: dict[str, Any]) -> SystemOneResponse:
         in_flight.append(state)
         if len(in_flight) == 3:
             started.set()
@@ -140,7 +140,7 @@ async def test_cancelling_the_caller_cancels_every_paragraph_request(monkeypatch
         return SystemOneResponse(model="jev-1", answers={})
 
     monkeypatch.setattr(col_extractor, "ask_jev", blocked)
-    caller = asyncio.create_task(col_extractor.jev_paragraph_probabilities(["a", "b", "c"], timeout=30))
+    caller = asyncio.create_task(col_extractor.jev_paragraph_probabilities(["a", "b", "c"], timeout_seconds=30))
     await asyncio.wait_for(started.wait(), timeout=1)
     caller.cancel()
     with pytest.raises(asyncio.CancelledError):

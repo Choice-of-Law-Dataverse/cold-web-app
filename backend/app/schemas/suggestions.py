@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -93,7 +93,7 @@ class CourtDecisionSuggestion(BaseModel):
     }
 
     @model_validator(mode="after")
-    def _require_one_official_source(self):
+    def _require_one_official_source(self) -> Self:
         if not self.official_source_url:
             raise ValueError("official_source_url is required")
         return self
@@ -107,7 +107,7 @@ class DomesticInstrumentSuggestion(BaseModel):
     jurisdiction_link: str = Field(..., description="Jurisdiction Link")
     official_title: str = Field(
         ...,
-        description="Official Title [e.g. Bundesgesetz über das Internationale Privatrecht/Loi sur le droit international privé]",  # noqa: E501
+        description="Official Title [e.g. Bundesgesetz über das Internationale Privatrecht/Loi sur le droit international privé]",
     )
     title_en: str = Field(..., description="Title (in English) [include demonym before the title]")
     entry_into_force: date = Field(..., description="Entry Into Force date")
@@ -148,7 +148,7 @@ class DomesticInstrumentSuggestion(BaseModel):
     }
 
     @model_validator(mode="after")
-    def _require_one_source(self):
+    def _require_one_source(self) -> Self:
         if not self.source_url:
             raise ValueError("source_url is required")
         # auto-derive year if missing
@@ -280,3 +280,102 @@ class CaseAnalyzerSuggestion(BaseModel):
 
     # Raw material
     raw_data: str | None = Field(None, description="Original analyzer output (for reference)")
+
+
+class CourtDecisionFieldChange(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    field: str = Field(
+        ...,
+        description="Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position "
+        "(e.g. 'Court's Position (Obiter Dicta)').",
+    )
+    current: str | None = Field(..., description="Value the record has now, or null when it is empty.")
+    proposed: str = Field(
+        ...,
+        description="Value the record gets when this field is chosen. "
+        "Parts of the Court's Position that are not chosen stay as they are.",
+    )
+
+
+class PendingCourtDecisionUpdate(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    operation_id: str
+    record_id: int
+    cold_id: str
+    changes: list[CourtDecisionFieldChange]
+
+
+class ReconcileCourtDecisionRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    operation_id: str = Field(min_length=1)
+    saved_fields: list[str] = Field(description="Fields verified in NocoDB. Send an empty list if none were saved.")
+
+
+class CourtDecisionMatch(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    cold_id: str
+    case_citation: str | None
+    case_title: str | None
+    date: str | None
+
+
+class CourtDecisionMatches(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    total_matches: int
+    results: list[CourtDecisionMatch]
+
+
+class SameDateDecisionsResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    jurisdiction: str | None = Field(..., description="Jurisdiction looked up, or null when CoLD does not know it.")
+    date: str | None = Field(..., description="Judgment date looked up (dd.mm.yyyy), or null without a full day.")
+    results: list[CourtDecisionMatch] = Field(
+        ..., description="Decisions of that day, then those with only its year. Empty when either value is null."
+    )
+
+
+class CourtDecisionComparisonResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    cold_id: str = Field(..., description="CoLD ID of the court decision (e.g. 'CD-AUS-1167').")
+    case_citation: str | None = Field(..., description="Citation of the court decision.")
+    version: str = Field(..., description="State of the record and proposal compared. Send it back with the update.")
+    changes: list[CourtDecisionFieldChange] = Field(..., description="Fields in which the analysis differs from the record.")
+
+
+class NewCourtDecisionField(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    field: str = Field(
+        ...,
+        description="Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position "
+        "(e.g. 'Court's Position (Obiter Dicta)').",
+    )
+    value: str = Field(..., description="Value the new court decision gets when this field is chosen.")
+
+
+class NewCourtDecisionResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    version: str = Field(..., description="State of the analysis. Send it back when creating the court decision.")
+    fields: list[NewCourtDecisionField] = Field(..., description="Everything the analysis can publish.")
+
+
+class CourtDecisionCreateRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    fields: list[str] = Field(..., min_length=1, description="Fields to publish, from the preview's `fields`.")
+    version: str = Field(..., description="The preview's `version`.")
+
+
+class CourtDecisionUpdateRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    fields: list[str] = Field(..., min_length=1, description="Fields to write, from the comparison's `changes`.")
+    version: str = Field(..., description="The comparison's `version`.")

@@ -6,11 +6,10 @@
     :export-data="data"
   >
     <template #full-width>
-      <GradientTopBorder />
       <div class="w-full px-6 py-6">
         <EntityListFilters
-          v-model:jurisdiction="selectedJurisdiction"
-          v-model:theme="selectedTheme"
+          v-model:jurisdiction="jurisdiction"
+          v-model:theme="theme"
           :filters="['jurisdiction', 'theme']"
           :count="data?.total"
           :loading="isFetching"
@@ -32,16 +31,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
 import EntityListFilters from "@/components/entity-list/EntityListFilters.vue";
 import EntityListTable, {
   type EntityListColumn,
 } from "@/components/entity-list/EntityListTable.vue";
-import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { useEntityList } from "@/composables/useEntityList";
+import { useEntityListState } from "@/composables/useEntityListState";
 import { sanitizeCell } from "@/utils/format";
-import type { JurisdictionOption } from "@/types/analyzer";
 
 useSeoMeta({
   title: "Arbitral Awards — CoLD",
@@ -52,25 +50,12 @@ useSeoMeta({
     "Arbitral awards on choice of law in international commercial contracts, with the seat of arbitration, the applicable rules and the tribunal's reasoning.",
 });
 
-const page = ref(1);
-
-const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
-const selectedTheme = ref<string | undefined>(undefined);
-const orderBy = ref<string | undefined>(undefined);
-const orderDir = ref<"asc" | "desc" | undefined>(undefined);
-
-const jurisdictionCode = computed(
-  () => selectedJurisdiction.value?.coldId?.toUpperCase() || "",
-);
-
-watch([jurisdictionCode, selectedTheme], () => {
-  page.value = 1;
-});
+const { page, jurisdiction, theme, orderBy, orderDir } = useEntityListState();
 
 const { data, isLoading, isFetching } = useEntityList("arbitral-awards", {
   page,
-  jurisdiction: jurisdictionCode,
-  theme: selectedTheme,
+  jurisdiction,
+  theme,
   orderBy,
   orderDir,
 });
@@ -94,7 +79,6 @@ const columns: EntityListColumn[] = [
     header: "Year",
     width: "100px",
     sortable: true,
-    align: "right",
   },
 ];
 </script>

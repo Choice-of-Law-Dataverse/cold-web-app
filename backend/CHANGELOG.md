@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.5.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.4...backend-v1.5.0) (2026-12-27)
+
+
+### Features
+
+* **case-analyzer:** choose what to accept when moderating an analysis ([#607](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/607)) ([0b98ee3](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0b98ee3cf1555f2caffb01527ef9cf9ec485be3c))
+* **case-analyzer:** update existing court decisions during moderation ([#605](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/605)) ([aa67098](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/aa67098c5df51025cae27183ba3af036ca40ef2e))
+
+
+### Bug Fixes
+
+* **case-analyzer:** accept only the PDF itself in uploads ([#606](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/606)) ([fd322c9](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/fd322c910bb951c871923e6e5c2cd2bd2e40475e))
+
+## [1.4.4](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.3...backend-v1.4.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **case-analyzer:** save the decision date instead of the submission time ([#599](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/599)) ([ce0686d](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/ce0686d947f9108829d360343f8e8771932d4a89))
+* **search:** list arbitral awards and rules in results again ([#596](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/596)) ([746f270](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/746f27050a8e121c0670ba189399661840a0a28c))
+* **statistics:** count domestic instruments by jurisdiction again ([#600](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/600)) ([54c0281](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/54c0281c2c324468c44384963cc1684194300f20))
+
+## [1.4.3](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.2...backend-v1.4.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* tighten type and lint checks and fix the bugs they exposed ([#592](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/592)) ([0cdb2be](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0cdb2bee23a22927727bfd34e294640f2651cb92))
+
+## [1.4.2](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.1...backend-v1.4.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ai:** remove the unused query classifier endpoint ([#588](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/588)) ([436d4c1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/436d4c15ed9a30c5ffbf6feb4d0f0f8bec87e657))
+
 ## [1.4.1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.0...backend-v1.4.1) (2026-10-24)
 
 

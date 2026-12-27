@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.case_analyzer.service import analyze_case_streaming
+from app.case_analyzer.service import STEP_FAILED_MESSAGE, analyze_case_streaming
 from app.case_analyzer.steps import NON_ABORTING_STEPS, AnalysisStep
 from app.case_analyzer.tools.models import (
     AbstractOutput,
@@ -133,7 +133,8 @@ async def test_failing_case_citation_emits_error_and_run_completes() -> None:
     assert ("case_citation", "error") in _sequence(events)
     assert ("case_citation", "completed") not in _sequence(events)
     error_event = next(event for event in events if event["status"] == "error")
-    assert error_event["error"] == "citation boom"
+    assert error_event["error"] == STEP_FAILED_MESSAGE
+    assert "citation boom" not in json.dumps(events)
     assert _sequence(events)[-1] == ("analysis_complete", "completed")
     for step in ("theme_classification", "relevant_facts", "pil_provisions", "col_issue", "courts_position", "abstract"):
         assert (step, "completed") in _sequence(events)
@@ -154,4 +155,4 @@ async def test_failing_relevant_facts_stops_the_run() -> None:
 
 
 def test_only_case_citation_failure_is_non_aborting() -> None:
-    assert NON_ABORTING_STEPS == {AnalysisStep.CASE_CITATION}
+    assert {AnalysisStep.CASE_CITATION} == NON_ABORTING_STEPS

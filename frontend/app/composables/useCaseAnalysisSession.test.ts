@@ -19,9 +19,10 @@ vi.mock("~/utils/sseStream", () => ({
 vi.stubGlobal("useToast", () => ({ add: vi.fn() }));
 
 const getDraft = vi.fn();
+const postSubmission = vi.fn();
 
 vi.mock("@/composables/useApiClient", () => ({
-  useApiClient: () => ({ client: { GET: getDraft, POST: vi.fn() } }),
+  useApiClient: () => ({ client: { GET: getDraft, POST: postSubmission } }),
 }));
 
 const { useCaseAnalysisSession } = await import("./useCaseAnalysisSession");
@@ -112,6 +113,46 @@ describe("useCaseAnalysisSession", () => {
     expect(session.editableForm.caseCitation).toBe("Second");
     expect(session.editableForm.jurisdiction).toBe("England");
     expect(session.isCommonLawJurisdiction.value).toBe(true);
+  });
+
+  it("submits the decision date the user entered", async () => {
+    postSubmission.mockResolvedValue({ data: { draftId: 7 } });
+    const session = startedSession();
+    script = [
+      () => {
+        session.editableForm.decisionDate = "2025-12-11";
+      },
+      completed("case_citation", { case_citation: "Smith v Jones" }),
+    ];
+    await session.analyze();
+
+    await session.submit();
+
+    expect(session.isSubmitted.value).toBe(true);
+    expect(postSubmission).toHaveBeenCalledWith("/case-analyzer/submit", {
+      body: {
+        draftId: 7,
+        submittedData: expect.objectContaining({
+          case_citation: "Smith v Jones",
+          decision_date: "2025-12-11",
+        }),
+      },
+    });
+  });
+
+  it("submits no decision date when the user enters none", async () => {
+    postSubmission.mockResolvedValue({ data: { draftId: 7 } });
+    const session = startedSession();
+    await session.analyze();
+
+    await session.submit();
+
+    expect(postSubmission).toHaveBeenLastCalledWith("/case-analyzer/submit", {
+      body: {
+        draftId: 7,
+        submittedData: expect.objectContaining({ decision_date: undefined }),
+      },
+    });
   });
 
   it("reports a failed analysis and marks running steps as failed", async () => {

@@ -1,106 +1,68 @@
 <template>
-  <EntityContent base-path="/literature" :data="data">
-    <template #title="{ value, label }">
-      <section v-if="value">
-        <DetailRow :label="label">
-          <TitleWithActions>
-            {{ value }}
-            <template #actions>
-              <PdfLink
-                :pdf-field="undefined"
-                :record-id="String(data.coldId || '')"
-                folder-name="literatures"
-              />
-              <SourceExternalLink
-                :source-url="sourceUrl"
-                :open-access="!!data.openAccessUrl"
-              />
-            </template>
-          </TitleWithActions>
-        </DetailRow>
-      </section>
+  <EntityContent base-path="/literature" :data="record">
+    <template #actions>
+      <PdfLink
+        :record-id="data.coldId ?? ''"
+        folder-name="literatures"
+        label="Read the text (PDF)"
+      />
+      <SourceExternalLink
+        :source-url="data.openAccessUrl || data.url"
+        :open-access="!!data.openAccessUrl"
+        :label="data.openAccessUrl ? 'Open access' : 'Publication page'"
+      />
     </template>
 
-    <template #author="{ value, label }">
-      <section v-if="value && value !== data.editor">
-        <DetailRow :label="label">
-          <ResultValue size="sm" as="p" class="whitespace-pre-line">{{
-            value
-          }}</ResultValue>
-        </DetailRow>
-      </section>
-    </template>
-
-    <template #itemType="{ value, label }">
-      <section v-if="value">
-        <DetailRow :label="label">
-          <ResultValue size="sm" as="p">{{
-            formatItemType(String(value))
-          }}</ResultValue>
-        </DetailRow>
-      </section>
-    </template>
-
-    <template #after-fields>
-      <section>
-        <DetailRow label="BibTeX Citation">
-          <div class="flex flex-col gap-3">
-            <pre
-              class="overflow-x-auto rounded-md bg-gray-50 p-4 font-mono text-xs"
-              >{{ bibtexContent }}</pre>
-            <div class="flex gap-3">
-              <UButton
-                variant="outline"
-                color="neutral"
-                size="xs"
-                leading-icon="i-material-symbols:content-copy-outline"
-                trailing-icon="i-material-symbols:content-copy-outline"
-                @click="copyBibTeX"
-              >
-                Copy
-              </UButton>
-              <UButton
-                variant="outline"
-                color="neutral"
-                size="xs"
-                leading-icon="i-material-symbols:download-2-outline"
-                trailing-icon="i-material-symbols:download-2-outline"
-                @click="exportBibTeX"
-              >
-                Download
-              </UButton>
-            </div>
-          </div>
-        </DetailRow>
-      </section>
-    </template>
+    <RecordSection title="BibTeX Citation">
+      <div class="flex flex-col gap-3">
+        <pre
+          class="overflow-x-auto rounded-md bg-gray-50 p-4 font-mono text-xs"
+          >{{ bibtexContent }}</pre>
+        <div class="flex gap-3">
+          <UButton
+            variant="outline"
+            color="neutral"
+            size="xs"
+            leading-icon="i-material-symbols:content-copy-outline"
+            @click="copyBibTeX"
+          >
+            Copy
+          </UButton>
+          <UButton
+            variant="outline"
+            color="neutral"
+            size="xs"
+            leading-icon="i-material-symbols:download-2-outline"
+            @click="exportBibTeX"
+          >
+            Download
+          </UButton>
+        </div>
+      </div>
+    </RecordSection>
   </EntityContent>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import EntityContent from "@/components/entity/EntityContent.vue";
-import DetailRow from "@/components/ui/DetailRow.vue";
-import TitleWithActions from "@/components/ui/TitleWithActions.vue";
+import RecordSection from "@/components/entity/RecordSection.vue";
 import PdfLink from "@/components/ui/PdfLink.vue";
 import SourceExternalLink from "@/components/sources/SourceExternalLink.vue";
 import type { Literature } from "@/types/entities/literature";
 import { generateBibTeX, sanitizeFilename, downloadFile } from "@/utils/bibtex";
-import { camelCaseToLabel } from "@/utils/camelCaseToLabel";
-import ResultValue from "@/components/ui/ResultValue.vue";
-
-function formatItemType(value: string): string {
-  return camelCaseToLabel(value);
-}
+import { sentenceCase } from "@/utils/recordFields";
 
 const props = defineProps<{
   data: Literature;
 }>();
 
-const sourceUrl = computed(() => {
-  if (props.data.openAccessUrl) return String(props.data.openAccessUrl);
-  return String(props.data.url || "");
-});
+/** An edited book names its editors once, and types read as words. */
+const record = computed<Literature>(() => ({
+  ...props.data,
+  author: props.data.author === props.data.editor ? null : props.data.author,
+  itemType: sentenceCase(props.data.itemType ?? ""),
+}));
 
 const bibtexContent = computed(() => generateBibTeX(props.data));
 

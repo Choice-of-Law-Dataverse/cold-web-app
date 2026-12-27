@@ -23,9 +23,22 @@
           </UBadge>
         </div>
       </div>
+      <UButton
+        v-if="suggestion?.submittedPdfName"
+        :to="`/api/proxy/suggestions/case-analyzer/${suggestionId}/pdf`"
+        external
+        target="_blank"
+        variant="outline"
+        color="primary"
+        icon="i-material-symbols:picture-as-pdf-outline"
+        :title="suggestion.submittedPdfName"
+        data-testid="open-pdf"
+      >
+        Open PDF
+      </UButton>
     </div>
 
-    <div v-if="pending" class="flex justify-center py-16">
+    <div v-if="pending && !suggestion" class="flex justify-center py-16">
       <UIcon name="i-heroicons-arrow-path" class="h-8 w-8 animate-spin" />
     </div>
 
@@ -39,6 +52,31 @@
     />
 
     <div v-else-if="suggestion">
+      <UAlert
+        v-if="lastUpdateError && !isActionable"
+        class="mb-4"
+        color="error"
+        :title="lastUpdateError"
+      />
+      <CourtDecisionRecovery
+        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
+        :key="suggestion.pendingCourtDecision.operationId"
+        :pending="suggestion.pendingCourtDecision"
+        :suggestion-id="suggestionId"
+        @resolved="handleUpdated"
+        @returned="handleReturnedToReview"
+        @failed="refreshSuggestion()"
+      />
+      <CourtDecisionReviewPanel
+        v-else-if="isCaseAnalyzer && isActionable"
+        v-model:updating="updating"
+        :suggestion-id="suggestionId"
+        :citation="caseCitation"
+        :disabled="approving || rejecting || deleting"
+        @updated="handleSaved"
+        @failed="handleUpdateFailure"
+      />
+
       <div v-if="isEditSuggestion" class="edit-banner mb-6">
         <div class="flex items-center gap-2">
           <UIcon
@@ -54,7 +92,6 @@
           color="neutral"
           size="xs"
           leading-icon="i-heroicons-eye-16-solid"
-          trailing-icon="i-heroicons-eye-16-solid"
           @click="openOriginalEntity"
         >
           View original
@@ -126,14 +163,14 @@
         </div>
       </UCard>
 
-      <div class="action-bar">
+      <div v-if="!suggestion.pendingCourtDecision" class="action-bar">
         <template v-if="isActionable">
           <UButton
-            v-if="!isEditSuggestion"
+            v-if="!isEditSuggestion && !isCaseAnalyzer"
             color="success"
             size="lg"
             :loading="approving"
-            :disabled="rejecting || deleting"
+            :disabled="rejecting || deleting || updating"
             @click="showApproveConfirm = true"
           >
             <template #leading>
@@ -142,7 +179,7 @@
             Approve
           </UButton>
           <UAlert
-            v-else
+            v-else-if="isEditSuggestion"
             color="info"
             variant="subtle"
             icon="i-heroicons-information-circle"
@@ -155,7 +192,7 @@
             size="lg"
             variant="subtle"
             :loading="rejecting"
-            :disabled="approving || deleting"
+            :disabled="approving || deleting || updating"
             @click="handleReject"
           >
             <template #leading>
@@ -180,7 +217,7 @@
             size="lg"
             variant="ghost"
             :loading="deleting"
-            :disabled="approving || rejecting"
+            :disabled="approving || rejecting || updating"
             @click="showDeleteConfirm = true"
           >
             <template #leading>
@@ -196,7 +233,17 @@
       <template #content>
         <UCard>
           <template #header>
-            <h3 class="text-lg font-semibold">Success</h3>
+            <h3
+              v-if="savedIncomplete"
+              class="flex items-center gap-2 text-lg font-semibold text-amber-700"
+            >
+              <UIcon
+                name="i-heroicons-exclamation-triangle"
+                class="h-5 w-5 shrink-0"
+              />
+              Saved, but Something May Be Missing
+            </h3>
+            <h3 v-else class="text-lg font-semibold">Success</h3>
           </template>
           <p class="text-cold-slate">{{ successMessage }}</p>
           <template #footer>
@@ -288,12 +335,20 @@
 
 <script setup lang="ts">
 import { getCategoryLabel } from "@/config/moderationConfig";
-import { useModerationApi } from "@/composables/useModerationApi";
+import {
+  useModerationApi,
+  type ModerationResponse,
+} from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
+import CourtDecisionReviewPanel from "@/components/moderation/CourtDecisionReviewPanel.vue";
+import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
-import { extractStringFromPayload } from "@/utils/analyzerPayloadParser";
+import {
+  extractStringFromPayload,
+  getAnalyzerFieldText,
+} from "@/utils/analyzerPayloadParser";
 import {
   getBasePathForCollection,
   getEntityConfig,
@@ -335,6 +390,7 @@ const openOriginalEntity = (event: MouseEvent) => {
 
 const {
   data: suggestion,
+  refresh: refreshSuggestion,
   pending,
   error,
 } = await useAsyncData(
@@ -346,16 +402,20 @@ const {
 const approving = ref(false);
 const rejecting = ref(false);
 const deleting = ref(false);
+const updating = ref(false);
+const lastUpdateError = ref("");
 const showSuccessModal = ref(false);
 const showErrorModal = ref(false);
 const showApproveConfirm = ref(false);
 const showDeleteConfirm = ref(false);
 const successMessage = ref("");
+const savedIncomplete = ref(false);
 const errorMessage = ref("");
 
 const isCaseAnalyzer = computed(() => category.value === "case-analyzer");
 
 const isActionable = computed(() => {
+  if (suggestion.value?.pendingCourtDecision) return false;
   const status = suggestion.value?.moderationStatus;
   if (!status || status === "pending") return true;
   if (isCaseAnalyzer.value && status === "completed") return true;
@@ -451,6 +511,13 @@ const analyzerFields = computed(() => {
   return results;
 });
 
+const caseCitation = computed(
+  () =>
+    getAnalyzerFieldText("caseCitation", suggestion.value?.payload ?? {}) ||
+    suggestion.value?.caseCitation ||
+    "",
+);
+
 const formatFieldName = (key: string): string => {
   return key.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 };
@@ -473,16 +540,39 @@ const handleApprove = async () => {
   approving.value = true;
   try {
     const result = await approveSuggestion(category.value, suggestionId.value);
-    successMessage.value =
-      result.message || "Suggestion approved successfully!";
-    showSuccessModal.value = true;
+    await handleUpdated(result.message || "Suggestion approved successfully!");
   } catch (err: unknown) {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to approve suggestion";
     showErrorModal.value = true;
+    await refreshSuggestion();
   } finally {
     approving.value = false;
   }
+};
+
+const handleUpdated = async (message: string) => {
+  lastUpdateError.value = "";
+  successMessage.value = message;
+  showSuccessModal.value = true;
+  await refreshSuggestion();
+};
+
+const handleSaved = async (result: ModerationResponse) => {
+  savedIncomplete.value = result.status === "partial";
+  await handleUpdated(result.message);
+};
+
+const handleReturnedToReview = async (message: string) => {
+  lastUpdateError.value = "";
+  toast.add({ title: "Back in Review", description: message, color: "info" });
+  await refreshSuggestion();
+};
+
+const handleUpdateFailure = async (message: string) => {
+  updating.value = false;
+  lastUpdateError.value = message;
+  await refreshSuggestion();
 };
 
 const handleReject = async () => {
@@ -496,6 +586,7 @@ const handleReject = async () => {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to reject suggestion";
     showErrorModal.value = true;
+    await refreshSuggestion();
   } finally {
     rejecting.value = false;
   }
@@ -513,17 +604,19 @@ const handleDelete = async () => {
       icon: "i-heroicons-check-circle",
       duration: 3000,
     });
-    navigateTo(`/moderation/${category.value}`);
   } catch (err: unknown) {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to delete analysis";
     showErrorModal.value = true;
+    await refreshSuggestion();
     deleting.value = false;
+    return;
   }
+  await navigateTo(`/moderation/${category.value}`);
 };
 
 const goToList = () => {
-  navigateTo(`/moderation/${category.value}`);
+  void navigateTo(`/moderation/${category.value}`);
 };
 </script>
 

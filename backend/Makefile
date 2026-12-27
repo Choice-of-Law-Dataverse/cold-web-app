@@ -35,16 +35,18 @@ sync: ## Sync dependencies with uv
 	@uv sync --all-extras --all-packages --group dev
 
 .PHONY: format
-format: ## Format code with ruff
+format: ## Format code with ruff and migration SQL with SQLFluff
 	@echo "$(GREEN)Formatting code$(RESET)"
 	@uv run ruff format
 	@uv run ruff check --fix
+	@uv run python scripts/format_migration_sql.py
 
 .PHONY: format-check
 format-check: ## Check formatting and lint without writing changes
 	@echo "$(GREEN)Checking formatting$(RESET)"
 	@uv run ruff format --check
 	@uv run ruff check
+	@uv run python scripts/format_migration_sql.py --check
 
 .PHONY: type-check
 type-check: ## Run type checking with pyright

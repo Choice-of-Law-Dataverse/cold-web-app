@@ -23,7 +23,6 @@
             :export-data="exportData"
             :card-type="formattedSourceTable"
             :formatted-jurisdiction="formattedJurisdiction"
-            :formatted-theme="formattedTheme"
             :header-mode="headerMode"
             :show-cite="showCite"
             :show-json="showJson"
@@ -37,7 +36,7 @@
 
         <slot name="full-width" />
 
-        <GradientTopBorder />
+        <GradientTopBorder v-if="headerMode === 'new'" />
 
         <div class="flex">
           <div
@@ -74,21 +73,20 @@ import InlineError from "@/components/ui/InlineError.vue";
 import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 
 interface Props {
-  loading: boolean;
+  loading?: boolean;
   error?: Error | Record<string, unknown> | null;
-  resultData: Record<string, unknown>;
+  resultData?: Record<string, unknown>;
   exportData?: unknown;
-  formattedSourceTable: string;
-  showHeader: boolean;
+  formattedSourceTable?: string;
+  showHeader?: boolean;
   showCite?: boolean;
   showJson?: boolean;
   showPrint?: boolean;
-  formattedJurisdiction: string[];
-  formattedTheme: string[];
-  headerMode: string;
-  showNotificationBanner: boolean;
-  notificationBannerMessage: string;
-  icon: string;
+  formattedJurisdiction?: string[];
+  headerMode?: string;
+  showNotificationBanner?: boolean;
+  notificationBannerMessage?: string;
+  icon?: string;
   entityType?: string;
   entityId?: string;
   entityTitle?: string;
@@ -105,7 +103,6 @@ const props = withDefaults(defineProps<Props>(), {
   showJson: true,
   showPrint: true,
   formattedJurisdiction: () => [],
-  formattedTheme: () => [],
   headerMode: "default",
   showNotificationBanner: false,
   notificationBannerMessage: "",

@@ -88,6 +88,12 @@
     (var(--column-width) * 12) + (var(--gutter-width) * 11)
   );
 
+  /* A record and the side panel fill the container exactly, one gutter apart */
+  --panel-width: 24rem;
+  --reading-width: calc(
+    var(--container-width) - var(--panel-width) - var(--gutter-width)
+  );
+
   /* Nav heights - mobile defaults */
   --nav-height: 3.5rem;
   --nav-height-scrolled: 3.5rem;
@@ -502,13 +508,66 @@ textarea,
   padding: 0.125rem 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  color: var(--color-cold-teal);
-  background: color-mix(in srgb, var(--color-cold-teal) 10%, transparent);
+  color: color-mix(in srgb, var(--type-color) 85%, var(--color-cold-night));
+  background: color-mix(in srgb, var(--type-color) 10%, transparent);
 }
 
 .landing-item-button .item-title {
   flex: 1 1 0%;
   text-align: left;
+}
+
+/* Centred column of a prose-heavy record page */
+.reading-column {
+  width: 100%;
+  max-width: var(--reading-width);
+  margin-inline: auto;
+}
+
+/*
+ * The side panel is fixed below the navigation and as tall as its record, up to
+ * the end of the window or the start of the footer. Once little room would be
+ * left, it scrolls away with the page and is cut off at the navigation, which
+ * cannot be stacked above it.
+ */
+.entity-drawer-panel {
+  --panel-top: min(
+    var(--nav-height) + 3rem,
+    100dvh - var(--footer-overlap, 0px) - 20rem
+  );
+  top: var(--panel-top) !important;
+  bottom: auto !important;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--footer-overlap, 0px) - var(--panel-top));
+  clip-path: inset(calc(var(--nav-height) - var(--panel-top)) -4rem -4rem);
+}
+
+/*
+ * The open side panel takes the right end of the page's container on every page,
+ * so it lines up with the navigation and the page's left edge stays where it
+ * was. Its distance from the window is that of the container: the page's side
+ * padding, or more on a wide screen.
+ */
+@media (min-width: 640px) {
+  .entity-drawer-panel {
+    right: max(
+      var(--gutter-width),
+      (100% - var(--container-width)) / 2
+    ) !important;
+    border-radius: var(--radius-xl) !important;
+  }
+}
+
+/*
+ * The page makes room for the panel. Narrower windows open the full page, and
+ * the few records without one lie over the page. `useEntityDrawer` has the same
+ * width.
+ */
+@media (min-width: 1024px) {
+  .main-content--beside-panel .main-content__inner {
+    padding-right: calc(var(--panel-width) + var(--gutter-width));
+  }
 }
 
 /* Shared hover row pattern - for detail rows, question rows, comparison rows */

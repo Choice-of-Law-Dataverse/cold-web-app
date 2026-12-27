@@ -3,7 +3,7 @@
     class="grid grid-cols-1 gap-x-4 gap-y-12 md:grid-cols-12 md:gap-x-6 md:gap-y-16"
     @click.capture="handleLinkClick"
   >
-    <div class="animate-fade-scale-in col-span-12">
+    <div class="col-span-12">
       <div
         class="hero-gradient hero-stack w-full rounded-2xl px-3 py-8 md:px-10 md:py-14"
       >
@@ -53,12 +53,12 @@
       </div>
     </div>
 
-    <div class="animate-fade-up animate-delay-1 col-span-12">
+    <div class="col-span-12">
       <LaunchRecordingsBanner />
     </div>
 
     <!-- Explore Data Stats Strip -->
-    <div class="animate-fade-up animate-delay-1 col-span-12">
+    <div class="col-span-12">
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-3">
         <NumberCard
           title="Court Decisions"
@@ -125,10 +125,7 @@
       </div>
     </div>
 
-    <div
-      ref="mapMountTrigger"
-      class="animate-fade-up animate-delay-3 col-span-12"
-    >
+    <div ref="mapMountTrigger" class="col-span-12">
       <ClientOnly>
         <JurisdictionMap v-if="shouldMountMap" />
         <div v-else class="map-ssr-placeholder" aria-hidden="true" />
@@ -139,13 +136,8 @@
     </div>
 
     <!-- Contribute & Analyze Section -->
-    <div class="animate-fade-up col-span-12">
+    <div class="col-span-12">
       <section class="contribute-card">
-        <div class="contribute-card__decor" aria-hidden="true">
-          <div class="contribute-card__orb contribute-card__orb--purple" />
-          <div class="contribute-card__orb contribute-card__orb--green" />
-        </div>
-
         <div class="contribute-card__grid">
           <div class="contribute-card__intro">
             <span class="contribute-card__eyebrow">
@@ -405,52 +397,6 @@ useHead({
 <style scoped>
 @reference "@/assets/styles.css";
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes fade-scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-fade-up {
-  animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-fade-scale-in {
-  animation: fade-scale-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-delay-1 {
-  animation-delay: 75ms;
-}
-.animate-delay-3 {
-  animation-delay: 225ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
-  .animate-fade-scale-in {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .map-ssr-placeholder {
   @apply h-[600px] w-full rounded-2xl max-sm:h-[400px];
   background: var(--gradient-subtle);
@@ -469,9 +415,9 @@ h2 {
   @apply relative shadow-sm;
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--color-cold-purple) 14%, white),
-    color-mix(in srgb, var(--color-cold-green) 9%, white) 60%,
-    color-mix(in srgb, var(--color-cold-teal) 6%, white)
+    color-mix(in srgb, var(--color-cold-purple) 9%, white),
+    color-mix(in srgb, var(--color-cold-green) 6%, white) 60%,
+    color-mix(in srgb, var(--color-cold-teal) 4%, white)
   );
 }
 
@@ -488,7 +434,7 @@ h2 {
     135deg,
     var(--color-cold-night),
     var(--color-cold-purple),
-    var(--color-cold-green)
+    color-mix(in srgb, var(--color-cold-green) 60%, var(--color-cold-purple))
   );
   background-clip: text;
   -webkit-background-clip: text;
@@ -552,25 +498,15 @@ h2 {
 
 /* Contribute & Analyze section */
 .contribute-card {
-  position: relative;
-  overflow: hidden;
   border-radius: 1rem;
   padding: 2rem 1.5rem;
-  background:
-    radial-gradient(
-      circle at 0% 0%,
-      color-mix(in srgb, var(--color-cold-purple) 7%, transparent),
-      transparent 55%
-    ),
-    radial-gradient(
-      circle at 100% 100%,
-      color-mix(in srgb, var(--color-cold-green) 9%, transparent),
-      transparent 55%
-    ),
-    color-mix(in srgb, white 92%, var(--color-cold-cream));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-cold-purple) 5%, white),
+    white
+  );
   border: 1px solid
-    color-mix(in srgb, var(--color-cold-purple) 12%, transparent);
-  box-shadow: 0 1px 3px 0 rgb(15 0 53 / 0.04);
+    color-mix(in srgb, var(--color-cold-purple) 10%, transparent);
 }
 
 @media (min-width: 768px) {
@@ -579,37 +515,7 @@ h2 {
   }
 }
 
-.contribute-card__decor {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: inherit;
-}
-
-.contribute-card__orb {
-  position: absolute;
-  width: 18rem;
-  height: 18rem;
-  border-radius: 9999px;
-  filter: blur(64px);
-  opacity: 0.5;
-}
-
-.contribute-card__orb--purple {
-  top: -6rem;
-  left: -4rem;
-  background: color-mix(in srgb, var(--color-cold-purple) 28%, transparent);
-}
-
-.contribute-card__orb--green {
-  bottom: -6rem;
-  right: -4rem;
-  background: color-mix(in srgb, var(--color-cold-green) 36%, transparent);
-}
-
 .contribute-card__grid {
-  position: relative;
   display: grid;
   grid-template-columns: 1fr;
   gap: 2rem;
@@ -730,8 +636,8 @@ h2 {
 .contribute-card__action--featured {
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--color-cold-purple) 6%, white),
-    color-mix(in srgb, var(--color-cold-green) 8%, white)
+    color-mix(in srgb, var(--color-cold-purple) 5%, white),
+    white
   );
   border-color: color-mix(in srgb, var(--color-cold-purple) 22%, transparent);
 }

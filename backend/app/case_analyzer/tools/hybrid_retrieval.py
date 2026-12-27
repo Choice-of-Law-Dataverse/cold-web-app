@@ -209,7 +209,7 @@ async def retrieve_choice_of_law_candidates(
             for index, item in enumerate(merged, start=1)
         ]
 
-        index = doc._semantic_index
+        index = doc.built_semantic_index
         semantic_available = bool(semantic_by_query) and doc.semantic_unavailable_reason is None
         overlap_count = sum(
             any(start <= paragraph <= end for start, end in semantic_ranges) for paragraph, _same_paragraph in lexical_ranges

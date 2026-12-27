@@ -83,7 +83,6 @@
             {{ selectValue }}
           </span>
           <USelect
-            ref="selectRef"
             variant="none"
             :items="['relevance', 'date']"
             :model-value="selectValue"
@@ -265,7 +264,7 @@ const resetFilters = async () => {
 };
 
 const updateSelectWidth = () => {
-  nextTick(() => {
+  void nextTick(() => {
     if (measureRef.value) {
       selectWidth.value = measureRef.value.offsetWidth + 36 + "px";
     }
@@ -291,7 +290,7 @@ watch(
   { immediate: true },
 );
 
-onMounted(async () => {
+onMounted(() => {
   syncFiltersFromQuery(route.query);
   updateSelectWidth();
 });

@@ -1,10 +1,22 @@
 :root {
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-drawer-duration: 320ms;
+  --motion-spring: linear(
+    0,
+    0.32 8%,
+    0.86 18%,
+    1.12 27%,
+    1.16 32%,
+    1.08 43%,
+    0.985 56%,
+    0.975 63%,
+    1 80%,
+    1
+  );
 }
 
-.main-content {
-  transition: margin-right var(--motion-drawer-duration) var(--motion-ease);
+.main-content__inner {
+  transition: padding-right var(--motion-drawer-duration) var(--motion-ease);
 }
 
 .entity-drawer-panel[data-state="open"] {
@@ -16,16 +28,24 @@
   pointer-events: none;
 }
 
+/* The docked panel has page to its right, so it fades in place */
+@media (min-width: 640px) {
+  .entity-drawer-panel {
+    --drawer-offset: 1.5rem;
+    --drawer-hidden-opacity: 0;
+  }
+}
+
 :root.surface-transition {
   view-transition-name: root;
   overflow-anchor: none;
 }
 
-.surface-transition .main-content {
+.surface-transition .main-content__inner {
   transition: none;
 }
 
-.surface-transition .entity-drawer-panel[data-state="open"],
+.surface-transition .entity-drawer-panel[data-state],
 .entity-drawer-panel[data-surface-entered][data-state="open"] {
   animation: none;
 }
@@ -40,6 +60,18 @@
   height: var(--surface-height);
   will-change: transform, clip-path;
   background: white;
+}
+
+::view-transition-group(selected-title) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--motion-ease);
+}
+
+::view-transition-old(selected-title),
+::view-transition-new(selected-title) {
+  width: auto;
+  height: 100%;
+  animation-duration: 160ms;
 }
 
 ::view-transition-old(root),
@@ -96,7 +128,8 @@
 
 @keyframes entity-drawer-in {
   from {
-    transform: translateX(100%);
+    opacity: var(--drawer-hidden-opacity, 1);
+    transform: translateX(var(--drawer-offset, 100%));
   }
   to {
     transform: translateX(0);
@@ -108,7 +141,8 @@
     transform: translateX(0);
   }
   to {
-    transform: translateX(100%);
+    opacity: var(--drawer-hidden-opacity, 1);
+    transform: translateX(var(--drawer-offset, 100%));
   }
 }
 
@@ -119,7 +153,8 @@
     animation: none;
   }
 
-  .main-content {
+  .main-content,
+  .main-content__inner {
     transition: none;
   }
 

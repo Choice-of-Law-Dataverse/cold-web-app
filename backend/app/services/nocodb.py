@@ -1,6 +1,9 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from typing import Any
+
+import requests
 
 from app.services.http_session_manager import http_session_manager
 
@@ -12,8 +15,30 @@ COURT_DECISIONS_JURISDICTIONS_FIELD_ID = "c2rumo81p8xw0pg"
 COURT_DECISIONS_PDF_FIELD_ID = "ciw1ko4kixrlep0"
 
 
+class WriteOutcomeUnknownError(Exception):
+    """Raised when NocoDB may have saved a change without confirming it."""
+
+
+@contextmanager
+def _confirmed_write() -> Generator[None]:
+    """Tell a write NocoDB refused from one it may have saved.
+
+    A 4xx response is a refusal and propagates as it is. Any other failure, such as a
+    timeout, a 5xx response or an unreadable reply, can follow a saved change.
+
+    Raises:
+        WriteOutcomeUnknownError: the change may or may not have been saved.
+    """
+    try:
+        yield
+    except requests.RequestException as e:
+        if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code < 500:
+            raise
+        raise WriteOutcomeUnknownError("NocoDB did not confirm whether the change was saved") from e
+
+
 class NocoDBService:
-    def __init__(self, base_url: str, api_token: str | None = None):
+    def __init__(self, base_url: str, api_token: str | None = None) -> None:
         if not base_url:
             raise ValueError("NocoDB base URL not configured")
         self.base_url = base_url.rstrip("/")
@@ -25,18 +50,24 @@ class NocoDBService:
         # Use singleton HTTP session manager for connection pooling
         self.session = http_session_manager.get_session()
 
+    def wake(self) -> None:
+        """Send NocoDB a request that reads no data, so that it starts if it was shut down for lack of use."""
+        self.session.get(f"{self.api_root}/api/v1/health").raise_for_status()
+
     def _records_url(self, table_id: str) -> str:
         return f"{self.api_root}/api/v2/tables/{table_id}/records"
 
-    def get_row(self, table_id: str, record_id: str) -> dict[str, Any]:
+    def get_row(self, table_id: str, record_id: str, fields: Sequence[str] | None = None) -> dict[str, Any]:
         """
-        Fetch full record data and metadata for a specific row from NocoDB.
+        Fetch a specific row from NocoDB: the given fields, or by default the full record data and metadata.
+
+        Naming the fields spares NocoDB from resolving every linked record of the row.
         """
         logger.debug("Fetching row %s from table %s in NocoDB", record_id.strip(), table_id.strip())
         url = f"{self._records_url(table_id)}/{record_id}"
         logger.debug("NocoDBService.get_row: GET %s", url)
-        logger.debug("NocoDBService headers: %s", self.headers)
-        resp = self.session.get(url, headers=self.headers)
+        params = {"fields": ",".join(fields)} if fields else None
+        resp = self.session.get(url, headers=self.headers, params=params)
         logger.debug("Response from nocoDB: %s %s", resp.status_code, resp.text.strip())
         resp.raise_for_status()
         payload = resp.json()
@@ -110,6 +141,25 @@ class NocoDBService:
         logger.debug("Created row result: %s", result)
         return result
 
+    def update_row(self, table_id: str, record_id: int, data: dict[str, Any]) -> dict[str, Any]:
+        """
+        Update the given fields of one record via the v2 API, leaving its other fields unchanged.
+
+        NocoDB takes the record ID in the body; it has no PATCH route with the ID in the path.
+
+        Reference: https://nocodb.com/apis/v2/data
+
+        Raises:
+            requests.HTTPError: NocoDB refused the change.
+            WriteOutcomeUnknownError: the change may or may not have been saved.
+        """
+        logger.debug("Updating record %s in table %s, fields: %s", record_id, table_id, sorted(data))
+        with _confirmed_write():
+            resp = self.session.patch(self._records_url(table_id), headers=self.headers, json={"Id": record_id, **data})
+            logger.debug("Update row response: %s %s", resp.status_code, resp.text[:200])
+            resp.raise_for_status()
+            return resp.json()
+
     def upload_file(
         self,
         table_id: str,
@@ -124,6 +174,9 @@ class NocoDBService:
         Upload a file to a NocoDB attachment field using a two-step process:
         1. Upload file to NocoDB storage (v2 API) to get attachment metadata
         2. Update the record (v2 API) with the attachment metadata
+
+        Fails without changing the record when its current attachments cannot be read,
+        because writing only the new file would remove them.
 
         Args:
             table_id: Table ID
@@ -158,38 +211,19 @@ class NocoDBService:
         upload_result = resp.json()
         logger.debug("Upload file result: %s", upload_result)
 
-        # Step 2: Update the record with the attachment metadata
-        update_url = f"{self._records_url(table_id)}/{record_id}"
-
-        # Get current attachments if any
-        try:
-            current_row = self.get_row(table_id, str(record_id))
-            current_field = field_name if field_name else field_id
-            current_attachments = current_row.get(current_field, [])
-            if not isinstance(current_attachments, list):
-                current_attachments = []
-        except Exception as e:
-            logger.warning("Failed to get current attachments: %s. Starting with empty list.", e)
+        # Step 2: Update the record with the attachment metadata, keeping the attachments it already has
+        update_field = field_name or field_id
+        row = self.get_row(table_id, str(record_id))
+        if update_field not in row:
+            raise ValueError(f"NocoDB omitted attachment field {update_field}")
+        current_attachments = row[update_field]
+        if current_attachments is None:
             current_attachments = []
+        elif not isinstance(current_attachments, list):
+            raise ValueError(f"Invalid attachment list for {update_field}")
+        new_attachments = upload_result if isinstance(upload_result, list) else [upload_result]
 
-        # Append new attachment(s)
-        if isinstance(upload_result, list):
-            new_attachments = current_attachments + upload_result
-        else:
-            new_attachments = current_attachments + [upload_result]
-
-        # Use field_name for update if provided, otherwise use field_id
-        update_field = field_name if field_name else field_id
-        update_data = {update_field: new_attachments}
-
-        logger.debug("Updating record with attachment using field '%s': %s", update_field, update_data)
-        resp = self.session.patch(update_url, headers=self.headers, json=update_data)
-        logger.debug("Update record response: %s %s", resp.status_code, resp.text[:500])
-        resp.raise_for_status()
-        result = resp.json()
-        logger.debug("Update record result: %s", result)
-
-        return result
+        return self.update_row(table_id, record_id, {update_field: current_attachments + new_attachments})
 
     def link_records(
         self,
@@ -211,6 +245,10 @@ class NocoDBService:
 
         Returns:
             API response
+
+        Raises:
+            requests.HTTPError: NocoDB refused the change.
+            WriteOutcomeUnknownError: the change may or may not have been saved.
         """
         logger.debug(
             "Linking records in table %s, record %s, field %s, linked IDs: %s",
@@ -226,10 +264,11 @@ class NocoDBService:
         data = [{"Id": link_id} for link_id in linked_record_ids]
 
         logger.debug("Linking records via v2 API: %s with data: %s", url, data)
-        resp = self.session.post(url, headers=self.headers, json=data)
-        logger.debug("Link records response: %s %s", resp.status_code, resp.text[:400])
-        resp.raise_for_status()
-        result = resp.json()
+        with _confirmed_write():
+            resp = self.session.post(url, headers=self.headers, json=data)
+            logger.debug("Link records response: %s %s", resp.status_code, resp.text[:400])
+            resp.raise_for_status()
+            result = resp.json()
         logger.debug("Link records result: %s", result)
         return result
 

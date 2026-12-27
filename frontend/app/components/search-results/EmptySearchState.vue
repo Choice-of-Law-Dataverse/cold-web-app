@@ -44,7 +44,7 @@ const searchSuggestions = ref([
 function handleSuggestionClick(suggestion: string) {
   eventBus.emit("update-search", suggestion);
 
-  router.push({
+  void router.push({
     name: "search",
     query: { q: suggestion },
   });

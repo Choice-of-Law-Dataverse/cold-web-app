@@ -1,5 +1,63 @@
 # Changelog
 
+## [1.11.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.10.0...frontend-v1.11.0) (2026-12-27)
+
+
+### Features
+
+* **case-analyzer:** choose what to accept when moderating an analysis ([#607](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/607)) ([0b98ee3](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0b98ee3cf1555f2caffb01527ef9cf9ec485be3c))
+* **case-analyzer:** update existing court decisions during moderation ([#605](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/605)) ([aa67098](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/aa67098c5df51025cae27183ba3af036ca40ef2e))
+
+
+### Bug Fixes
+
+* **case-analyzer:** accept only the PDF itself in uploads ([#606](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/606)) ([fd322c9](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/fd322c910bb951c871923e6e5c2cd2bd2e40475e))
+* **entities:** open PDFs over 5 MB ([#603](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/603)) ([0c7218d](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0c7218d40f7476975f96949e1efe6b7a704e449a))
+
+## [1.10.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.9.1...frontend-v1.10.0) (2026-12-27)
+
+
+### Features
+
+* **agents:** let assistants read the glossary and methodology and find every entry type ([#601](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/601)) ([586a417](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/586a4173425531c73dac6e75fea5bf079b1716d5))
+* **entities:** lead records with their findings and keep readers' place in lists ([#598](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/598)) ([3c9647c](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/3c9647c3b2627ea9b420b5e96951b3254470339a))
+
+
+### Bug Fixes
+
+* **case-analyzer:** save the decision date instead of the submission time ([#599](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/599)) ([ce0686d](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/ce0686d947f9108829d360343f8e8771932d4a89))
+
+## [1.9.1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.9.0...frontend-v1.9.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* tighten type and lint checks and fix the bugs they exposed ([#592](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/592)) ([0cdb2be](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0cdb2bee23a22927727bfd34e294640f2651cb92))
+
+## [1.9.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.8.0...frontend-v1.9.0) (2026-12-25)
+
+
+### Features
+
+* **agents:** add an MCP server, Markdown pages and a skills index ([#590](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/590)) ([908ea7e](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/908ea7ece9c279b576e835ed3dd733a85dcbba09))
+
+
+### Bug Fixes
+
+* **ai:** remove the unused query classifier endpoint ([#588](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/588)) ([436d4c1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/436d4c15ed9a30c5ffbf6feb4d0f0f8bec87e657))
+
+## [1.8.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.7.0...frontend-v1.8.0) (2026-11-03)
+
+
+### Features
+
+* **agents:** expose CoLD actions through WebMCP ([#586](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/586)) ([8d41bca](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/8d41bca9fcb9a869d11b800e53aa20b2665ad1f9))
+
+
+### Bug Fixes
+
+* **ui:** show flags on related jurisdiction links ([#584](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/584)) ([85a8efb](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/85a8efba2f574e175ab4e701b9bf8105ff17badc))
+
 ## [1.7.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.6.1...frontend-v1.7.0) (2026-10-25)
 
 

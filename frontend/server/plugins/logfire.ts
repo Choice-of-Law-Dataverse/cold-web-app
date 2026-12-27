@@ -11,11 +11,11 @@ export default defineNitroPlugin(() => {
         serviceVersion: config.logfire.serviceVersion || "1.0.0",
       });
 
-      console.log("[Logfire] Configured successfully");
+      console.info("[Logfire] Configured successfully");
     } catch (error) {
       console.error("[Logfire] Configuration failed:", error);
     }
   } else {
-    console.log("[Logfire] Skipped - no token provided");
+    console.info("[Logfire] Skipped - no token provided");
   }
 });

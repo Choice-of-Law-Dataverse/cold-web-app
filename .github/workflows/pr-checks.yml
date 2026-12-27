@@ -63,6 +63,7 @@ jobs:
     outputs:
       ruff-format: ${{ steps.ruff-format.outcome }}
       ruff: ${{ steps.ruff.outcome }}
+      migration-sql: ${{ steps.migration-sql.outcome }}
       pyright: ${{ steps.pyright.outcome }}
       pytest: ${{ steps.pytest.outcome }}
     steps:
@@ -100,6 +101,12 @@ jobs:
         run: uv run ruff check
         continue-on-error: true
 
+      - name: Run migration SQL check
+        id: migration-sql
+        working-directory: backend
+        run: uv run python scripts/format_migration_sql.py --check
+        continue-on-error: true
+
       - name: Run pyright type checker
         id: pyright
         working-directory: backend
@@ -117,6 +124,7 @@ jobs:
         run: |
           if [ "${{ steps.ruff-format.outcome }}" != "success" ] || \
              [ "${{ steps.ruff.outcome }}" != "success" ] || \
+             [ "${{ steps.migration-sql.outcome }}" != "success" ] || \
              [ "${{ steps.pyright.outcome }}" != "success" ] || \
              [ "${{ steps.pytest.outcome }}" != "success" ]; then
             echo "One or more backend checks failed"

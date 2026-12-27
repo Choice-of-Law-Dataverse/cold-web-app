@@ -93,13 +93,6 @@ TAGS: list[dict[str, Any]] = [
         ),
     },
     {
-        "name": "AI",
-        "description": (
-            "AI-powered helpers. Currently exposes a query classifier that maps free-text questions "
-            "to predefined CoLD thematic categories."
-        ),
-    },
-    {
         "name": "Case Analyzer",
         "description": (
             "Multi-step court decision analysis workflow. Upload a PDF, extract text, detect jurisdiction, "

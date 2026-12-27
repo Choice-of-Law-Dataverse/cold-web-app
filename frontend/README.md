@@ -80,6 +80,60 @@ This exports the backend's OpenAPI schema and generates `app/types/api-schema.d.
 | `app/utils/`          | Pure utility functions                               |
 | `content/`            | Markdown content rendered via Nuxt Content           |
 
+## Agent Discovery
+
+The app publishes its machine-readable entry points itself: the MCP server at `/mcp` with its Server
+Card at `/mcp/server-card`, the Agent Skills index at `/.well-known/agent-skills/index.json`, the AI
+catalog at `/.well-known/ai-catalog.json`, and a Markdown version of every page at the page's path
+plus `.md`. Two parts depend on settings in the Cloudflare zone for `cold.global`.
+
+### Markdown for `Accept: text/markdown`
+
+The rewrite matches a single `Accept` header whose entire value is `text/markdown`, ignoring case.
+Requests with multiple headers, media lists, or parameters keep the HTML page. This includes
+`Accept: text/html, text/markdown;q=0` and `Accept: text/html, text/markdown;q=0.5`. Clients that
+send a preference list can request the `.md` URL directly.
+
+The rewrite gives Markdown its own cache entry. The zone ignores `Vary` and origin cache lifetimes,
+so serving both formats at the same origin URL could show a cached Markdown response to browsers.
+
+- **When incoming requests match**:
+
+  ```
+  http.host eq "cold.global"
+  and http.request.method in {"GET" "HEAD"}
+  and len(http.request.headers["accept"]) eq 1
+  and lower(http.request.headers["accept"][0]) eq "text/markdown"
+  and not ends_with(http.request.uri.path, ".md")
+  and not http.request.uri.path eq "/mcp"
+  and not starts_with(http.request.uri.path, "/mcp/")
+  and not starts_with(http.request.uri.path, "/api/")
+  and not starts_with(http.request.uri.path, "/auth/")
+  and not starts_with(http.request.uri.path, "/.well-known/")
+  and not starts_with(http.request.uri.path, "/_")
+  ```
+
+- **Rewrite path to** (dynamic): `concat(http.request.uri.path, ".md")`
+- **Query**: preserve
+
+### DNS for AI Discovery (DNS-AID)
+
+These records let agents find the MCP server and the AI catalog through DNS. `mcp.cold.global` only
+names the agent and needs no address record, because its target is `cold.global`.
+
+```dns
+mcp.cold.global.             3600 IN SVCB 1 cold.global. alpn="h2,h3"
+mcp.cold.global.             3600 IN TXT  "proto=mcp" "path=/mcp"
+_mcp._agents.cold.global.    3600 IN SVCB 0 mcp.cold.global.
+_index._agents.cold.global.  3600 IN SVCB 1 cold.global. alpn="h2,h3"
+_index._agents.cold.global.  3600 IN TXT  "well-known=ai-catalog.json"
+```
+
+The TXT records carry the parameters that the
+[DNS-AID draft](https://datatracker.ietf.org/doc/draft-mozleywilliams-dawn-dnsaid/) adds to SVCB. They
+have no assigned key numbers yet, and the draft names TXT as the fallback until they do. Move them
+into the SVCB records once DNS providers accept them by name.
+
 ## Code Standards
 
 - **TypeScript only**: `.ts` and `.vue` with `<script setup lang="ts">`, never `.js`

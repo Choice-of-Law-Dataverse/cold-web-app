@@ -1,19 +1,35 @@
+import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSurfaceNavigation } from "./useSurfaceNavigation";
 
-const { push, transitionSurface } = vi.hoisted(() => ({
-  push: vi.fn(),
-  transitionSurface: vi.fn(
-    (_source: unknown, update: () => unknown, _destination: string) => update(),
-  ),
-}));
+const { push, callHook, currentRoute, loadDestination, transitionSurface } =
+  vi.hoisted(() => ({
+    push: vi.fn(),
+    callHook: vi.fn(),
+    currentRoute: { value: { fullPath: "/" } },
+    loadDestination: vi.fn(async (_url: URL) => true),
+    transitionSurface: vi.fn(
+      (_source: unknown, update: () => unknown, _destination: string) =>
+        update(),
+    ),
+  }));
 
-vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
+vi.mock("#imports", () => ({ useNuxtApp: () => ({ callHook }) }));
+
+vi.mock("vue-router", () => ({
+  useRouter: () => ({ push, currentRoute }),
+}));
+vi.mock("@/composables/useDestinationLoader", () => ({
+  useDestinationLoader: () => loadDestination,
+}));
 vi.mock("@/utils/surfaceTransition", () => ({
   transitionSurface,
 }));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  currentRoute.value = { fullPath: "/" };
+});
 afterEach(() => document.body.replaceChildren());
 
 function clickLink(
@@ -32,7 +48,9 @@ function clickLink(
   root.append(link);
   document.body.append(root);
   const { handleLinkClick } = useSurfaceNavigation();
-  root.addEventListener("click", handleLinkClick, { capture: true });
+  root.addEventListener("click", (event) => void handleLinkClick(event), {
+    capture: true,
+  });
   const event = new MouseEvent("click", {
     bubbles: true,
     cancelable: true,
@@ -62,9 +80,10 @@ describe("homepage surface navigation", () => {
       "/jurisdiction/CHE?compare=CAN#questions-and-answers",
       "#questions-and-answers",
     ],
-  ])("connects %s to its destination", (href, destination) => {
+  ])("connects %s to its destination", async (href, destination) => {
     const { event, link } = clickLink(href);
     expect(event.defaultPrevented).toBe(true);
+    await flushPromises();
     expect(transitionSurface).toHaveBeenCalledWith(
       link,
       expect.any(Function),
@@ -86,6 +105,7 @@ describe("homepage surface navigation", () => {
   it.each([
     ["https://example.com", {}],
     ["/about", {}],
+    ["/court-decision/new", {}],
     ["/court-decision", { target: "_blank" }],
     ["/court-decision", { download: "data" }],
   ])("leaves ordinary navigation intact for %s %o", (href, attributes) => {
@@ -100,9 +120,57 @@ describe("homepage surface navigation", () => {
     await navigateFromElement(
       document.createElement("button"),
       "/search?q=party",
-      prepare,
+      { beforeNavigate: prepare },
     );
     expect(prepare).toHaveBeenCalledOnce();
     expect(push).toHaveBeenCalledWith("/search?q=party");
+  });
+
+  it("leaves the page alone until the next one has loaded", async () => {
+    let finishLoading = (_isLoaded: boolean) => {};
+    loadDestination.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishLoading = resolve;
+      }),
+    );
+    clickLink("/court-decision");
+    await flushPromises();
+    expect(transitionSurface).not.toHaveBeenCalled();
+
+    finishLoading(true);
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith("/court-decision");
+  });
+
+  it("opens a page that takes too long without the unfolding", async () => {
+    loadDestination.mockResolvedValueOnce(false);
+    clickLink("/court-decision");
+    await flushPromises();
+    expect(transitionSurface.mock.calls[0]?.[0]).toBeNull();
+    expect(push).toHaveBeenCalledWith("/court-decision");
+  });
+
+  it("follows the latest click only", async () => {
+    clickLink("/court-decision");
+    clickLink("/literature");
+    await flushPromises();
+    expect(push).toHaveBeenCalledOnce();
+    expect(push).toHaveBeenCalledWith("/literature");
+  });
+
+  it("gives up on a page that is no longer wanted once it has loaded", async () => {
+    const { navigateFromElement } = useSurfaceNavigation();
+    await navigateFromElement(null, "/court-decision/CD-1", {
+      isStillWanted: () => false,
+    });
+    expect(push).not.toHaveBeenCalled();
+    expect(callHook).toHaveBeenCalledWith("page:loading:end");
+  });
+
+  it("does not pull back a reader who went elsewhere meanwhile", async () => {
+    clickLink("/court-decision");
+    currentRoute.value = { fullPath: "/about/team" };
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
   });
 });

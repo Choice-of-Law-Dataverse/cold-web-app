@@ -1,4 +1,5 @@
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from importlib.metadata import version as package_version
 
@@ -10,7 +11,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import openapi
 from app.config import config
 from app.routes import (
-    ai,
     case_analyzer,
     entities,
     feedback,
@@ -30,7 +30,7 @@ logging.basicConfig(level=getattr(logging, config.LOG_LEVEL.upper()), handlers=[
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     """Manage application lifespan - startup and shutdown."""
     logger = logging.getLogger(__name__)
 
@@ -93,7 +93,6 @@ app.add_middleware(
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(search.router)
-api_router.include_router(ai.router)
 api_router.include_router(case_analyzer.router)
 api_router.include_router(submarine.router)
 api_router.include_router(landing_page.router)
@@ -108,7 +107,7 @@ app.include_router(api_router)
 
 
 @app.get("/api/v1", summary="Health check", description="Returns a simple message confirming the API is running.")
-def root():
+def root() -> dict[str, str]:
     return {"message": "Hello World from CoLD"}
 
 
@@ -128,8 +127,8 @@ logfire.instrument_requests()
 logfire.instrument_openai_agents()
 
 
-def main():
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=False)
+def main() -> None:
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=False)  # noqa: S104
 
 
 if __name__ == "__main__":

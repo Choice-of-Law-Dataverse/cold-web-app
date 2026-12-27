@@ -37,11 +37,11 @@ def _retry_prompt(validation_error: str) -> str:
 async def run_agent(
     agent: Agent[Any],
     *,
-    input: str | list[Any],
+    agent_input: str | list[Any],
     context: DocumentContext,
     validate: ValidatorFn | None = None,
 ) -> StepResult[Any]:
-    current_input = input
+    current_input = agent_input
     response_id: str | None = None
     used_tools: frozenset[str] = frozenset()
 
@@ -96,4 +96,4 @@ async def run_extractor(
         tools=tools,
         model=OpenAIResponsesModel(model=get_model(task), openai_client=get_openai_client()),
     )
-    return await run_agent(agent, input=prompt, context=context, validate=validate)
+    return await run_agent(agent, agent_input=prompt, context=context, validate=validate)

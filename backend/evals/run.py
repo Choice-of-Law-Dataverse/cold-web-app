@@ -19,7 +19,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, get_args, override
 
 from pydantic import BaseModel
 from pydantic_evals import Case, Dataset, increment_eval_metric, set_eval_attribute
@@ -62,8 +62,8 @@ from . import corpus
 from .budget import Budget, BudgetExceeded, configure_logfire
 from .score import excerpt_recall, score
 
-JEV_ENABLED = True
-JEV_ONLY = False
+_jev_enabled = True
+_jev_only = False
 GATE_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 PRUNING_THRESHOLDS = (0.1, 0.3, 0.5, 0.7, 0.9)
 RUNS_DIR = corpus.EVAL_DIR / "runs"
@@ -180,7 +180,7 @@ STEPS: dict[str, Step] = {
         "col_section",
         (),
         ("col_excerpt",),
-        lambda doc, up: extract_col_section(doc),
+        lambda doc, _up: extract_col_section(doc),
         ("tools/col_extractor.py", "tools/hybrid_retrieval.py"),
         ("col_section_fallback", "col_retrieval"),
         context=(),
@@ -292,8 +292,8 @@ GATE_SCORES = {"jurisdiction": "accuracy", "themes": "exact"}
 
 def disable_jev_in_analyzer() -> None:
     """Make the analyzer steps skip Jev (as when unconfigured) while the judge keeps using it."""
-    global JEV_ENABLED
-    JEV_ENABLED = False
+    global _jev_enabled
+    _jev_enabled = False
 
     async def unavailable(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -343,8 +343,8 @@ def _cache_key(name: str, step: Step, inputs: dict[str, Any]) -> str:
     payload = {
         "step": name,
         "model": [get_model(task) for task in (step.task, *step.extra_tasks)],
-        "jev": JEV_ENABLED and bool(config.OPENROUTER_API_KEY) and config.JEV_MODEL,
-        "jev_only": JEV_ONLY,
+        "jev": _jev_enabled and bool(config.OPENROUTER_API_KEY) and config.JEV_MODEL,
+        "jev_only": _jev_only,
         "source": _source_hash(step),
         "text": inputs["text"],
         "upstream": inputs["upstream"],
@@ -421,6 +421,7 @@ class CuratedMatch(Evaluator[dict[str, Any], dict[str, Any], dict[str, Any]]):
     step: str
     budget: Budget
 
+    @override
     async def evaluate(self, ctx: EvaluatorContext[dict[str, Any], dict[str, Any], dict[str, Any]]) -> EvaluatorOutput:
         return await score(self.step, ctx.output, ctx.expected_output or {}, self.budget)
 
@@ -433,6 +434,7 @@ class SpendTracker(Evaluator[dict[str, Any], dict[str, Any], dict[str, Any]]):
     name: str
     budget: Budget
 
+    @override
     def evaluate(self, ctx: EvaluatorContext[dict[str, Any], dict[str, Any], dict[str, Any]]) -> EvaluatorOutput:
         if ctx.attributes.get("cached"):
             return {}
@@ -568,8 +570,11 @@ def _share(value: float | None) -> str:
 def pruning_table(report: EvaluationReport[Any, Any, Any]) -> list[tuple[str, float | None, float, float]]:
     """Per variant and threshold: mean share of the curated excerpt kept, and mean share of the text kept."""
 
-    def row(variant: str, threshold: float | None, keep: Callable[[int, float | None, set[int]], bool]) -> tuple:
-        recalls, shares = [], []
+    def row(
+        variant: str, threshold: float | None, keep: Callable[[int, float | None, set[int]], bool]
+    ) -> tuple[str, float | None, float, float]:
+        recalls: list[float] = []
+        shares: list[float] = []
         for case in report.cases:
             paragraphs = DocumentContext(draft_id=0, text=case.inputs["text"]).paragraphs
             candidates = set(case.output["candidate_paragraphs"])
@@ -631,8 +636,8 @@ async def main() -> None:
     parser.add_argument("--baseline", default=None, help="Name of an earlier run to compare against")
     args = parser.parse_args()
 
-    global JEV_ONLY
-    JEV_ONLY = args.jev_only
+    global _jev_only
+    _jev_only = args.jev_only
     names = args.steps.split(",")
     if args.jev_only:
         if not config.OPENROUTER_API_KEY:
@@ -662,16 +667,16 @@ async def main() -> None:
             max_concurrency=args.concurrency,
             metadata={
                 "split": args.split,
-                "model": config.JEV_MODEL if JEV_ONLY else get_model(step.task),
-                "jev": JEV_ENABLED,
-                "jev_only": JEV_ONLY,
+                "model": config.JEV_MODEL if _jev_only else get_model(step.task),
+                "jev": _jev_enabled,
+                "jev_only": _jev_only,
             },
         )
         _report_path(args.name, name).write_bytes(EvaluationReportAdapter.dump_json(report, indent=1))
         baseline = load_report(args.baseline, name) if args.baseline else None
         report.print(baseline=baseline, include_input=False, include_output=False, include_averages=True)
         not_run, not_judged = budget_stopped(report)
-        model = config.JEV_MODEL if JEV_ONLY else get_model(step.task)
+        model = config.JEV_MODEL if _jev_only else get_model(step.task)
         line = f"{name} ({model}): configuration cost ${total_cost(report):.3f} over {len(report.cases)} cases"
         if baseline:
             line += f" (baseline ${total_cost(baseline):.3f})"
@@ -681,7 +686,7 @@ async def main() -> None:
             print("  Per theme (curated / predicted / false positives / false negatives):")
             for theme, row in theme_errors(report).items():
                 print(f"    {theme}: {row['curated']} / {row['predicted']} / {row['false_positive']} / {row['false_negative']}")
-            if JEV_ONLY and baseline:
+            if _jev_only and baseline:
                 print(f"  Per theme, Jev decisive (>= {JEV_MIN_CONFIDENCE}) vs the baseline on the same cases:")
                 for theme, row in theme_comparison(report, baseline).items():
                     print(
@@ -689,13 +694,13 @@ async def main() -> None:
                         f" vs baseline {_share(row['openai_accuracy_on_decisive'])};"
                         f" baseline on all {_share(row['openai_accuracy'])}"
                     )
-        if JEV_ONLY and name == "col_section":
+        if _jev_only and name == "col_section":
             print("  Pruning (mean share of the curated excerpt kept / mean share of the text kept):")
             for variant, threshold, recall, share in pruning_table(report):
                 at = f" >= {threshold:.1f}" if threshold is not None else ""
                 print(f"    {variant}{at}: excerpt {recall:.0%}, text {share:.0%}")
             continue
-        if JEV_ONLY:
+        if _jev_only:
             print(f"  Jev answers by confidence threshold ({GATE_SCORES[name]} on the answered cases):")
             for threshold, accepted, scored, mean in gate_table(report, GATE_SCORES[name]):
                 share = f"{accepted}/{scored} ({accepted / scored:.0%})" if scored else "0/0"

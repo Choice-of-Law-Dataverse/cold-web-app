@@ -86,6 +86,11 @@ def test_budget_stops_new_calls_at_the_limit() -> None:
         spend.check()
 
 
+def _set_cached_cost(cache_dir: Path, cost: float) -> None:
+    cache_file = next(cache_dir.iterdir())
+    cache_file.write_text(json.dumps(json.loads(cache_file.read_text()) | {"metrics": {"cost": cost}}))
+
+
 @pytest.mark.asyncio
 async def test_experiment_caches_outputs_and_replays_their_cost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run, "CACHE_DIR", tmp_path)
@@ -105,8 +110,7 @@ async def test_experiment_caches_outputs_and_replays_their_cost(tmp_path: Path, 
     first = await run.build_dataset("themes", step, entries, spend).evaluate(
         run.make_task("themes", step, spend), progress=False
     )
-    cache_file = next(tmp_path.iterdir())
-    cache_file.write_text(json.dumps(json.loads(cache_file.read_text()) | {"metrics": {"cost": 0.25}}))
+    _set_cached_cost(tmp_path, 0.25)
     second = await run.build_dataset("themes", step, entries, spend).evaluate(
         run.make_task("themes", step, spend), progress=False
     )
@@ -247,7 +251,7 @@ async def test_a_step_cannot_read_a_curated_value_it_does_not_declare(tmp_path: 
 
 
 def _agreeing_judge(calls: list[str]) -> Any:
-    async def ask(step: str, state: Any, questions: dict) -> SystemOneResponse:
+    async def ask(step: str, state: Any, questions: dict[str, Any]) -> SystemOneResponse:
         calls.append(step)
         return SystemOneResponse(model="jev-1", answers={"agrees": NoulAnswer(type="noul", noul=0.9)}, usage=Usage(cost=0.01))
 

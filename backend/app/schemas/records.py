@@ -18,7 +18,7 @@ def _has_bool(annotation: Any) -> bool:
 
 @model_validator(mode="before")
 @classmethod
-def coerce_bools_to_str(cls, data: Any) -> Any:  # type: ignore[misc]
+def coerce_bools_to_str(cls: type[BaseModel], data: Any) -> Any:
     if not isinstance(data, dict):
         return data
     alias_to_field: dict[str, str] = {}
@@ -542,7 +542,7 @@ AnyRecord = (
 )
 
 
-def validate_record(data: dict) -> AnyRecord:
+def validate_record(data: dict[str, Any]) -> AnyRecord:
     source_table = data.get("source_table") or data.get("sourceTable") or ""
     model = TABLE_RECORD_MODELS.get(source_table, RecordBase)
-    return model(**data)  # type: ignore[return-value]
+    return model(**data)

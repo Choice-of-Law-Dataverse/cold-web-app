@@ -350,7 +350,8 @@ def test_parts_not_written_in_the_decision_are_dropped() -> None:
     evidence = _evidence(court="Court of Appeal of Rio Grande do Sul", decision_date="14 February 2017")
     output = compose_case_citation(evidence, "Civil-law jurisdiction", "Brazil", _HEADER)
     assert output.case_citation == "Apelação Cível Nº 70072362940"
-    assert output.court is None and output.decision_date is None
+    assert output.court is None
+    assert output.decision_date is None
 
 
 def test_missing_citation_stays_na() -> None:

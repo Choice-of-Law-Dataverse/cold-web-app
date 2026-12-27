@@ -1,53 +1,54 @@
 [project]
 name = "backend"
-version = "1.4.1"
+version = "1.5.0"
 description = "cold-backend"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
-    "azure-identity>=1.26.0",
-    "azure-storage-blob>=12.31.0",
-    "email-validator==2.3.0",
-    "fastapi==0.161.1",
-    "griffe>=2.4.1",
+    "azure-identity>=1.27.1",
+    "azure-storage-blob>=12.31.1",
+    "email-validator==2.4.0",
+    "fastapi==0.168.4",
+    "griffe>=2.5.0",
     "httpx2>=2.13.0",
-    "logfire[fastapi,httpx,psycopg2,requests,sqlalchemy]>=5.2.0",
-    "openai>=3.37.0",
-    "openai-agents>=0.24.0",
+    "logfire[fastapi,httpx,psycopg2,requests,sqlalchemy]>=6.3.0",
+    "openai>=3.76.1",
+    "openai-agents>=0.30.0",
     "psycopg2-binary==2.9.13",
-    "pydantic>=2.14.1",
-    "pydantic-settings>=2.16.1",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
     "pyjwt[crypto]==2.15.1",
     "pymupdf4llm>=1.28.2,<2",
     "python-dotenv==1.2.4",
-    "python-multipart==0.0.32",
-    "rapidfuzz>=3.14.6",
+    "python-multipart==0.0.37",
+    "rapidfuzz>=4.0.1",
     "requests==2.34.2",
-    "resend>=2.50.0",
+    "resend>=2.61.2",
     "sqlalchemy==2.0.55",
-    "urllib3==2.8.0",
-    "uvicorn==0.54.0",
+    "urllib3==2.8.1",
+    "uvicorn==0.58.0",
 ]
 
 [dependency-groups]
 dev = [
     "colorama>=0.4.6",
     "iniconfig>=2.3.1",
-    "mypy-extensions>=1.1.0",
-    "packaging>=26.3",
+    "mypy-extensions>=1.2.0",
+    "packaging>=26.4",
     "pathspec>=1.1.1",
-    "platformdirs>=4.13.5",
+    "platformdirs>=4.16.0",
     "pluggy>=1.7.0",
     "polyfactory>=3.5.0",
     "pre-commit>=4.7.0",
-    "pytest-asyncio>=1.4.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-mock>=3.17.0",
-    "pytest>=9.1.1",
-    "ruff>=0.17.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
     "pyright>=1.1.414",
     "vulture>=2.16",
     "pydantic-evals>=2.51.0",
+    "sqlfluff>=4.6.1",
 ]
 
 [tool.uv]
@@ -68,17 +69,107 @@ line-length = 128
 
 [tool.ruff.lint]
 select = [
-    "E",  # pycodestyle errors
-    "W",  # pycodestyle warnings
-    "F",  # pyflakes
-    "I",  # isort
+    "A",  # builtin shadowing
+    "ANN",  # missing annotations
+    "ARG",  # unused arguments
+    "ASYNC",  # blocking calls in async code
     "B",  # flake8-bugbear
-    "Q",  # flake8-quotes
+    "BLE",  # blind exception handlers
     "C4",  # flake8-comprehensions
+    "DTZ",  # timezone-naive datetimes
+    "E",  # pycodestyle errors
+    "F",  # pyflakes
+    "FURB",  # outdated standard library usage
+    "G",  # logging format strings
+    "I",  # isort
+    "ISC",  # accidental string concatenation
+    "LOG",  # logging misuse
+    "PGH",  # blanket suppressions
+    "PIE",  # redundant code
+    "PLC",  # pylint conventions
+    "PLE",  # pylint errors
+    "PLR1704",  # argument redefined by a local
+    "PLW",  # pylint warnings
+    "PT",  # pytest mistakes
+    "Q",  # flake8-quotes
+    "RET501",  # explicit None return
+    "RET502",  # implicit return next to a value
+    "RET503",  # missing return at the end of a function
+    "RUF",  # ruff-specific, including unused suppressions
+    "S",  # security (bandit)
+    "SLF",  # private member access
+    "T20",  # print statements
+    "TRY002",  # raising a bare Exception
+    "TRY203",  # handlers that only re-raise
+    "TRY400",  # errors logged without a traceback
     "UP",  # pyupgrade
+    "W",  # pycodestyle warnings
 ]
-ignore = ["E501"]
+ignore = [
+    "ANN401",  # JSON payloads are typed as Any at the boundary
+    "E501",
+    "PLC0415",  # lazy imports keep startup fast and avoid cycles
+    "PLW0603",  # module-level singletons are built lazily
+    "RUF001",  # legal texts and prompts contain typographic characters
+    "RUF005",  # style only
+    "RUF022",  # __all__ is grouped by purpose
+]
 isort = { combine-as-imports = true, known-first-party = ["app"], known-third-party = ["alembic"] }
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends", "fastapi.Query", "fastapi.params.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "ARG", "S", "SLF"]
+"alembic_views/**" = ["S608"]
+"scripts/**" = ["S608", "T20"]
+"evals/**" = ["T20"]
+
+[tool.pyright]
+include = ["app", "evals", "scripts", "tests", "alembic_suggestions", "alembic_views"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "strict"
+deprecateTypingAliases = true
+reportImplicitOverride = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+reportMissingTypeStubs = false
+reportUnknownArgumentType = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["."]
+reportPrivateUsage = false
+
+[tool.sqlfluff.core]
+dialect = "postgres"
+max_line_length = 128
+exclude_rules = [
+    "aliasing.table",  # tables are aliased without AS
+    "aliasing.expression",  # single-expression subqueries need no alias
+    "ambiguous.join",  # JOIN already means INNER JOIN
+    "ambiguous.column_count",  # set operations select whole views
+    "capitalisation.functions",  # would rename calls to our own functions
+    "layout.cte_newline",  # CTEs follow each other without blank lines
+    "layout.operators",  # || trails a line while AND leads it
+    "references.keywords",  # NocoDB owns the column names
+    "references.quoting",  # quoted names mirror NocoDB
+    "references.special_chars",  # NocoDB allows spaces in table and column names
+    "structure.column_order",  # column order is part of a view's contract
+    "structure.else_null",  # an explicit ELSE NULL is allowed
+    "structure.join_condition_order",  # style only
+]
+
+[tool.sqlfluff.rules.capitalisation.keywords]
+capitalisation_policy = "upper"
+
+[tool.sqlfluff.rules.capitalisation.identifiers]
+extended_capitalisation_policy = "lower"
+
+[tool.sqlfluff.rules.capitalisation.literals]
+capitalisation_policy = "upper"
+
+[tool.sqlfluff.rules.capitalisation.types]
+extended_capitalisation_policy = "upper"

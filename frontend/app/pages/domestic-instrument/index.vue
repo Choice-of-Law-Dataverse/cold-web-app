@@ -6,10 +6,9 @@
     :export-data="data"
   >
     <template #full-width>
-      <GradientTopBorder />
       <div class="w-full px-6 py-6">
         <EntityListFilters
-          v-model:jurisdiction="selectedJurisdiction"
+          v-model:jurisdiction="jurisdiction"
           :filters="['jurisdiction']"
           :count="data?.total"
           :loading="isFetching"
@@ -31,16 +30,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
 import EntityListFilters from "@/components/entity-list/EntityListFilters.vue";
 import EntityListTable, {
   type EntityListColumn,
 } from "@/components/entity-list/EntityListTable.vue";
-import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { useEntityList } from "@/composables/useEntityList";
+import { useEntityListState } from "@/composables/useEntityListState";
 import { formatDate, sanitizeCell } from "@/utils/format";
-import type { JurisdictionOption } from "@/types/analyzer";
 
 useSeoMeta({
   title: "Domestic Instruments — CoLD",
@@ -51,23 +49,11 @@ useSeoMeta({
     "National statutes and codifications governing choice of law in international commercial contracts, with their provisions and HCCH Principles compatibility.",
 });
 
-const page = ref(1);
-
-const selectedJurisdiction = ref<JurisdictionOption | undefined>(undefined);
-const orderBy = ref<string | undefined>(undefined);
-const orderDir = ref<"asc" | "desc" | undefined>(undefined);
-
-const jurisdictionCode = computed(
-  () => selectedJurisdiction.value?.coldId?.toUpperCase() || "",
-);
-
-watch(jurisdictionCode, () => {
-  page.value = 1;
-});
+const { page, jurisdiction, orderBy, orderDir } = useEntityListState();
 
 const { data, isLoading, isFetching } = useEntityList("domestic-instruments", {
   page,
-  jurisdiction: jurisdictionCode,
+  jurisdiction,
   orderBy,
   orderDir,
 });
@@ -83,13 +69,17 @@ const rows = computed(() =>
 
 const columns: EntityListColumn[] = [
   { key: "title", header: "Name", width: "60%", sortable: "titleInEnglish" },
-  { key: "abbreviation", header: "Abbreviation", sortable: true },
+  {
+    key: "abbreviation",
+    header: "Abbreviation",
+    sortable: true,
+    isHiddenOnPhones: true,
+  },
   {
     key: "date",
     header: "Date",
     width: "140px",
     sortable: true,
-    align: "right",
   },
 ];
 </script>

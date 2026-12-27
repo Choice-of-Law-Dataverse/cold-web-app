@@ -28,18 +28,18 @@ _PAGE_MARKER_RE = re.compile(
     r"|(?:page|p\.|pág\.?|página|seite|pagina)\s*\d{1,4}(?:\s*(?:/|of|de|von|di)\s*\d{1,4})?"
     r"|\d{1,4}\s*(?:/|of|de|von)\s*\d{1,4}"
     r"|(?:\.\s*){3,}\d{1,4})$",
-    re.I,
+    re.IGNORECASE,
 )
 _BARE_NUMBER_RE = re.compile(r"^\d{1,4}\.?$")
 FURNITURE_MIN_SPREAD = 0.25
 MIN_FURNITURE_LETTERS = 8
 _FOOTNOTE_RE = re.compile(r"^>\s*\d{1,3}\s+\S")
-_NUMBERED_BLOCK_RE = re.compile(r"^[-–—>#*\s\[]*(?:note:?\s*)?\d", re.I)
+_NUMBERED_BLOCK_RE = re.compile(r"^[-–—>#*\s\[]*(?:note:?\s*)?\d", re.IGNORECASE)
 _EMPHASIS_RE = re.compile(r"(?<![\w*])(?:\*{1,3}|_{1,2})(?=\S)|(?<=\S)(?:\*{1,3}|_{1,2})(?![\w*])")
-_SUPERSCRIPT_RE = re.compile(r"<sup>\s*([0-9]+)\s*</sup>", re.I)
-_LINE_BREAK_TAG_RE = re.compile(r"[ \t]*</?br\b[^>]*>[ \t]*", re.I)
-_HTML_TAG_RE = re.compile(r"</?(?:sup|sub|u|b|i|em|strong|span|mark)\b[^>]*>", re.I)
-_PICTURE_TEXT_RE = re.compile(r"<!--\s*Start of picture text\s*-->(.*?)<!--\s*End of picture text\s*-->", re.S)
+_SUPERSCRIPT_RE = re.compile(r"<sup>\s*([0-9]+)\s*</sup>", re.IGNORECASE)
+_LINE_BREAK_TAG_RE = re.compile(r"[ \t]*</?br\b[^>]*>[ \t]*", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"</?(?:sup|sub|u|b|i|em|strong|span|mark)\b[^>]*>", re.IGNORECASE)
+_PICTURE_TEXT_RE = re.compile(r"<!--\s*Start of picture text\s*-->(.*?)<!--\s*End of picture text\s*-->", re.DOTALL)
 _SPACE_BEFORE_PUNCTUATION_RE = re.compile(r"(?<=\w) +(?=[,;])")
 FURNITURE_SIMILARITY = 85
 _SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -369,6 +369,11 @@ class DocumentContext:
         self.headings = _detect_headings(self.paragraphs)
         self.normalized_paragraphs = [_normalize_search_text(paragraph) for paragraph in self.paragraphs]
 
+    @property
+    def built_semantic_index(self) -> SemanticIndex | None:
+        """The index if it has already been built, without triggering a build."""
+        return self._semantic_index
+
     async def get_semantic_index(self) -> SemanticIndex | None:
         """Build the request-scoped index once, sharing concurrent callers."""
         if self._semantic_index is not None:
@@ -384,7 +389,7 @@ class DocumentContext:
 
         try:
             self._semantic_index = await task
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.semantic_unavailable_reason = type(exc).__name__
             logger.warning("Semantic retrieval unavailable for draft %d: %s", self.draft_id, type(exc).__name__)
             return None
@@ -410,7 +415,7 @@ class DocumentContext:
                         raise ValueError("Embedding response count did not match query count")
                     for query, vector in zip(missing, response.vectors, strict=True):
                         self._semantic_query_cache[query.casefold()] = vector
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.semantic_unavailable_reason = type(exc).__name__
             logger.warning("Semantic query embedding unavailable for draft %d: %s", self.draft_id, type(exc).__name__)
             return {}

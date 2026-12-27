@@ -2,6 +2,7 @@ import { computed, ref, type Ref, type MaybeRefOrGetter } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import type createClient from "openapi-fetch";
 import { useApiClient } from "@/composables/useApiClient";
+import { toApiError } from "@/utils/apiError";
 import type {
   JurisdictionWithAnswerCoverage,
   JurisdictionCount,
@@ -56,7 +57,7 @@ async function fetchAndProcessJurisdictions(
   const { data, error } = await client.GET(
     "/statistics/jurisdictions-with-answer-percentage",
   );
-  if (error) throw error;
+  if (error) throw toApiError(error, "Failed to load jurisdictions");
 
   const jurisdictions = (data as JurisdictionWithAnswerCoverage[])
     .filter((record) => record.irrelevant !== true)
@@ -215,7 +216,7 @@ async function fetchCountByJurisdiction(
       },
     },
   );
-  if (error) throw error;
+  if (error) throw toApiError(error, "Failed to load jurisdiction counts");
   return data as JurisdictionCount[];
 }
 

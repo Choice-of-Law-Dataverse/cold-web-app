@@ -159,40 +159,20 @@ describe("getTableName", () => {
 });
 
 describe("searchCard configs", () => {
-  it("court-decision has searchCard with PDF config", () => {
-    const searchCard = entityRegistry["/court-decision"]!.searchCard!;
-    expect(searchCard.fields).toHaveLength(4);
-    expect(searchCard.fields[0]!.key).toBe("caseTitle");
-    expect(searchCard.pdf?.folderName).toBe("court-decisions");
+  it("court-decision falls back to the citation without a case title", () => {
+    const { title, pdf } = entityRegistry["/court-decision"]!.searchCard!;
+    expect(title!({ caseTitle: "A v B", caseCitation: "Case 123" })).toBe(
+      "A v B",
+    );
+    expect(title!({ caseTitle: "Not found", caseCitation: "Case 123" })).toBe(
+      "Case 123",
+    );
+    expect(pdf?.folderName).toBe("court-decisions");
   });
 
-  it("court-decision caseTitle fallback returns caseCitation", () => {
-    const field = entityRegistry["/court-decision"]!.searchCard!.fields[0]!;
-    expect(typeof field.fallback).toBe("function");
-    const fallback = field.fallback as (
-      data: Record<string, unknown>,
-    ) => string;
-    expect(fallback({ caseCitation: "Case 123" })).toBe("Case 123");
-    expect(fallback({ caseCitation: "" })).toBe("");
-  });
-
-  it("question has searchCard without PDF config", () => {
-    const searchCard = entityRegistry["/question"]!.searchCard!;
-    expect(searchCard.fields).toHaveLength(3);
-    expect(searchCard.pdf).toBeUndefined();
-  });
-
-  it("literature has searchCard with inlineImage on title", () => {
-    const titleField = entityRegistry["/literature"]!.searchCard!.fields[0]!;
-    expect(titleField.key).toBe("title");
-    expect(titleField.inlineImage).toBeDefined();
-    expect(titleField.inlineImage?.dataKey).toBe("openAccess");
-  });
-
-  it("literature includes both publicationTitle and publisher (hidden when empty)", () => {
-    const fields = entityRegistry["/literature"]!.searchCard!.fields;
-    expect(fields.find((f) => f.key === "publicationTitle")).toBeDefined();
-    expect(fields.find((f) => f.key === "publisher")).toBeDefined();
+  it("questions and HCCH answers show their answer", () => {
+    expect(entityRegistry["/question"]!.searchCard!.answer).toBe("answer");
+    expect(entityRegistry["/hcch-answer"]!.searchCard!.answer).toBe("position");
   });
 
   it("literature has no processData (themes pass through directly)", () => {
@@ -210,17 +190,6 @@ describe("searchCard configs", () => {
     expect(processed.themes).toBe("Theme A, Theme B");
   });
 
-  it("all entities with searchCard have at least one field", () => {
-    for (const [basePath, config] of Object.entries(entityRegistry)) {
-      if (config.searchCard) {
-        expect(
-          config.searchCard.fields.length,
-          `${basePath} should have at least one search card field`,
-        ).toBeGreaterThan(0);
-      }
-    }
-  });
-
   it("entities appearing in search results have searchCard defined", () => {
     const searchableTables = [
       "Court Decisions",
@@ -231,6 +200,7 @@ describe("searchCard configs", () => {
       "International Instruments",
       "Arbitral Awards",
       "Arbitral Rules",
+      "HCCH Answers",
     ];
     for (const table of searchableTables) {
       const config = getEntityConfigByTable(table);

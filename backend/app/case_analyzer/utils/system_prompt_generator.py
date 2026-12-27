@@ -17,7 +17,7 @@ def load_jurisdiction_summaries() -> dict[str, str]:
             logger.warning("jurisdictions.csv not found at %s", csv_path)
             return {}
 
-        jurisdiction_summaries = {}
+        jurisdiction_summaries: dict[str, str] = {}
 
         with open(csv_path, encoding="utf-8") as csvfile:
             reader = csv.DictReader(csvfile)
@@ -31,7 +31,7 @@ def load_jurisdiction_summaries() -> dict[str, str]:
         return jurisdiction_summaries
 
     except Exception as e:
-        logger.error("Error loading jurisdiction summaries: %s", e)
+        logger.exception("Error loading jurisdiction summaries: %s", e)
         return {}
 
 

@@ -6,7 +6,6 @@
     :export-data="data"
   >
     <template #full-width>
-      <GradientTopBorder />
       <div class="w-full px-6 py-6">
         <EntityListTable
           v-model:page="page"
@@ -24,13 +23,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import BaseDetailLayout from "@/components/layout/BaseDetailLayout.vue";
 import EntityListTable, {
   type EntityListColumn,
 } from "@/components/entity-list/EntityListTable.vue";
-import GradientTopBorder from "@/components/ui/GradientTopBorder.vue";
 import { useEntityList } from "@/composables/useEntityList";
+import { useEntityListState } from "@/composables/useEntityListState";
 import { sanitizeCell } from "@/utils/format";
 
 useSeoMeta({
@@ -42,9 +41,7 @@ useSeoMeta({
     "Arbitral institutions indexed in the Choice of Law Dataverse, linked to their arbitration rules and the awards rendered under them.",
 });
 
-const page = ref(1);
-const orderBy = ref<string | undefined>(undefined);
-const orderDir = ref<"asc" | "desc" | undefined>(undefined);
+const { page, orderBy, orderDir } = useEntityListState();
 
 const { data, isLoading, isFetching } = useEntityList("arbitral-institutions", {
   page,

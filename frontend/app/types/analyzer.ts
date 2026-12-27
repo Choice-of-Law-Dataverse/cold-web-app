@@ -19,6 +19,7 @@ export interface JurisdictionOption {
 
 export interface EditedAnalysisValues {
   caseCitation: string;
+  decisionDate: string;
   jurisdiction: string;
   choiceOfLawSections: string;
   themes: string;
@@ -91,6 +92,17 @@ export const ANALYZER_FIELD_MAP: Record<
     keys: ["case_citation_edited", "case_citation"],
     nestedKeys: ["case_citation"],
   },
+  decisionDate: {
+    label: "Decision Date",
+    keys: [
+      "decision_date_edited",
+      "date_of_judgment_edited",
+      "date_edited",
+      "decision_date",
+      "date_of_judgment",
+      "date",
+    ],
+  },
   jurisdiction: {
     label: "Jurisdiction",
     keys: ["jurisdiction_edited", "jurisdiction"],
@@ -98,12 +110,12 @@ export const ANALYZER_FIELD_MAP: Record<
   },
   choiceOfLawSections: {
     label: "Choice of Law Sections",
-    keys: ["col_sections_edited", "col_sections"],
+    keys: ["col_sections_edited", "col_sections", "col_extraction"],
     nestedKeys: ["col_sections"],
   },
   themes: {
     label: "Themes",
-    keys: ["themes_edited", "themes"],
+    keys: ["themes_edited", "themes", "theme_classification"],
     nestedKeys: ["themes"],
     joinWith: ", ",
   },
@@ -148,7 +160,7 @@ export const ANALYZER_FIELD_MAP: Record<
 /**
  * The analysis step that produces each form field, and the key holding the
  * field's value in that step's result. The jurisdiction field comes from
- * jurisdiction detection instead.
+ * jurisdiction detection instead, and the user enters the decision date.
  */
 export const ANALYZER_FIELD_SOURCES = {
   caseCitation: { step: "case_citation", key: "case_citation" },
@@ -165,7 +177,7 @@ export const ANALYZER_FIELD_SOURCES = {
     key: "dissenting_opinions",
   },
 } as const satisfies Record<
-  Exclude<keyof EditedAnalysisValues, "jurisdiction">,
+  Exclude<keyof EditedAnalysisValues, "jurisdiction" | "decisionDate">,
   { step: string; key: string }
 >;
 
@@ -183,6 +195,7 @@ export const ANALYSIS_STEP_KEYS = ANALYZER_RESULT_FIELDS.map(
 export function emptyAnalyzerValues(): EditedAnalysisValues {
   return {
     caseCitation: "",
+    decisionDate: "",
     jurisdiction: "",
     choiceOfLawSections: "",
     themes: "",

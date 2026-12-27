@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.0"
+    "version": "1.4.4"
   },
   "paths": {
     "/search/": {
@@ -560,68 +560,11 @@
         }
       }
     },
-    "/ai/classify_query": {
-      "get": {
-        "tags": ["AI"],
-        "summary": "Classify a free-text user query into a predefined category",
-        "description": "Maps a free-text question to the most relevant predefined CoLD thematic category (e.g. 'Party autonomy (concept)', 'Mandatory rules', 'Renvoi'). Uses an LLM under the hood. The returned string can be fed back into the search endpoint's `themes` filter to retrieve matching records.",
-        "operationId": "classify_query_get_api_v1_ai_classify_query_get",
-        "parameters": [
-          {
-            "name": "query",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Free-text query to classify, e.g. 'How do courts treat party autonomy?'",
-              "title": "Query"
-            },
-            "description": "Free-text query to classify, e.g. 'How do courts treat party autonomy?'"
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "title": "X-Api-Key"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The matched CoLD category as a plain string.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "string",
-                  "title": "Response Classify Query Get Api V1 Ai Classify Query Get"
-                },
-                "example": "Party autonomy (concept)"
-              }
-            }
-          },
-          "502": {
-            "description": "The upstream AI service returned an error or timed out."
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/case-analyzer/upload": {
       "post": {
         "tags": ["Case Analyzer"],
         "summary": "Upload a court decision PDF for initial processing",
-        "description": "Upload a PDF court decision (base64-encoded or as an Azure blob URL). The system will:\n\n1. **Upload to storage** \u2014 decode and persist the PDF in Azure Blob Storage\n2. **Validate text extraction** \u2014 confirm the PDF parses to machine-readable text\n3. **Save draft** \u2014 persist the draft in the database for subsequent analysis\n\nReturns a **Server-Sent Events (SSE)** stream with progress updates and periodic heartbeats. The final event contains the `draft_id`. Jurisdiction detection runs during `/analyze` in parallel with the choice-of-law section extraction. Maximum PDF size: 50 MB. Requires authentication.",
+        "description": "Upload a PDF court decision as a base64-encoded data URL. The system will:\n\n1. **Upload to storage** \u2014 decode and persist the PDF in Azure Blob Storage\n2. **Validate text extraction** \u2014 confirm the PDF parses to machine-readable text\n3. **Save draft** \u2014 persist the draft in the database for subsequent analysis\n\nReturns a **Server-Sent Events (SSE)** stream with progress updates and periodic heartbeats. The final event contains the `draft_id`. Jurisdiction detection runs during `/analyze` in parallel with the choice-of-law section extraction. Maximum PDF size: 50 MB. Requires authentication.",
         "operationId": "upload_document_api_v1_case_analyzer_upload_post",
         "parameters": [
           {
@@ -1877,7 +1820,7 @@
       "get": {
         "tags": ["Suggestions"],
         "summary": "Get specific suggestion details",
-        "description": "Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation.",
+        "description": "Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation. Opening an undecided case analysis also starts NocoDB, which its moderation needs.",
         "operationId": "get_suggestion_detail_api_v1_suggestions__category___suggestion_id__get",
         "parameters": [
           {
@@ -2051,6 +1994,545 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/court-decisions/search": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Find live court decisions by title, citation, or CoLD ID",
+        "operationId": "find_decisions_for_moderation_api_v1_suggestions_case_analyzer_court_decisions_search_get",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Query"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 5,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtDecisionMatches"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/pdf": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Open the PDF a case analysis was made from",
+        "description": "Returns the submitted PDF, to check an analysis against it. Returns 404 when the suggestion does not exist or has no PDF. Requires editor or admin role.",
+        "operationId": "open_submitted_pdf_api_v1_suggestions_case_analyzer__suggestion_id__pdf_get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/same-date-decisions": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Find live court decisions with the jurisdiction and judgment date of a case analysis",
+        "description": "Suggests existing court decisions that may be the analyzed one, however they are cited. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.",
+        "operationId": "find_same_date_decisions_api_v1_suggestions_case_analyzer__suggestion_id__same_date_decisions_get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SameDateDecisionsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
+      "post": {
+        "tags": ["Suggestions"],
+        "summary": "Record the verified outcome of an interrupted update",
+        "operationId": "reconcile_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_post",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileCourtDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/court-decisions": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Preview the court decision a case analysis would create",
+        "description": "Returns every field that approving a case analysis as a new court decision can publish, with its value. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.",
+        "operationId": "preview_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewCourtDecisionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Suggestions"],
+        "summary": "Create a court decision from chosen fields of a case analysis",
+        "description": "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.",
+        "operationId": "create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourtDecisionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/court-decisions/{cold_id}": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Compare a case analysis with an existing court decision",
+        "description": "Returns the fields in which a case analysis differs from an existing court decision, with the current and the proposed value of each. Changes nothing. Returns 404 when the suggestion or the court decision does not exist. Requires editor or admin role.",
+        "operationId": "compare_with_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "cold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cold Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtDecisionComparisonResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Suggestions"],
+        "summary": "Update an existing court decision from a case analysis",
+        "description": "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.",
+        "operationId": "update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "cold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cold Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourtDecisionUpdateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2399,7 +2881,13 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Root Api V1 Get"
+                }
               }
             }
           }
@@ -5327,6 +5815,58 @@
         "required": ["draftId"],
         "title": "ConfirmAnalysisRequest"
       },
+      "CourtDecisionComparisonResponse": {
+        "properties": {
+          "coldId": {
+            "type": "string",
+            "description": "CoLD ID of the court decision (e.g. 'CD-AUS-1167')."
+          },
+          "caseCitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Citation of the court decision."
+          },
+          "version": {
+            "type": "string",
+            "description": "State of the record and proposal compared. Send it back with the update."
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionFieldChange"
+            },
+            "type": "array",
+            "description": "Fields in which the analysis differs from the record."
+          }
+        },
+        "type": "object",
+        "required": ["coldId", "caseCitation", "version", "changes"],
+        "title": "CourtDecisionComparisonResponse"
+      },
+      "CourtDecisionCreateRequest": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Fields to publish, from the preview's `fields`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The preview's `version`."
+          }
+        },
+        "type": "object",
+        "required": ["fields", "version"],
+        "title": "CourtDecisionCreateRequest"
+      },
       "CourtDecisionDetail": {
         "properties": {
           "coldId": {
@@ -5614,6 +6154,88 @@
         "type": "object",
         "required": ["id", "sourceTable"],
         "title": "CourtDecisionDetail"
+      },
+      "CourtDecisionFieldChange": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)')."
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value the record has now, or null when it is empty."
+          },
+          "proposed": {
+            "type": "string",
+            "description": "Value the record gets when this field is chosen. Parts of the Court's Position that are not chosen stay as they are."
+          }
+        },
+        "type": "object",
+        "required": ["field", "current", "proposed"],
+        "title": "CourtDecisionFieldChange"
+      },
+      "CourtDecisionMatch": {
+        "properties": {
+          "coldId": {
+            "type": "string"
+          },
+          "caseCitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caseTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": ["coldId", "caseCitation", "caseTitle", "date"],
+        "title": "CourtDecisionMatch"
+      },
+      "CourtDecisionMatches": {
+        "properties": {
+          "totalMatches": {
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionMatch"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": ["totalMatches", "results"],
+        "title": "CourtDecisionMatches"
       },
       "CourtDecisionRecord": {
         "properties": {
@@ -6586,6 +7208,25 @@
           "submitter_comments": "Spotted a typo in the abstract.",
           "submitter_email": "user@example.com"
         }
+      },
+      "CourtDecisionUpdateRequest": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Fields to write, from the comparison's `changes`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The comparison's `version`."
+          }
+        },
+        "type": "object",
+        "required": ["fields", "version"],
+        "title": "CourtDecisionUpdateRequest"
       },
       "DetailBase": {
         "properties": {
@@ -12584,6 +13225,61 @@
         "required": ["category", "label", "pendingCount"],
         "title": "ModerationSummaryItem"
       },
+      "NewCourtDecisionField": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Field name, as shown in NocoDB (e.g. 'Abstract'), or a part of the Court's Position (e.g. 'Court's Position (Obiter Dicta)')."
+          },
+          "value": {
+            "type": "string",
+            "description": "Value the new court decision gets when this field is chosen."
+          }
+        },
+        "type": "object",
+        "required": ["field", "value"],
+        "title": "NewCourtDecisionField"
+      },
+      "NewCourtDecisionResponse": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "State of the analysis. Send it back when creating the court decision."
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/NewCourtDecisionField"
+            },
+            "type": "array",
+            "description": "Everything the analysis can publish."
+          }
+        },
+        "type": "object",
+        "required": ["version", "fields"],
+        "title": "NewCourtDecisionResponse"
+      },
+      "PendingCourtDecisionUpdate": {
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "integer"
+          },
+          "coldId": {
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionFieldChange"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": ["operationId", "recordId", "coldId", "changes"],
+        "title": "PendingCourtDecisionUpdate"
+      },
       "PendingSuggestionItem": {
         "properties": {
           "id": {
@@ -13112,6 +13808,24 @@
         },
         "type": "object",
         "title": "QuestionSearchResult"
+      },
+      "ReconcileCourtDecisionRequest": {
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "savedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Fields verified in NocoDB. Send an empty list if none were saved."
+          }
+        },
+        "type": "object",
+        "required": ["operationId", "savedFields"],
+        "title": "ReconcileCourtDecisionRequest"
       },
       "RecordBase": {
         "properties": {
@@ -14293,6 +15007,42 @@
         "type": "object",
         "title": "RegionalLegalProvisionSearchResult"
       },
+      "SameDateDecisionsResponse": {
+        "properties": {
+          "jurisdiction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jurisdiction looked up, or null when CoLD does not know it."
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Judgment date looked up (dd.mm.yyyy), or null without a full day."
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionMatch"
+            },
+            "type": "array",
+            "description": "Decisions of that day, then those with only its year. Empty when either value is null."
+          }
+        },
+        "type": "object",
+        "required": ["jurisdiction", "date", "results"],
+        "title": "SameDateDecisionsResponse"
+      },
       "SearchResultBase": {
         "properties": {
           "coldId": {
@@ -14890,7 +15640,8 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "Result status (e.g. 'success', 'ok')."
+            "enum": ["success", "partial", "pending", "ok"],
+            "description": "Result status: 'partial' when something may be missing from a saved record, 'pending' when a suggestion is back in review."
           },
           "message": {
             "type": "string",
@@ -14950,11 +15701,42 @@
           "id": {
             "type": "integer"
           },
+          "pendingCourtDecision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingCourtDecisionUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submittedPdfName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the PDF a case analysis was made from, or null when it has none."
+          },
           "createdAt": {
             "anyOf": [
               {
                 "type": "string",
                 "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caseCitation": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -15122,7 +15904,8 @@
           },
           "blobUrl": {
             "type": "string",
-            "description": "Azure Blob Storage URL of the uploaded PDF"
+            "pattern": "^data:application/pdf;base64,",
+            "description": "The PDF itself as a base64 data URL (`data:application/pdf;base64,...`)"
           }
         },
         "type": "object",
@@ -15192,6 +15975,10 @@
           },
           "type": {
             "type": "string"
+          },
+          "input": {},
+          "ctx": {
+            "type": "object"
           }
         },
         "type": "object",
@@ -15212,10 +15999,6 @@
     {
       "name": "Statistics",
       "description": "Aggregate metrics: record counts per entity type, jurisdiction-level answer coverage percentages, and per-table jurisdiction breakdowns."
-    },
-    {
-      "name": "AI",
-      "description": "AI-powered helpers. Currently exposes a query classifier that maps free-text questions to predefined CoLD thematic categories."
     },
     {
       "name": "Case Analyzer",

@@ -27,6 +27,11 @@ export function extractStringFromPayload(
   return undefined;
 }
 
+/**
+ * Returns the text of a stored analyzer value, or undefined when it has none.
+ * An object that has one of `preferredNestedKeys` but no text there is an empty
+ * result, such as a decision that cites no provisions.
+ */
 export function coerceValueToString(
   value: unknown,
   preferredNestedKeys: string[] = [],
@@ -68,6 +73,9 @@ export function coerceValueToString(
         );
         if (result) return result;
       }
+    }
+    if (preferredNestedKeys.some((key) => key in obj)) {
+      return undefined;
     }
     const fallbackKeys = [
       "text",
@@ -137,7 +145,7 @@ export function parseRawAnalyzerSnapshot(
     }
   }
   if (typeof raw === "object") {
-    return raw as StoredAnalyzerSnapshot;
+    return raw;
   }
   return null;
 }
@@ -221,6 +229,7 @@ export function buildCaseAnalyzerPayload(
 ): CaseAnalyzerSuggestionPayload {
   const payload: CaseAnalyzerSuggestionPayload = {
     case_citation: sanitizeAnalyzerField(editedPayload.caseCitation),
+    decision_date: sanitizeAnalyzerField(editedPayload.decisionDate),
     jurisdiction: sanitizeAnalyzerField(editedPayload.jurisdiction),
     choice_of_law_sections: sanitizeAnalyzerField(
       editedPayload.choiceOfLawSections,
@@ -264,7 +273,7 @@ export function extractErrorMessage(err: unknown): string | null {
   if (err && typeof err === "object") {
     const data = (err as { data?: { detail?: unknown } }).data;
     if (data && typeof data === "object" && "detail" in data) {
-      const detail = (data as { detail?: unknown }).detail;
+      const detail = data.detail;
       if (typeof detail === "string") {
         return detail;
       }

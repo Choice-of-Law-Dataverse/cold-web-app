@@ -31,12 +31,12 @@ def test_get_entity_detail_integration():
         result = search_service.get_entity_detail(table, cold_id)
 
         if result is None:
-            logger.debug(f"No record found for {table} / {cold_id} (might be expected)")
+            logger.debug("No record found for %s / %s (might be expected)", table, cold_id)
         else:
-            logger.debug(f"Found {result.get('source_table')} id={result.get('id')}")
+            logger.debug("Found %s id=%s", result.get("source_table"), result.get("id"))
             relations = result.get("relations", {})
             non_empty = {k: len(v) for k, v in relations.items() if v}
-            logger.debug(f"Relations: {non_empty}")
+            logger.debug("Relations: %s", non_empty)
 
 
 def test_entity_detail_structure():

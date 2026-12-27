@@ -1,12 +1,8 @@
 <template>
-  <div
-    v-show="!hidden"
-    class="search-container"
-    :class="{ expanded: isExpanded }"
-  >
+  <div class="search-container" :class="{ expanded: isExpanded }">
     <div class="search-input-row">
       <button
-        v-if="isMobile && !isExpanded"
+        v-if="!isExpanded"
         class="collapsed-search-icon"
         type="button"
         aria-label="Open search"
@@ -16,7 +12,6 @@
         <span class="iconify i-material-symbols:search" aria-hidden="true" />
       </button>
       <UInput
-        v-show="!isMobile || isExpanded"
         ref="searchInput"
         :model-value="searchText"
         size="xl"
@@ -30,7 +25,10 @@
             : undefined
         "
         class="placeholder-purple search-input w-full font-semibold"
-        :class="{ 'search-input-scrolled': isScrolled }"
+        :class="{
+          'search-input-scrolled': isScrolled,
+          'max-sm:hidden': !isExpanded,
+        }"
         placeholder="Search"
         autocomplete="off"
         :ui="{
@@ -109,21 +107,17 @@
 
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, onUnmounted } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { useRouter, useRoute, type LocationQueryRaw } from "vue-router";
 import { useJurisdictionLookup } from "@/composables/useJurisdictions";
 
 interface Props {
   searchText?: string;
-  isMobile?: boolean;
   isScrolled?: boolean;
-  hidden?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   searchText: "",
-  isMobile: false,
   isScrolled: false,
-  hidden: false,
 });
 
 const emit = defineEmits<{
@@ -177,6 +171,11 @@ function updateSuggestions() {
   activeSuggestionIndex.value = -1;
 }
 
+/** A search keeps its own filters, but not those of the page it starts from. */
+function currentSearchQuery(): LocationQueryRaw {
+  return route.path === "/search" ? { ...route.query } : {};
+}
+
 function handleSuggestionClick(selected: string): void {
   const record = jurisdictionLookup.findJurisdictionByName?.(selected);
   const keywords = record
@@ -202,19 +201,19 @@ function handleSuggestionClick(selected: string): void {
   showSuggestions.value = false;
   emit("update:isExpanded", false);
 
-  const query = { ...route.query };
+  const query = currentSearchQuery();
   if (newSearchText.trim()) {
     query.q = newSearchText.trim();
   } else {
     delete query.q;
   }
   query.jurisdiction = selected;
-  router.push({
+  void router.push({
     name: "search",
     query,
   });
 
-  nextTick().then(() => {
+  void nextTick().then(() => {
     const inputEl = searchInput.value?.$el.querySelector("input");
     if (inputEl) {
       inputEl.blur();
@@ -261,7 +260,7 @@ function handleEnterKey(): void {
 }
 
 function emitSearch() {
-  const query = { ...route.query };
+  const query = currentSearchQuery();
 
   if (props.searchText.trim()) {
     query.q = props.searchText.trim();
@@ -269,12 +268,12 @@ function emitSearch() {
     delete query.q;
   }
 
-  router.push({
+  void router.push({
     name: "search",
     query,
   });
   collapseSearch();
-  nextTick().then(() => {
+  void nextTick().then(() => {
     const inputEl = searchInput.value?.$el.querySelector("input");
     if (inputEl) {
       inputEl.blur();
@@ -290,13 +289,11 @@ function expandSearch() {
 }
 
 function handleSearchIconClick() {
-  if (props.isMobile && !isExpanded.value) {
-    expandSearch();
-    nextTick(() => {
-      const inputEl = searchInput.value?.$el.querySelector("input");
-      if (inputEl) inputEl.focus();
-    });
-  }
+  expandSearch();
+  void nextTick(() => {
+    const inputEl = searchInput.value?.$el.querySelector("input");
+    if (inputEl) inputEl.focus();
+  });
 }
 
 function collapseSearch() {
@@ -330,7 +327,7 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
   ) {
     e.preventDefault();
     expandSearch();
-    nextTick(() => {
+    void nextTick(() => {
       const inputEl = searchInput.value?.$el.querySelector("input");
       if (inputEl) {
         inputEl.focus();

@@ -9,6 +9,19 @@ IMPORTANT: Only a production database exists — there is no dev or staging envi
 - Never run or create database migrations; leave them to the developer.
 - Never perform destructive database operations.
 
+## Reading Live Data
+
+To look up a record or test logic against real data, use what CoLD publishes for agents. Do not
+query the database or scrape HTML pages.
+
+- **One page**: append `.md` to its URL, such as `https://cold.global/court-decision/CD-BRA-172.md`.
+- **Many records**: call the public API, such as
+  `https://api.cold.global/api/v1/entities/court-decisions?page=1&page_size=250`. Test matching,
+  search or parsing changes on every published record this way before relying on invented examples.
+- **Everything else**: `https://cold.global/llms.txt` lists the endpoints and the MCP server.
+
+Submissions awaiting moderation are not public; ask the developer for those values.
+
 ## Scoped Rules
 
 Conventions live in `.claude/rules/`, `frontend/.claude/rules/` and `backend/.claude/rules/`. Claude

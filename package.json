@@ -12,6 +12,9 @@
     "setup:api": "make -C backend sync",
     "dev:web": "pnpm --dir frontend run dev",
     "dev:api": "make -C backend dev",
+    "dev:sample:api": "docker compose -f scripts/local-db/compose.yaml up --wait && bash scripts/local-db/start-api.sh",
+    "dev:sample:web": "pnpm run dev:web --dotenv ../scripts/local-db/.env.blueprint",
+    "dev:sample:stop": "docker compose -f scripts/local-db/compose.yaml down",
     "build:web": "pnpm --dir frontend run build",
     "check": "pnpm run format && pnpm run check:web && pnpm run check:api",
     "check:web": "pnpm --dir frontend run check",
@@ -30,20 +33,21 @@
   },
   "devDependencies": {
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
-    "prettier": "^3.9.10"
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3"
   },
   "lint-staged": {
     "frontend/**/*.{js,mjs,cjs,ts,vue}": [
       "pnpm --dir frontend exec prettier --log-level warn --write",
-      "pnpm --dir frontend exec eslint --fix --quiet --no-warn-ignored"
+      "pnpm --dir frontend exec eslint --fix --max-warnings 0 --no-warn-ignored"
     ],
     "frontend/**/*.{json,jsonc,css,md,yml,yaml}": [
       "pnpm --dir frontend exec prettier --log-level warn --write"
     ],
     "backend/**/*.py": [
       "uv run --directory backend ruff format --force-exclude",
-      "uv run --directory backend ruff check --fix --force-exclude"
+      "uv run --directory backend ruff check --fix --force-exclude",
+      "uv run --directory backend python scripts/format_migration_sql.py"
     ],
     "./*.{json,md,yml,yaml}": [
       "prettier --log-level warn --write"

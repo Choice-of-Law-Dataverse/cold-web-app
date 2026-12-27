@@ -11,5 +11,3 @@ cd frontend && pnpm run generate:api
 ```
 
 Requires backend Python environment to be set up locally.
-
-Deploy gate: the frontend deploy workflow verifies committed types match the production API. If they diverge, either deploy backend first or regenerate types against current prod API.

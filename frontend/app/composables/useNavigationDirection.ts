@@ -5,6 +5,10 @@ export type NavigationDirection = "forward" | "back" | "none";
 const direction = ref<NavigationDirection>("none");
 const currentPosition = ref(0);
 
+function readHistoryState(): { position?: number } {
+  return (history.state ?? {}) as { position?: number };
+}
+
 /**
  * Composable for detecting navigation direction (forward vs back).
  * This enables direction-aware page transitions for better UX,
@@ -29,13 +33,13 @@ export function initNavigationDirection() {
   const router = useRouter();
 
   const getHistoryPosition = (): number => {
-    return (history.state?.position as number) ?? 0;
+    return readHistoryState().position ?? 0;
   };
 
   currentPosition.value = getHistoryPosition();
 
-  if (history.state?.position === undefined) {
-    const newState = { ...history.state, position: currentPosition.value };
+  if (readHistoryState().position === undefined) {
+    const newState = { ...readHistoryState(), position: currentPosition.value };
     history.replaceState(newState, "");
   }
 
@@ -58,9 +62,9 @@ export function initNavigationDirection() {
 
     const newPosition = getHistoryPosition();
 
-    if (history.state?.position === undefined) {
+    if (readHistoryState().position === undefined) {
       const nextPosition = currentPosition.value + 1;
-      const newState = { ...history.state, position: nextPosition };
+      const newState = { ...readHistoryState(), position: nextPosition };
       history.replaceState(newState, "");
       currentPosition.value = nextPosition;
     } else {

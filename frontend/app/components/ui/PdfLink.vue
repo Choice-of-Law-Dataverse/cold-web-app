@@ -7,11 +7,10 @@
       color="primary"
       size="xs"
       icon="i-material-symbols:picture-as-pdf-outline"
-      trailing-icon="i-material-symbols:picture-as-pdf-outline"
-      aria-label="Download PDF for record"
+      :aria-label="label ? undefined : 'Download PDF for record'"
       @click.stop
     >
-      PDF
+      {{ label || "PDF" }}
     </UButton>
   </div>
 </template>
@@ -31,6 +30,7 @@ const props = defineProps<{
   folderName?: string;
   url?: string | null;
   pdfField?: unknown;
+  label?: string;
 }>();
 
 const pdfUrl = computed(() => {

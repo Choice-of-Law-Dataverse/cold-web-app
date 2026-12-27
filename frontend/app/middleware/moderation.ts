@@ -10,14 +10,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
     );
   }
 
-  const roles = session.value[AUTH0_ROLES_CLAIM] || [];
+  const roles: unknown = session.value[AUTH0_ROLES_CLAIM];
 
   const hasRequiredRole =
     Array.isArray(roles) &&
-    roles.some((role) =>
-      MODERATOR_ROLES.includes(
-        role.toLowerCase() as (typeof MODERATOR_ROLES)[number],
-      ),
+    roles.some(
+      (role) =>
+        typeof role === "string" &&
+        MODERATOR_ROLES.some((allowed) => allowed === role.toLowerCase()),
     );
 
   if (!hasRequiredRole) {

@@ -1,0 +1,264 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { computed, defineComponent, ref } from "vue";
+
+const api = vi.hoisted(() => ({
+  getSuggestionDetail: vi.fn(),
+  approveSuggestion: vi.fn(),
+  previewCourtDecision: vi.fn(),
+  createCourtDecision: vi.fn(),
+  rejectSuggestion: vi.fn(),
+  deleteSuggestion: vi.fn(),
+  findCourtDecisions: vi.fn(),
+  findSameDateDecisions: vi.fn(),
+  compareWithCourtDecision: vi.fn(),
+  updateCourtDecision: vi.fn(),
+  reconcileCourtDecision: vi.fn(),
+}));
+const toast = vi.hoisted(() => ({ add: vi.fn() }));
+
+vi.mock("@/composables/useModerationApi", () => ({
+  useModerationApi: () => api,
+}));
+vi.mock("@/composables/useEntityDrawer", () => ({
+  useEntityDrawer: () => ({ openDrawer: vi.fn() }),
+}));
+
+vi.stubGlobal("computed", computed);
+vi.stubGlobal("ref", ref);
+vi.stubGlobal("definePageMeta", () => {});
+vi.stubGlobal("useRoute", () => ({
+  params: { category: "case-analyzer", id: "1" },
+}));
+vi.stubGlobal("useToast", () => toast);
+vi.stubGlobal("navigateTo", vi.fn());
+vi.stubGlobal(
+  "useAsyncData",
+  async (_key: string, load: () => Promise<unknown>) => {
+    const data = ref<unknown>();
+    const refresh = async () => {
+      data.value = await load();
+    };
+    await refresh();
+    return { data, refresh, pending: ref(false), error: ref(null) };
+  },
+);
+
+const ANALYSIS = {
+  id: 1,
+  moderationStatus: "pending",
+  payload: { case_citation: "Home Ice Cream" },
+};
+const CHANGES = [{ field: "Abstract", current: null, proposed: "New" }];
+const INTERRUPTED = {
+  ...ANALYSIS,
+  pendingCourtDecision: {
+    operationId: "op",
+    recordId: 12,
+    coldId: "CD-AUS-12",
+    changes: CHANGES,
+  },
+};
+
+const slotStub = { template: "<div><slot /></div>" };
+
+async function mountPage() {
+  const { default: Page } =
+    await import("@/pages/moderation/[category]/[id].vue");
+  const wrapper = mount(
+    defineComponent({
+      components: { Page },
+      template: "<Suspense><Page /></Suspense>",
+    }),
+    {
+      global: {
+        plugins: [
+          [
+            VueQueryPlugin,
+            {
+              queryClient: new QueryClient({
+                defaultOptions: { queries: { retry: false } },
+              }),
+            },
+          ],
+        ],
+        stubs: {
+          NuxtLink: slotStub,
+          UIcon: true,
+          UBadge: slotStub,
+          UCard: {
+            template:
+              "<div><slot name='header' /><slot /><slot name='footer' /></div>",
+          },
+          DetailRow: slotStub,
+          GradientTopBorder: true,
+          UInput: {
+            props: ["modelValue"],
+            template: "<input data-testid='search' :value='modelValue' />",
+          },
+          UButton: {
+            props: ["disabled", "loading"],
+            template: "<button :disabled='disabled'><slot /></button>",
+          },
+          UAlert: { props: ["title"], template: "<div>{{ title }}</div>" },
+          UModal: {
+            props: ["open"],
+            template:
+              "<div v-if='open' role='dialog'><slot name='content' /></div>",
+          },
+        },
+      },
+    },
+  );
+  await flushPromises();
+  const button = (label: string) =>
+    wrapper.findAll("button").find((entry) => entry.text().includes(label))!;
+  const click = async (label: string) => {
+    await button(label).trigger("click");
+    await flushPromises();
+  };
+  return { wrapper, button, click };
+}
+
+describe("case analysis moderation page", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.getSuggestionDetail.mockResolvedValue(ANALYSIS);
+    api.findCourtDecisions.mockResolvedValue({
+      totalMatches: 1,
+      results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
+    });
+    api.previewCourtDecision.mockResolvedValue({
+      version: "p1",
+      fields: [
+        { field: "Abstract", value: "New" },
+        { field: "Quote", value: "Generated quote" },
+      ],
+    });
+    api.compareWithCourtDecision.mockResolvedValue({
+      coldId: "CD-AUS-12",
+      version: "v1",
+      changes: CHANGES,
+    });
+  });
+
+  it("returns to an unlocked review after an interrupted update", async () => {
+    const { wrapper, button, click } = await mountPage();
+    await wrapper.get(".match").trigger("click");
+    await flushPromises();
+    api.updateCourtDecision.mockRejectedValue(new Error("Interrupted"));
+    api.getSuggestionDetail.mockResolvedValue(INTERRUPTED);
+    api.compareWithCourtDecision.mockReturnValue(new Promise(() => {}));
+
+    await click("Update CD-AUS-12");
+    expect(wrapper.text()).toContain("Check the Interrupted Update");
+
+    api.reconcileCourtDecision.mockResolvedValue({ message: "None saved" });
+    api.getSuggestionDetail.mockResolvedValue(ANALYSIS);
+    await wrapper.get("input:not([value])").setValue(true);
+    await click("Nothing Saved");
+
+    expect(wrapper.find("[role='dialog']").exists()).toBe(false);
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "None saved" }),
+    );
+    for (const label of ["None of these", "Reject", "Delete"]) {
+      expect(button(label).attributes("disabled")).toBeUndefined();
+    }
+    expect(wrapper.get(".match").attributes("disabled")).toBeUndefined();
+  });
+
+  it.each([
+    ["Create", api.createCourtDecision, ["None of these", "Create New"]],
+    ["Reject", api.rejectSuggestion, ["Reject"]],
+    ["Delete", api.deleteSuggestion, ["Delete"]],
+  ])(
+    "shows the interrupted update that blocked %s",
+    async (action, request, clicks) => {
+      const { wrapper, click } = await mountPage();
+      request.mockRejectedValue(new Error("Check the unfinished update"));
+      api.getSuggestionDetail.mockResolvedValue(INTERRUPTED);
+
+      for (const label of clicks) await click(label);
+      if (action === "Delete") {
+        const dialog = wrapper.get("[role='dialog']");
+        await dialog
+          .findAll("button")
+          .find((entry) => entry.text() === action)!
+          .trigger("click");
+        await flushPromises();
+      }
+
+      expect(request).toHaveBeenCalled();
+      expect(wrapper.text()).toContain("Check the Interrupted Update");
+    },
+  );
+
+  it.each([
+    ["success", false],
+    ["partial", true],
+  ])(
+    "warns after a %s save when something may be missing",
+    async (status, warns) => {
+      const { wrapper, click } = await mountPage();
+      api.createCourtDecision.mockResolvedValue({
+        status,
+        message: "Outcome of the save",
+      });
+
+      await click("None of these");
+      await click("Create New");
+
+      const dialog = wrapper.get("[role='dialog']");
+      expect(dialog.text()).toContain("Outcome of the save");
+      expect(dialog.text().includes("Something May Be Missing")).toBe(warns);
+      expect(dialog.text().includes("Success")).toBe(!warns);
+    },
+  );
+
+  it("asks whether the decision is in CoLD before showing the analysis", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: { abstract: "Submitted abstract" },
+    });
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.text()).toMatch(
+      /Is This Decision Already in CoLD\?.*Submitted abstract/s,
+    );
+  });
+
+  it("links to the submitted PDF, also once the analysis is decided", async () => {
+    expect(
+      (await mountPage()).wrapper.find("[data-testid=open-pdf]").exists(),
+    ).toBe(false);
+
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      moderationStatus: "approved",
+      submittedPdfName: "judgment.pdf",
+    });
+    const { wrapper } = await mountPage();
+
+    const link = wrapper.get("[data-testid=open-pdf]");
+    expect(link.attributes("to")).toBe(
+      "/api/proxy/suggestions/case-analyzer/1/pdf",
+    );
+    expect(link.attributes("target")).toBe("_blank");
+  });
+
+  it("searches by the row's citation when the submission has none", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: { abstract: "Abstract" },
+      caseCitation: "Extracted citation",
+    });
+    await mountPage();
+
+    expect(api.findCourtDecisions).toHaveBeenCalledWith(
+      "Extracted citation",
+      1,
+    );
+  });
+});

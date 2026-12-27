@@ -290,7 +290,7 @@ const isClickable = (suggestion: PendingSuggestion): boolean => {
 
 const handleCardClick = (suggestion: PendingSuggestion) => {
   if (isClickable(suggestion)) {
-    navigateTo(`/moderation/${category.value}/${suggestion.id}`);
+    void navigateTo(`/moderation/${category.value}/${suggestion.id}`);
   }
 };
 </script>

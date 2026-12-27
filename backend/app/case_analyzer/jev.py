@@ -31,6 +31,7 @@ _TIMEOUT_SECONDS = 10.0
 _MAX_ATTEMPTS = 3
 _RETRY_STATUSES = frozenset({429, 502, 503, 529})
 _BACKOFF_BASE_SECONDS = 0.5
+_JITTER = random.SystemRandom()
 _BACKOFF_MAX_SECONDS = 2.0
 
 
@@ -118,7 +119,7 @@ async def ask_jev(
             logger.warning("Jev %s request failed, falling back to OpenAI: %s", step, e)
             return None
         except Exception as e:
-            logger.warning("Jev %s request raised %s, falling back to OpenAI: %s", step, type(e).__name__, e)
+            logger.warning("Jev %s request raised %s, falling back to OpenAI: %s", step, type(e).__name__, e, exc_info=True)
             return None
 
 
@@ -141,7 +142,7 @@ def _backoff_seconds(attempt: int, retry_after: str | None) -> float:
         delay = float(retry_after) if retry_after else _BACKOFF_BASE_SECONDS * 2**attempt
     except ValueError:
         delay = _BACKOFF_BASE_SECONDS * 2**attempt
-    return min(delay, _BACKOFF_MAX_SECONDS) + random.uniform(0, _BACKOFF_BASE_SECONDS / 2)
+    return min(delay, _BACKOFF_MAX_SECONDS) + _JITTER.uniform(0, _BACKOFF_BASE_SECONDS / 2)
 
 
 def _usage_attributes(response: SystemOneResponse) -> dict[str, Any]:

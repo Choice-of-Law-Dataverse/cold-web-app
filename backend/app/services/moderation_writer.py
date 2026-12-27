@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
@@ -9,9 +9,24 @@ from sqlalchemy.orm import sessionmaker
 from app.config import config
 from app.services.db_manager import db_manager
 
+PUBLISHED_DATE_FORMAT = "%d.%m.%Y"
+
+
+def parse_day(value: Any) -> date | None:
+    """Return the day a date in the published or ISO format names, or None when it is not a full day."""
+    text = str(value or "").strip()
+    try:
+        return date.strptime(text, PUBLISHED_DATE_FORMAT)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(text).date()
+    except ValueError:
+        return None
+
 
 class MainDBWriter:
-    READ_ONLY_FIELDS = {
+    READ_ONLY_FIELDS: ClassVar[set[str]] = {
         "added_by",
         "created_by",
         "last_modified",
@@ -27,7 +42,7 @@ class MainDBWriter:
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
 
     # Mapping from suggestion payload keys (snake_case) to NocoDB column names (Pascal/Title case)
-    COLUMN_MAPPINGS: dict[str, dict[str, str]] = {
+    COLUMN_MAPPINGS: ClassVar[dict[str, dict[str, str]]] = {
         "Court_Decisions": {
             "case_citation": "Case_Citation",
             "official_source_url": "Official_Source__URL_",
@@ -112,7 +127,7 @@ class MainDBWriter:
     }
 
     # Field labels for metadata in Internal_Notes
-    CASE_ANALYZER_METADATA_LABELS = {
+    CASE_ANALYZER_METADATA_LABELS: ClassVar[dict[str, str]] = {
         "jurisdiction_type": "Jurisdiction Type",
         "theme": "Theme",
         "model": "AI Model",
@@ -122,14 +137,14 @@ class MainDBWriter:
     def _parse_date(val: Any) -> Any:
         if val is None:
             return None
-        if isinstance(val, (date, datetime)):
-            return val if isinstance(val, date) else val.date()
+        if isinstance(val, date):
+            return val
         if isinstance(val, str):
             if not val.strip():
                 return None
             try:
                 return datetime.fromisoformat(val).date()
-            except Exception:
+            except ValueError:
                 return val
         return val
 
@@ -157,7 +172,7 @@ class MainDBWriter:
                 return None
             try:
                 return int(s) if integer else float(s)
-            except Exception:
+            except ValueError:
                 return val
         return val
 
@@ -210,6 +225,10 @@ class MainDBWriter:
         """
         Transform normalized case_analyzer data into Court_Decisions-compatible format.
         Combines multiple metadata fields into Internal_Notes.
+
+        The decision date is the date of judgment, a column that takes only full days. It also
+        fills the general date, in the published format that search sorts by. Anything less than
+        a full day, such as a year, fills only the general date.
         """
         prepared: dict[str, Any] = {}
 
@@ -217,7 +236,12 @@ class MainDBWriter:
         if normalized.get("case_citation"):
             prepared["case_citation"] = normalized["case_citation"]
         if normalized.get("date"):
-            prepared["date"] = normalized["date"]
+            day = parse_day(normalized["date"])
+            if day is None:
+                prepared["date"] = normalized["date"]
+            else:
+                prepared["decision_date"] = day.isoformat()
+                prepared["date"] = day.strftime(PUBLISHED_DATE_FORMAT)
         if normalized.get("abstract"):
             prepared["abstract"] = normalized["abstract"]
         if normalized.get("relevant_facts"):
@@ -228,6 +252,10 @@ class MainDBWriter:
             prepared["choice_of_law_issue"] = normalized["choice_of_law_issue"]
         if normalized.get("courts_position"):
             prepared["courts_position"] = normalized["courts_position"]
+        for opinion in ("obiter_dicta", "dissenting_opinions"):
+            text = str(normalized.get(opinion) or "").strip()
+            if text:
+                prepared[opinion] = text
         if normalized.get("choice_of_law_sections"):
             prepared["quote"] = normalized["choice_of_law_sections"]
 
@@ -268,14 +296,14 @@ class MainDBWriter:
                 # Try numeric id first
                 try:
                     vid = int(v)
-                    # verify exists
+                except ValueError:
+                    vid = None
+                if vid is not None:
                     q = sa.select(jur_table.c.id).where(jur_table.c.id == vid)
                     row = session.execute(q).scalar_one_or_none()
                     if row is not None:
                         found.append(int(row))
                         continue
-                except Exception:
-                    pass
                 # Try ISO3 code (Alpha_3_Code)
                 q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Alpha_3_Code) == v.lower())
                 row = session.execute(q).scalar_one_or_none()

@@ -6,9 +6,9 @@
     <main
       id="main-content"
       class="main-content isolate flex-1 px-3 py-6 sm:px-6 sm:py-12"
-      :class="{ 'sm:mr-[24rem]': isDrawerOpen }"
+      :class="{ 'main-content--beside-panel': isDrawerOpen }"
     >
-      <div class="max-w-container mx-auto w-full">
+      <div class="main-content__inner max-w-container mx-auto w-full">
         <div class="flex flex-col gap-4 sm:gap-6">
           <ErrorBoundary>
             <NuxtPage />

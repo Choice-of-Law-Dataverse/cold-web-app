@@ -1,3 +1,5 @@
+from typing import Any, ClassVar
+
 import pytest
 from fastapi import HTTPException
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -106,8 +108,8 @@ class TestTableSearchModelsComplete:
 
 
 class TestTableModelCrossCoverage:
-    SEARCH_ONLY_TABLES = {"HCCH Answers"}
-    DETAIL_ONLY_TABLES = {"Specialists"}
+    SEARCH_ONLY_TABLES: ClassVar[set[str]] = {"HCCH Answers"}
+    DETAIL_ONLY_TABLES: ClassVar[set[str]] = {"Specialists"}
 
     def test_search_keys_covered_by_detail(self):
         missing = TABLE_SEARCH_MODELS.keys() - TABLE_DETAIL_MODELS.keys() - self.SEARCH_ONLY_TABLES
@@ -172,7 +174,7 @@ class TestCoerceFilterValue:
             ("Party autonomy", "Party autonomy"),
         ],
     )
-    def test_coerces_expected(self, raw: str, expected):
+    def test_coerces_expected(self, raw: str, expected: object):
         result = _coerce_filter_value(raw)
         assert result == expected
         assert type(result) is type(expected)
@@ -220,11 +222,11 @@ class TestParseFullTableFilter:
 
 
 class _FakeDatabase:
-    def __init__(self, error: Exception | None = None, rows: list | None = None):
+    def __init__(self, error: Exception | None = None, rows: list[Any] | None = None):
         self.error = error
         self.rows = rows or []
 
-    def execute_query(self, query, params=None):
+    def execute_query(self, query: str, params: dict[str, Any] | None = None) -> list[Any]:
         if self.error is not None:
             raise self.error
         return self.rows
