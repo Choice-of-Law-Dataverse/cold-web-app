@@ -251,5 +251,25 @@ class TestDecisionDate:
         assert _nocodb_data_for(payload)["Date"] == "2025-12-11"
 
 
+class TestCaseCitation:
+    """The submitter's citation is published; the analyzer's is used only when they gave none."""
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            (_new_format(case_citation="Corrected"), "Corrected"),
+            (_new_format(case_citation=""), "Extracted"),
+            (_new_format(), "Extracted"),
+            (_old_format(case_citation_edited="Corrected"), "Corrected"),
+            (_old_format(case_citation_edited=""), "Extracted"),
+            (_old_format(), "Extracted"),
+        ],
+    )
+    def test_submitted_citation_wins(self, payload: dict[str, Any], expected: str):
+        normalized = normalize_case_analyzer_payload(payload, {"id": 1, "case_citation": "Extracted"})
+
+        assert normalized["case_citation"] == expected
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

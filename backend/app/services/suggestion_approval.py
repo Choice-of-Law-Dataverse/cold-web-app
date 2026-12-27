@@ -100,7 +100,7 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["username"] = item.get("username") or submitted_data.get("username")
     result["user_email"] = item.get("user_email") or submitted_data.get("user_email")
     result["model"] = item.get("model") or submitted_data.get("model")
-    result["case_citation"] = item.get("case_citation") or submitted_data.get("case_citation")
+    result["case_citation"] = submitted_data.get("case_citation") or item.get("case_citation")
 
     # Parse raw_data if available for additional context
     raw_data_parsed: dict[str, Any] = {}
@@ -245,7 +245,6 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
     result["username"] = item.get("username") or raw.get("username")
     result["user_email"] = item.get("user_email") or raw.get("user_email")
     result["model"] = item.get("model") or raw.get("model")
-    result["case_citation"] = item.get("case_citation") or raw.get("case_citation")
     # Load inner data
     data_obj: Any = raw.get("data") if "data" in raw else raw
     if isinstance(data_obj, str):
@@ -255,6 +254,10 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
             logger.warning("Ignoring malformed nested data on case analyzer record %s", item.get("id"))
     if not isinstance(data_obj, dict):
         data_obj = {}
+
+    result["case_citation"] = (
+        first_match(data_obj, "case_citation_edited") or item.get("case_citation") or raw.get("case_citation")
+    )
 
     # Helpers
     def pref(*names: str) -> Any:
