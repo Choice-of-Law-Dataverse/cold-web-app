@@ -12,7 +12,7 @@ commercial contracts. Reading it needs no account or API key.
 ## Choose How to Connect
 
 - **MCP**: connect to `https://cold.global/mcp` (Streamable HTTP) and use
-  `search_cold`, `get_cold_record` and `read_cold_guide`.
+  `search_cold`, `get_cold_record`, and `read_cold_guide`.
 - **HTTP**: call the JSON API at `https://api.cold.global/api/v1`. Its OpenAPI
   description is at `https://api.cold.global/api/v1/openapi.json`.
 - **Pages**: append `.md` to the path of a `https://cold.global` page to read it
@@ -33,7 +33,7 @@ broader or synonymous term, such as "freedom of choice" for "party autonomy".
 
 Add `tables`, such as `tables=Court%20Decisions`, to search one kind of record;
 in `search_cold` the filter is `entryType`. Search never returns jurisdictions,
-legal provisions, arbitral institutions or specialists. Open a jurisdiction by
+legal provisions, arbitral institutions, or specialists. Open a jurisdiction by
 its three-letter code, such as `table=Jurisdictions&id=CHE`, and find the IDs of
 the others in the `relations` of the records they belong to.
 

@@ -61,6 +61,9 @@ export function createWebMcpTools(
   router: Pick<Router, "push">,
 ): WebMcpTool[] {
   const navigationSchema = getColdRecordTool.schema.extend({
+    entityPath: getColdRecordTool.schema.shape.entityPath.describe(
+      "Entity section for the record. Legal provisions and HCCH answers have no page to open; read them with get_cold_record",
+    ),
     coldId: getColdRecordTool.schema.shape.coldId
       .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/)
       .describe(

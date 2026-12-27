@@ -42,7 +42,7 @@ Useful endpoints, all `GET` and unauthenticated:
 
 ## Agents
 
-- [MCP server card](https://cold.global/mcp/server-card): Describes the MCP server at `https://cold.global/mcp` (Streamable HTTP), which offers `search_cold`, `get_cold_record` and `read_cold_guide` (glossary and methodology)
+- [MCP server card](https://cold.global/mcp/server-card): Describes the MCP server at `https://cold.global/mcp` (Streamable HTTP), which offers `search_cold`, `get_cold_record`, and `read_cold_guide` (glossary and methodology)
 - [Agent Skills index](https://cold.global/.well-known/agent-skills/index.json): Skills that teach an agent to research choice of law with CoLD
 - [AI catalog](https://cold.global/.well-known/ai-catalog.json): Every machine-readable resource CoLD publishes
 

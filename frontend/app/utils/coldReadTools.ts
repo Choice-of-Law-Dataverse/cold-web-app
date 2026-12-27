@@ -23,12 +23,16 @@ const searchSchema = z.strictObject({
     .string()
     .max(200)
     .optional()
-    .describe("Jurisdiction name, such as Switzerland"),
+    .describe(
+      "Jurisdiction name, such as Switzerland. Has no effect on HCCH Answers, Regional Instruments, International Instruments, and Arbitral Rules, which are returned for every jurisdiction",
+    ),
   theme: z
     .string()
     .max(200)
     .optional()
-    .describe("Choice of law theme to filter by"),
+    .describe(
+      "Choice of law theme to filter by. Has no effect on Domestic Instruments, Regional Instruments, International Instruments, and Arbitral Rules, which are returned for every theme",
+    ),
   page: z
     .number()
     .int()
