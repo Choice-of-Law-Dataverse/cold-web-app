@@ -12,7 +12,13 @@ from app.case_analyzer.runner import OutputValidationError
 from app.case_analyzer.tools import col_extractor
 from app.case_analyzer.tools.col_extractor import _assemble_output, _retrieval_evidence, jev_candidates
 from app.case_analyzer.tools.document_nav import DocumentContext
-from app.case_analyzer.tools.hybrid_retrieval import MAX_MERGED_PARAGRAPHS, CandidatePassage, RetrievalResult
+from app.case_analyzer.tools.hybrid_retrieval import (
+    DEFAULT_MAX_CANDIDATE_CHARS,
+    DEFAULT_MAX_CANDIDATES,
+    MAX_MERGED_PARAGRAPHS,
+    CandidatePassage,
+    RetrievalResult,
+)
 from app.case_analyzer.tools.models import ColCandidateAuditOutput, ColCandidateDecision, StepResult
 
 
@@ -107,8 +113,28 @@ def test_jev_candidates_empty_when_nothing_is_relevant() -> None:
 
 def test_unanswered_paragraphs_rank_below_relevant_ones() -> None:
     doc = DocumentContext(draft_id=1, text="\n\n".join(f"{n} " + "x" * 2300 for n in range(20)))
-    candidates = jev_candidates(doc, [None] * 10 + [0.9] * 10)
-    assert [c.start_paragraph for c in candidates] == [11]
+    selected = [n for c in jev_candidates(doc, [None] * 10 + [0.9] * 10) for n in c.paragraph_numbers]
+    assert selected[-10:] == list(range(11, 21))
+    assert selected[:-10] == list(range(1, len(selected) - 9))
+    assert len(selected) < 20
+
+
+def test_a_long_relevant_run_is_not_dropped_for_less_relevant_paragraphs() -> None:
+    doc = DocumentContext(draft_id=1, text="\n\n".join(f"{n} " + "x" * 2300 for n in range(26)))
+    probabilities = [0.99] * 20 + [0.1, 0.3, 0.1, 0.3, 0.1, 0.3]
+    candidates = jev_candidates(doc, probabilities)
+    selected = [n for c in candidates for n in c.paragraph_numbers]
+    assert selected == list(range(1, len(selected) + 1))
+    assert 10 < len(selected) <= 20
+    assert sum(len(c.text) for c in candidates) <= DEFAULT_MAX_CANDIDATE_CHARS + 100
+
+
+def test_scattered_paragraphs_stay_within_the_candidate_limit() -> None:
+    doc = DocumentContext(draft_id=1, text="\n\n".join(_long(f"P{n}.") for n in range(60)))
+    probabilities = [0.4 + n / 200 if n % 2 else 0.1 for n in range(60)]
+    candidates = jev_candidates(doc, probabilities)
+    assert len(candidates) == DEFAULT_MAX_CANDIDATES
+    assert candidates[-1].start_paragraph == 60
 
 
 @pytest.mark.asyncio
@@ -191,7 +217,7 @@ async def test_failed_audit_of_jev_candidates_falls_back_to_hybrid_retrieval(
 
     assert audits == [("col_section", 1), ("col_section_fallback", 2)]
     assert step.evidence["retrieval"]["method"] == "hybrid"
-    assert type(error).__name__ in step.evidence["retrieval"]["jev_audit_failure"]
+    assert step.evidence["retrieval"]["jev_audit_failure"] == type(error).__name__
     assert step.evidence["audit_model"] == get_model("col_section_fallback")
     assert step.output.col_sections == [_HOLDING]
 

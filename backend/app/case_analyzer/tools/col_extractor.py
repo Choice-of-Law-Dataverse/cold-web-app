@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import logfire
 from agents import Agent, Runner
@@ -30,8 +30,9 @@ _JEV_PARAGRAPH_CONCURRENCY = 64
 _JEV_PRUNING_TIMEOUT_SECONDS = 8.0
 _JEV_MAX_UNANSWERED_SHARE = 0.1
 JEV_PARAGRAPH_THRESHOLD = 0.3
-"""Paragraphs Jev rates at or above this are offered to the audit; at 0.3 they kept ~95% of the recoverable
-curated excerpt from 38-51% of the text in the analyzer evals."""
+"""Paragraphs Jev rates at or above this are offered to the audit. It is set low so that nearly all of the
+recoverable curated excerpt is kept while the audit reads much less text; to compare thresholds, run
+`python -m evals.run --steps col_section --jev-only`."""
 
 COL_PARAGRAPH_QUESTION = noul_question(
     {
@@ -108,6 +109,17 @@ async def jev_paragraph_probabilities(paragraphs: Sequence[str], timeout_seconds
     return [task.result() if task in done else None for task in tasks]
 
 
+def _paragraph_runs(numbers: Iterable[int]) -> list[tuple[int, int]]:
+    """Consecutive paragraph numbers as (first, last) runs of at most MAX_MERGED_PARAGRAPHS."""
+    runs: list[tuple[int, int]] = []
+    for number in sorted(numbers):
+        if runs and runs[-1][1] == number - 1 and number - runs[-1][0] < MAX_MERGED_PARAGRAPHS:
+            runs[-1] = (runs[-1][0], number)
+        else:
+            runs.append((number, number))
+    return runs
+
+
 def jev_candidates(
     doc_ctx: DocumentContext,
     probabilities: Sequence[float | None],
@@ -115,30 +127,27 @@ def jev_candidates(
 ) -> list[CandidatePassage]:
     """Runs of consecutive paragraphs Jev rates relevant, within the audit's candidate and size limits.
 
+    Paragraphs are chosen one by one, best rated first, and only then grouped into runs, so a long run that does not
+    fit as a whole still contributes its best paragraphs instead of giving way to less relevant ones.
+
     A paragraph Jev gave no answer for is kept, ranked with the least relevant, so a failed or late request
     never hides text from the audit but never crowds out paragraphs Jev rated relevant either.
     """
-    runs: list[tuple[int, int, float]] = []
-    for number, probability in enumerate(probabilities, start=1):
-        if probability is not None and probability < threshold:
-            continue
-        score = threshold if probability is None else probability
-        if runs and runs[-1][1] == number - 1 and number - runs[-1][0] < MAX_MERGED_PARAGRAPHS:
-            start, _end, best = runs[-1]
-            runs[-1] = (start, number, max(best, score))
-        else:
-            runs.append((number, number, score))
-
-    selected: list[tuple[int, int, float]] = []
+    scores = {
+        number: threshold if probability is None else probability
+        for number, probability in enumerate(probabilities, start=1)
+        if probability is None or probability >= threshold
+    }
+    selected: set[int] = set()
     selected_chars = 0
-    for start, end, score in sorted(runs, key=lambda run: (-run[2], run[0])):
-        run_chars = sum(len(paragraph) for paragraph in doc_ctx.paragraphs[start - 1 : end])
-        if selected and selected_chars + run_chars > DEFAULT_MAX_CANDIDATE_CHARS:
+    for number in sorted(scores, key=lambda number: (-scores[number], number)):
+        chars = len(doc_ctx.paragraphs[number - 1])
+        if selected and selected_chars + chars > DEFAULT_MAX_CANDIDATE_CHARS:
             continue
-        selected.append((start, end, score))
-        selected_chars += run_chars
-        if len(selected) == DEFAULT_MAX_CANDIDATES:
-            break
+        if len(_paragraph_runs(selected | {number})) > DEFAULT_MAX_CANDIDATES:
+            continue
+        selected.add(number)
+        selected_chars += chars
     return [
         CandidatePassage(
             candidate_id=f"C{index:03d}",
@@ -147,9 +156,9 @@ def jev_candidates(
             text="\n\n".join(doc_ctx.paragraphs[start - 1 : end]),
             concepts=("jev_relevance",),
             retrieval_methods=("jev",),
-            reciprocal_rank_score=score,
+            reciprocal_rank_score=max(scores[number] for number in range(start, end + 1)),
         )
-        for index, (start, end, score) in enumerate(sorted(selected), start=1)
+        for index, (start, end) in enumerate(_paragraph_runs(selected), start=1)
     ]
 
 
@@ -266,7 +275,7 @@ async def extract_col_section(
                 audit_step = await _audit(doc_ctx, candidates, audit_task)
             except Exception as e:
                 logger.warning("CoL audit of Jev's candidates failed, falling back to hybrid retrieval: %s", e, exc_info=True)
-                jev_failure = f"{type(e).__name__}: {e}"[:300]
+                jev_failure = type(e).__name__
         if audit_step is not None:
             retrieval_evidence: dict[str, object] = {
                 "method": "jev",
