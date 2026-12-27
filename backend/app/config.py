@@ -16,7 +16,7 @@ class Config(BaseSettings):
     OPENROUTER_API_KEY: str | None = None
     """TypeSafe Jev via OpenRouter; the case analyzer's classification steps use it when set."""
     JEV_BASE_URL: str = "https://openrouter.ai/api"
-    JEV_MODEL: str = "typesafe/jev-1.13"
+    JEV_MODEL: str = "typesafe/jev-1.16"
     TEST: str | None = None
     # Logging configuration
     LOG_LEVEL: str = "INFO"
