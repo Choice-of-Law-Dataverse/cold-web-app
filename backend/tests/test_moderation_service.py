@@ -3,7 +3,7 @@
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from inspect import iscoroutinefunction
-from typing import Any
+from typing import Any, override
 
 import pytest
 import sqlalchemy as sa
@@ -21,6 +21,7 @@ from app.services.moderation import (
     category_for_slug,
 )
 from app.services.moderation_writer import MainDBWriter
+from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.suggestions import (
     PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
@@ -168,6 +169,18 @@ class TestCaseAnalyzerDecisions:
         assert row["data"]["moderated_by"] == MODERATOR
         assert row["data"]["merged_record_id"] == 77
         assert row["data"]["moderation_note"] == CASE_ANALYZER_APPROVAL_NOTE
+
+    def test_an_unconfirmed_link_does_not_undo_the_approval(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        class UnconfirmedLink(FakeNocoDB):
+            @override
+            def link_records(self, **kwargs: Any) -> None:
+                raise WriteOutcomeUnknownError("no answer")
+
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table)
+
+        assert _moderation(_service_with(table), UnconfirmedLink()).approve(CASE_ANALYZER, 1, MODERATOR) == 77
+        assert _row(engine, table)["moderation_status"] == "approved"
 
     def test_legacy_payload_is_normalized_inside_the_decision(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table

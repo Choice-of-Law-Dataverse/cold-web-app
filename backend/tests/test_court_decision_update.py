@@ -10,6 +10,7 @@ import pytest
 import requests
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.routing import APIRoute
+from sqlalchemy.exc import OperationalError
 
 from app.auth import require_editor_or_admin
 from app.routes.suggestions import (
@@ -23,16 +24,18 @@ from app.routes.suggestions import (
 from app.schemas.suggestions import CourtDecisionUpdateRequest
 from app.services import moderation, suggestion_approval
 from app.services.court_decision_update import (
+    CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
     CourtDecisionComparison,
     CourtDecisionNotFoundError,
+    CourtDecisionNotWrittenError,
     CourtDecisionUpdate,
     FieldChange,
 )
 from app.services.database import Database
 from app.services.moderation import ModerationService, wake_nocodb
 from app.services.moderation_writer import MainDBWriter
-from app.services.nocodb import NocoDBService
+from app.services.nocodb import NocoDBService, WriteOutcomeUnknownError
 from app.services.suggestion_approval import StructuredDataError
 from app.services.suggestions import (
     PendingDecisionUpdateError,
@@ -45,6 +48,35 @@ MODERATOR = "editor@cold.global"
 COLD_ID = "CD-AUS-12"
 RECORD_ID = 1048
 VERSION = "2026-01-01 00:00:00+00:00"
+UNCONFIRMED = WriteOutcomeUnknownError("NocoDB did not confirm whether the change was saved")
+
+
+class FakeDecisionViews:
+    """Answers the CoLD ID lookups: the records an ID has, and the ID a record has now."""
+
+    def __init__(self) -> None:
+        self.record_ids = [RECORD_ID]
+        self.cold_id_now: str | None = COLD_ID
+        self.unavailable = False
+
+    def execute_query(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        if "record_id" in params:
+            assert params["record_id"] == RECORD_ID
+            if self.unavailable:
+                raise OperationalError(query, params, Exception("unavailable"))
+            return [{"cold_id": self.cold_id_now}]
+        return [{"id": record_id} for record_id in self.record_ids] if params["cold_id"] == COLD_ID else []
+
+
+@pytest.fixture(autouse=True)
+def views(monkeypatch: pytest.MonkeyPatch) -> FakeDecisionViews:
+    fake = FakeDecisionViews()
+
+    def execute_query(_: Database, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        return fake.execute_query(query, params)
+
+    monkeypatch.setattr(Database, "execute_query", execute_query)
+    return fake
 
 
 class FakeNocoDB:
@@ -66,12 +98,20 @@ class FakeNocoDB:
         self.links: list[dict[str, Any]] = []
         self.uploads: list[str] = []
         self.jurisdiction_ids = [5]
+        self.read_error: Exception | None = None
+        self.text_error: Exception | None = None
+        self.link_error: Exception | None = None
+        self.upload_error: Exception | None = None
 
     def get_row(self, table_id: str, record_id: str, fields: Sequence[str]) -> dict[str, Any]:
         assert record_id == str(RECORD_ID)
+        if self.read_error:
+            raise self.read_error
         return {field: self.row[field] for field in fields if field in self.row}
 
     def update_row(self, table_id: str, record_id: int, data: dict[str, Any]) -> dict[str, Any]:
+        if self.text_error:
+            raise self.text_error
         self.updates.append((record_id, data))
         return {"Id": record_id}
 
@@ -82,9 +122,13 @@ class FakeNocoDB:
         return self.jurisdiction_ids
 
     def link_records(self, **kwargs: Any) -> None:
+        if self.link_error:
+            raise self.link_error
         self.links.append(kwargs)
 
     def upload_file(self, **kwargs: Any) -> None:
+        if self.upload_error:
+            raise self.upload_error
         self.uploads.append(kwargs["filename"])
 
 
@@ -97,6 +141,7 @@ class FakeSuggestions:
         self.marked: dict[str, Any] | None = None
         self.committed = False
         self.abstract = "New abstract."
+        self.decision_date: str | None = None
         self.locked: list[int] = []
         self.fail_final_commit = False
 
@@ -129,6 +174,7 @@ class FakeSuggestions:
                 "abstract": self.abstract,
                 "courts_position": "Generated position.",
                 "jurisdiction": "Australia",
+                "decision_date": self.decision_date,
             },
         }
 
@@ -155,7 +201,6 @@ def _moderation(nocodb: FakeNocoDB, suggestions: FakeSuggestions | None = None) 
         suggestions or FakeSuggestions(),  # type: ignore[arg-type]
         writer_factory=lambda: MainDBWriter.__new__(MainDBWriter),
         nocodb_factory=lambda: nocodb,  # type: ignore[arg-type, return-value]
-        find_record_id=lambda cold_id: RECORD_ID if cold_id == COLD_ID else None,
     )
 
 
@@ -199,6 +244,35 @@ class TestCompare:
 
         with pytest.raises(RuntimeError, match="did not return Abstract"):
             _moderation(nocodb).compare_with_court_decision(1, COLD_ID)
+
+    @pytest.mark.parametrize(
+        ("current", "submitted", "proposed"),
+        [
+            ("17.07.2018", "2018-07-17", None),
+            ("2018-07-17", "17.07.2018", None),
+            (None, "2018-07-17", "17.07.2018"),
+            ("16.07.2018", "2018-07-17", "17.07.2018"),
+            ("2018", "2018-07-17", "17.07.2018"),
+            ("2017", "2018", "2018"),
+            ("2018", "2018", None),
+        ],
+    )
+    def test_dates_are_compared_by_day_and_proposed_as_published(
+        self, current: str | None, submitted: str, proposed: str | None
+    ) -> None:
+        suggestions = FakeSuggestions()
+        suggestions.decision_date = submitted
+
+        changes = _moderation(FakeNocoDB(Date=current), suggestions).compare_with_court_decision(1, COLD_ID).changes
+
+        expected = [] if proposed is None else [FieldChange("Date", current, proposed)]
+        assert [change for change in changes if change.field == "Date"] == expected
+
+    def test_refuses_a_cold_id_shared_by_several_records(self, views: FakeDecisionViews) -> None:
+        views.record_ids = [RECORD_ID, 2000]
+
+        with pytest.raises(CourtDecisionAmbiguousError, match=COLD_ID):
+            _moderation(FakeNocoDB()).compare_with_court_decision(1, COLD_ID)
 
     def test_unknown_court_decision(self) -> None:
         with pytest.raises(CourtDecisionNotFoundError):
@@ -321,11 +395,96 @@ class TestUpdate:
         nocodb.jurisdiction_ids = []
         suggestions = FakeSuggestions()
 
-        with pytest.raises(RuntimeError, match="Could not write Jurisdictions"):
+        with pytest.raises(CourtDecisionNotWrittenError, match="could not be added: Jurisdictions"):
             _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR)
 
         assert suggestions.marked is None
         assert "pending_court_decision" not in suggestions.stored
+
+    def test_a_refused_write_can_be_retried(self) -> None:
+        nocodb = FakeNocoDB()
+        suggestions = FakeSuggestions()
+        service = _moderation(nocodb, suggestions)
+        version = _version(nocodb)
+        nocodb.text_error = requests.HTTPError("422")
+
+        with pytest.raises(requests.HTTPError):
+            service.update_court_decision(1, COLD_ID, ["Abstract"], version, MODERATOR)
+        assert "pending_court_decision" not in suggestions.stored
+
+        nocodb.text_error = None
+        assert service.update_court_decision(1, COLD_ID, ["Abstract"], version, MODERATOR).updated_fields == ["Abstract"]
+
+    def test_a_failed_second_read_can_be_retried(self) -> None:
+        nocodb = FakeNocoDB()
+
+        class UnreadableAfterLock(FakeSuggestions):
+            @override
+            def lock_court_decision(self, session: str, record_id: int) -> None:
+                super().lock_court_decision(session, record_id)
+                nocodb.read_error = requests.ReadTimeout("no answer")
+
+        suggestions = UnreadableAfterLock()
+        with pytest.raises(requests.ReadTimeout):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Abstract"], _version(nocodb), MODERATOR)
+
+        assert nocodb.updates == []
+        assert "pending_court_decision" not in suggestions.stored
+
+    @pytest.mark.parametrize(
+        ("unconfirmed", "field"),
+        [("text_error", "Abstract"), ("link_error", "Jurisdictions"), ("upload_error", "Official Source (PDF)")],
+    )
+    def test_an_unconfirmed_write_waits_for_a_moderator(self, unconfirmed: str, field: str) -> None:
+        nocodb = FakeNocoDB(**{"Jurisdictions": [], "Official Source (PDF)": None})
+        setattr(nocodb, unconfirmed, UNCONFIRMED)
+        suggestions = FakeSuggestions()
+
+        with pytest.raises(WriteOutcomeUnknownError):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, [field], _version(nocodb), MODERATOR)
+
+        assert suggestions.marked is None
+        assert [change["field"] for change in suggestions.stored["pending_court_decision"]["changes"]] == [field]
+
+    def test_reports_the_cold_id_a_new_jurisdiction_gives(self, views: FakeDecisionViews) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        suggestions = FakeSuggestions()
+        views.cold_id_now = "CD-CHE-12"
+
+        update = _moderation(nocodb, suggestions).update_court_decision(
+            1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR
+        )
+
+        assert update.cold_id == "CD-CHE-12"
+        assert suggestions.stored["updated_court_decision"]["cold_id"] == "CD-CHE-12"
+        assert suggestions.marked is not None
+        assert suggestions.marked["note"] == "Updated existing court decision CD-CHE-12: Jurisdictions"
+
+    def test_a_reconciled_jurisdiction_records_the_new_cold_id(self, views: FakeDecisionViews) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        nocodb.link_error = UNCONFIRMED
+        suggestions = FakeSuggestions()
+        service = _moderation(nocodb, suggestions)
+        with pytest.raises(WriteOutcomeUnknownError):
+            service.update_court_decision(1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR)
+        views.cold_id_now = "CD-CHE-12"
+
+        operation_id = suggestions.stored["pending_court_decision"]["operation_id"]
+        service.reconcile_court_decision(1, operation_id, ["Jurisdictions"], MODERATOR)
+
+        assert suggestions.stored["updated_court_decision"]["cold_id"] == "CD-CHE-12"
+
+    def test_a_saved_update_survives_an_unreadable_cold_id(self, views: FakeDecisionViews) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        suggestions = FakeSuggestions()
+        views.unavailable = True
+
+        update = _moderation(nocodb, suggestions).update_court_decision(
+            1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR
+        )
+
+        assert update.cold_id == COLD_ID
+        assert suggestions.marked is not None
 
     @pytest.mark.parametrize(
         ("fields", "version"),
@@ -367,13 +526,14 @@ class TestOpeningAnAnalysis:
     def test_starts_nocodb_when_it_may_be_moderated(self, category: str, status: str | None, wakes: bool) -> None:
         class Suggestions:
             def get_suggestion_by_id(self, table: str, suggestion_id: int, **kwargs: Any) -> dict[str, Any]:
-                return {"id": suggestion_id, "payload": {}, "moderation_status": status}
+                return {"id": suggestion_id, "payload": {}, "moderation_status": status, "case_citation": "Citation"}
 
         background = BackgroundTasks()
         user = {**EDITOR, "https://cold.global/roles": ["editor"]}
 
-        asyncio.run(get_suggestion_detail(category, 1, background, user, Suggestions()))  # type: ignore[arg-type]
+        detail = asyncio.run(get_suggestion_detail(category, 1, background, user, Suggestions()))  # type: ignore[arg-type]
 
+        assert detail.model_dump(by_alias=True)["caseCitation"] == "Citation"
         assert [task.func for task in background.tasks] == ([wake_nocodb] if wakes else [])
 
     @pytest.mark.parametrize("error", [requests.ConnectionError("unavailable"), ValueError("not configured")])
@@ -435,6 +595,9 @@ class TestRoutes:
             (SuggestionAlreadyModeratedError("approved"), 409),
             (StaleReconciliationError(), 409),
             (CourtDecisionChangedError(COLD_ID), 409),
+            (CourtDecisionAmbiguousError(COLD_ID), 409),
+            (CourtDecisionNotWrittenError(COLD_ID, ["Jurisdictions"]), 502),
+            (UNCONFIRMED, 502),
             (StructuredDataError("theme"), 422),
             (RuntimeError("boom"), 500),
         ],

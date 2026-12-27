@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ from app.services.nocodb import (
     COURT_DECISIONS_TABLE_ID,
     JURISDICTIONS_TABLE_ID,
     NocoDBService,
+    WriteOutcomeUnknownError,
 )
 
 
@@ -187,3 +189,45 @@ def test_update_row_sends_the_record_id_in_the_body(mocker: MockerFixture) -> No
         headers={"xc-token": "token"},
         json={"Id": 7, "Abstract": "New"},
     )
+
+
+def _write_text(service: NocoDBService) -> None:
+    service.update_row(COURT_DECISIONS_TABLE_ID, 7, {"Abstract": "New"})
+
+
+def _write_link(service: NocoDBService) -> None:
+    service.link_records(COURT_DECISIONS_TABLE_ID, 7, COURT_DECISIONS_JURISDICTIONS_FIELD_ID, [42])
+
+
+def _reply(status_code: int, body: bytes = b"{}") -> requests.Response:
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = body
+    return response
+
+
+@pytest.mark.parametrize("write", [_write_text, _write_link])
+@pytest.mark.parametrize(
+    ("outcome", "error"),
+    [
+        (_reply(422), requests.HTTPError),
+        (_reply(504), WriteOutcomeUnknownError),
+        (_reply(200, b"<html>"), WriteOutcomeUnknownError),
+        (requests.ReadTimeout("no answer"), WriteOutcomeUnknownError),
+        (requests.ConnectionError("reset"), WriteOutcomeUnknownError),
+    ],
+    ids=["refused", "gateway timeout", "unreadable reply", "read timeout", "connection lost"],
+)
+def test_a_write_tells_a_refusal_from_an_unknown_outcome(
+    mocker: MockerFixture,
+    write: Callable[[NocoDBService], None],
+    outcome: requests.Response | Exception,
+    error: type[Exception],
+) -> None:
+    service = NocoDBService("https://nocodb.example", "token")
+    service.session = mocker.Mock()
+    service.session.patch.side_effect = [outcome]
+    service.session.post.side_effect = [outcome]
+
+    with pytest.raises(error):
+        write(service)

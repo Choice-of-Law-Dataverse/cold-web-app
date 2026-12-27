@@ -6,9 +6,13 @@ write. Fields are named by their NocoDB titles, which both the read and the writ
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.database import Database
 from app.services.moderation_writer import MainDBWriter
@@ -22,11 +26,15 @@ from app.services.suggestion_approval import (
     submitted_pdf,
 )
 
+logger = logging.getLogger(__name__)
+
 CITATION_FIELD = "Case Citation"
+DATE_FIELD = "Date"
 INTERNAL_NOTES_FIELD = "Internal Notes"
 JURISDICTIONS_FIELD = "Jurisdictions"
 PDF_FIELD = "Official Source (PDF)"
 VERSION_FIELD = "UpdatedAt"
+PUBLISHED_DATE_FORMAT = "%d.%m.%Y"
 
 
 class CourtDecisionNotFoundError(LookupError):
@@ -35,6 +43,20 @@ class CourtDecisionNotFoundError(LookupError):
 
 class CourtDecisionChangedError(Exception):
     """Raised when a court decision no longer matches what the moderator compared."""
+
+
+class CourtDecisionAmbiguousError(Exception):
+    """Raised when several court decisions share a CoLD ID, so an update could change the wrong one."""
+
+    def __init__(self, cold_id: str) -> None:
+        super().__init__(f"Several court decisions have the CoLD ID {cold_id}")
+
+
+class CourtDecisionNotWrittenError(RuntimeError):
+    """Raised when none of the chosen fields could be added to a court decision."""
+
+    def __init__(self, cold_id: str, fields: Sequence[str]) -> None:
+        super().__init__(f"Nothing was saved to {cold_id}. These could not be added: {', '.join(fields)}")
 
 
 @dataclass(frozen=True)
@@ -97,13 +119,38 @@ def search_court_decisions(query: str, page: int, page_size: int) -> dict[str, A
     return {"total_matches": rows[0]["total"] if rows else 0, "results": rows}
 
 
-def find_court_decision_id(cold_id: str) -> int | None:
-    """Return the record id of the court decision with a CoLD ID, or None when there is none."""
+def find_court_decision_id(cold_id: str) -> int:
+    """Return the record id of the court decision with a CoLD ID.
+
+    Raises:
+        CourtDecisionNotFoundError: no court decision has `cold_id`.
+        CourtDecisionAmbiguousError: several court decisions have `cold_id`.
+    """
     rows = Database().execute_query(
-        "SELECT id FROM data_views.rel_court_decisions WHERE cold_id = :cold_id LIMIT 1",
+        "SELECT DISTINCT id FROM data_views.rel_court_decisions WHERE cold_id = :cold_id LIMIT 2",
         {"cold_id": cold_id},
     )
-    return int(rows[0]["id"]) if rows else None
+    if not rows:
+        raise CourtDecisionNotFoundError(cold_id)
+    if len(rows) > 1:
+        raise CourtDecisionAmbiguousError(cold_id)
+    return int(rows[0]["id"])
+
+
+def current_cold_id(record_id: int, previous: str) -> str:
+    """Return the CoLD ID a court decision has now, which changes when its jurisdiction is linked.
+
+    Falls back to `previous` when it cannot be read, because the decision itself is already saved.
+    """
+    try:
+        rows = Database().execute_query(
+            "SELECT cold_id FROM data_views.rel_court_decisions WHERE id = :record_id LIMIT 1",
+            {"record_id": record_id},
+        )
+    except SQLAlchemyError:
+        logger.exception("Could not read the CoLD ID of court decision %d again", record_id)
+        return previous
+    return (rows[0]["cold_id"] if rows else None) or previous
 
 
 def _text(value: Any) -> str | None:
@@ -112,9 +159,31 @@ def _text(value: Any) -> str | None:
     return str(value).strip() or None
 
 
+def _parse_date(text: str | None) -> date | None:
+    if text is None:
+        return None
+    try:
+        return date.strptime(text, PUBLISHED_DATE_FORMAT)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(text).date()
+    except ValueError:
+        return None
+
+
 def _proposed_text(title: str, current: str | None, value: Any) -> str | None:
-    """Return the text a field would get. Internal notes are added to, never replaced."""
+    """Return the text a field would get.
+
+    Internal notes are added to, never replaced. A date is proposed in the published format,
+    which search sorts by, and only when it names another day.
+    """
     proposed = _text(value)
+    if title == DATE_FIELD:
+        day = _parse_date(proposed)
+        if day is None:
+            return proposed
+        return current if day == _parse_date(current) else day.strftime(PUBLISHED_DATE_FORMAT)
     if title != INTERNAL_NOTES_FIELD or current is None or proposed is None:
         return proposed
     return current if proposed in current else f"{current}\n\n{proposed}"
@@ -123,15 +192,9 @@ def _proposed_text(title: str, current: str | None, value: Any) -> str | None:
 class CourtDecisionUpdater:
     """Compares a case analysis with an existing court decision and writes the chosen fields to it."""
 
-    def __init__(
-        self,
-        writer: MainDBWriter,
-        nocodb: NocoDBService,
-        find_record_id: Callable[[str], int | None] = find_court_decision_id,
-    ) -> None:
+    def __init__(self, writer: MainDBWriter, nocodb: NocoDBService) -> None:
         self._writer = writer
         self._nocodb = nocodb
-        self._find_record_id = find_record_id
 
     def compare(self, item: dict[str, Any], cold_id: str) -> CourtDecisionComparison:
         """Return the fields of the court decision that the analysis would change.
@@ -141,10 +204,9 @@ class CourtDecisionUpdater:
 
         Raises:
             CourtDecisionNotFoundError: no court decision has `cold_id`.
+            CourtDecisionAmbiguousError: several court decisions have `cold_id`.
         """
-        record_id = self._find_record_id(cold_id)
-        if record_id is None:
-            raise CourtDecisionNotFoundError(cold_id)
+        record_id = find_court_decision_id(cold_id)
         data = self._court_decision_data(item)
         values = prepare_nocodb_data(self._writer, data)
         row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *values})
@@ -188,10 +250,10 @@ class CourtDecisionUpdater:
         field was written.
 
         Raises:
-            CourtDecisionNotFoundError: no court decision has `cold_id`.
             CourtDecisionChangedError: the record changed since `version`, or a chosen field
                 is not one the analysis would change.
-            RuntimeError: none of the chosen fields could be written.
+            CourtDecisionNotWrittenError: none of the chosen fields could be written.
+            WriteOutcomeUnknownError: a field may or may not have been written.
         """
         chosen = comparison.select(fields, version)
         values = {change.field: change.proposed for change in chosen if change.field not in {JURISDICTIONS_FIELD, PDF_FIELD}}
@@ -209,9 +271,14 @@ class CourtDecisionUpdater:
                 failed.append(PDF_FIELD)
 
         updated = [change for change in chosen if change.field not in failed]
+        if not updated:
+            raise CourtDecisionNotWrittenError(comparison.cold_id, failed)
+        cold_id = comparison.cold_id
+        if any(change.field == JURISDICTIONS_FIELD for change in updated):
+            cold_id = current_cold_id(comparison.record_id, cold_id)
         return CourtDecisionUpdate(
             record_id=comparison.record_id,
-            cold_id=comparison.cold_id,
+            cold_id=cold_id,
             updated_fields=[change.field for change in updated],
             previous_values={change.field: change.current for change in updated},
             failed_fields=failed,

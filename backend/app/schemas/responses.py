@@ -62,6 +62,7 @@ class SuggestionDetailItem(BaseModel):
     id: int
     pending_court_decision: PendingCourtDecisionUpdate | None = None
     created_at: datetime | None = None
+    case_citation: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
     moderation_status: str | None = None
     token_sub: str | None = None

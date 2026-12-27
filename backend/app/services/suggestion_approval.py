@@ -2,6 +2,8 @@
 
 import json
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
@@ -18,6 +20,7 @@ from app.services.nocodb import (
     COURT_DECISIONS_PDF_FIELD_ID,
     COURT_DECISIONS_TABLE_ID,
     NocoDBService,
+    WriteOutcomeUnknownError,
 )
 from app.services.suggestions import SuggestionService
 
@@ -170,6 +173,9 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     directly at the top level, with a 'raw_data' JSON string containing original
     analysis results and jurisdiction info.
 
+    A submission that records its edited fields leaves out those the submitter cleared, so only
+    submissions without that record fall back to the analyzer's own sections and themes.
+
     Args:
         submitted_data: The submitted_data from the case_analyzer record
         item: The full database row with metadata (username, user_email, data, etc.)
@@ -222,8 +228,6 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     jurisdiction_type = jurisdiction_info.get("legal_system_type")
     result["jurisdiction_type"] = jurisdiction_type
 
-    # A submission that records the edited fields leaves out those the submitter cleared, so only
-    # submissions without that record fall back to the analyzer's own sections and themes.
     analysis_results = {} if "editedFields" in raw_data_parsed else raw_data_parsed.get("analysisResults") or {}
     col_extraction = analysis_results.get("col_extraction") or {}
     result["choice_of_law_sections"] = plain_text(
@@ -466,7 +470,10 @@ def link_jurisdictions(
 ) -> bool:
     """Link jurisdiction IDs to the court decision record and return whether a link was made.
 
-    A failure is logged, not raised, because the record itself is already saved.
+    A refused link is logged, not raised, because the record itself is already saved.
+
+    Raises:
+        WriteOutcomeUnknownError: the link may or may not have been saved.
     """
     if not jurisdiction_ids:
         return False
@@ -477,6 +484,8 @@ def link_jurisdictions(
             field_id=COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
             linked_record_ids=jurisdiction_ids,
         )
+    except WriteOutcomeUnknownError:
+        raise
     except Exception as e:
         logger.exception("Failed to link jurisdictions: %s", str(e))
         return False
@@ -491,7 +500,10 @@ def handle_pdf_upload(
 ) -> bool:
     """Copy the submitted PDF from Azure to the court decision and return whether it was attached.
 
-    A failure is logged, not raised, because the record itself is already saved.
+    A failed copy is logged, not raised, because the record itself is already saved.
+
+    Raises:
+        WriteOutcomeUnknownError: the PDF may or may not have been attached.
     """
     if not pdf_url or not isinstance(pdf_url, str) or not pdf_url.strip():
         logger.warning("No pdf_url found for record %s - skipping PDF upload", merged_id)
@@ -516,6 +528,8 @@ def handle_pdf_upload(
             mime_type="application/pdf",
             field_name="Official Source (PDF)",
         )
+    except WriteOutcomeUnknownError:
+        raise
     except Exception as e:
         logger.exception("Failed to download/upload PDF from %s: %s", pdf_url, str(e))
         return False
@@ -567,6 +581,15 @@ def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
     )
 
 
+@contextmanager
+def _keeping_new_record(merged_id: int | str) -> Generator[None]:
+    """Log an unconfirmed addition to a record just created: failing the approval would create it again."""
+    try:
+        yield
+    except WriteOutcomeUnknownError:
+        logger.exception("Could not confirm an addition to new court decision %s", merged_id)
+
+
 def approve_case_analyzer(
     suggestion_service: SuggestionService,
     writer: MainDBWriter,
@@ -595,9 +618,11 @@ def approve_case_analyzer(
         logger.error("Failed to get record ID from NocoDB response: %s", created_record)
         raise ValueError("Failed to create record in NocoDB")
 
-    link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
+    with _keeping_new_record(merged_id):
+        link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
 
     pdf_url, file_name = submitted_pdf(item)
-    handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
+    with _keeping_new_record(merged_id):
+        handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
 
     return int(merged_id)

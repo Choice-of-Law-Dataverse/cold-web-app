@@ -1,6 +1,9 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from typing import Any
+
+import requests
 
 from app.services.http_session_manager import http_session_manager
 
@@ -10,6 +13,28 @@ COURT_DECISIONS_TABLE_ID = "mdmls7kc3a3w1vu"
 JURISDICTIONS_TABLE_ID = "mifmhrp3j91oao8"
 COURT_DECISIONS_JURISDICTIONS_FIELD_ID = "c2rumo81p8xw0pg"
 COURT_DECISIONS_PDF_FIELD_ID = "ciw1ko4kixrlep0"
+
+
+class WriteOutcomeUnknownError(Exception):
+    """Raised when NocoDB may have saved a change without confirming it."""
+
+
+@contextmanager
+def _confirmed_write() -> Generator[None]:
+    """Tell a write NocoDB refused from one it may have saved.
+
+    A 4xx response is a refusal and propagates as it is. Any other failure, such as a
+    timeout, a 5xx response or an unreadable reply, can follow a saved change.
+
+    Raises:
+        WriteOutcomeUnknownError: the change may or may not have been saved.
+    """
+    try:
+        yield
+    except requests.RequestException as e:
+        if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code < 500:
+            raise
+        raise WriteOutcomeUnknownError("NocoDB did not confirm whether the change was saved") from e
 
 
 class NocoDBService:
@@ -123,12 +148,17 @@ class NocoDBService:
         NocoDB takes the record ID in the body; it has no PATCH route with the ID in the path.
 
         Reference: https://nocodb.com/apis/v2/data
+
+        Raises:
+            requests.HTTPError: NocoDB refused the change.
+            WriteOutcomeUnknownError: the change may or may not have been saved.
         """
         logger.debug("Updating record %s in table %s, fields: %s", record_id, table_id, sorted(data))
-        resp = self.session.patch(self._records_url(table_id), headers=self.headers, json={"Id": record_id, **data})
-        logger.debug("Update row response: %s %s", resp.status_code, resp.text[:200])
-        resp.raise_for_status()
-        return resp.json()
+        with _confirmed_write():
+            resp = self.session.patch(self._records_url(table_id), headers=self.headers, json={"Id": record_id, **data})
+            logger.debug("Update row response: %s %s", resp.status_code, resp.text[:200])
+            resp.raise_for_status()
+            return resp.json()
 
     def upload_file(
         self,
@@ -215,6 +245,10 @@ class NocoDBService:
 
         Returns:
             API response
+
+        Raises:
+            requests.HTTPError: NocoDB refused the change.
+            WriteOutcomeUnknownError: the change may or may not have been saved.
         """
         logger.debug(
             "Linking records in table %s, record %s, field %s, linked IDs: %s",
@@ -230,10 +264,11 @@ class NocoDBService:
         data = [{"Id": link_id} for link_id in linked_record_ids]
 
         logger.debug("Linking records via v2 API: %s with data: %s", url, data)
-        resp = self.session.post(url, headers=self.headers, json=data)
-        logger.debug("Link records response: %s %s", resp.status_code, resp.text[:400])
-        resp.raise_for_status()
-        result = resp.json()
+        with _confirmed_write():
+            resp = self.session.post(url, headers=self.headers, json=data)
+            logger.debug("Link records response: %s %s", resp.status_code, resp.text[:400])
+            resp.raise_for_status()
+            result = resp.json()
         logger.debug("Link records result: %s", result)
         return result
 

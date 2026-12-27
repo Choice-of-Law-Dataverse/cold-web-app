@@ -578,7 +578,7 @@ export interface paths {
     head?: never;
     /**
      * Update an existing court decision from a case analysis
-     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected or the court decision changed since it was compared. Requires editor or admin role.
+     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
      */
     patch: operations["update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch"];
     trace?: never;
@@ -3237,6 +3237,7 @@ export interface components {
       pendingCourtDecision?:
         components["schemas"]["PendingCourtDecisionUpdate"] | null;
       createdAt?: string | null;
+      caseCitation?: string | null;
       payload?: {
         [key: string]: unknown;
       };

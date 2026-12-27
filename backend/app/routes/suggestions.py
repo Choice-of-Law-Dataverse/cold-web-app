@@ -21,7 +21,13 @@ from app.schemas.suggestions import (
     SuggestionPayload,
     SuggestionResponse,
 )
-from app.services.court_decision_update import CourtDecisionChangedError, CourtDecisionNotFoundError, search_court_decisions
+from app.services.court_decision_update import (
+    CourtDecisionAmbiguousError,
+    CourtDecisionChangedError,
+    CourtDecisionNotFoundError,
+    CourtDecisionNotWrittenError,
+    search_court_decisions,
+)
 from app.services.email_notifications import send_new_suggestion_notification
 from app.services.moderation import (
     CASE_ANALYZER,
@@ -32,6 +38,7 @@ from app.services.moderation import (
     category_for_slug,
     wake_nocodb,
 )
+from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.suggestion_approval import StructuredDataError
 from app.services.suggestions import (
     TERMINAL_STATUSES,
@@ -179,8 +186,9 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 @contextmanager
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
-    """Map a moderation decision's failures to 404 (missing), 409 (already decided or record changed),
-    422 (the analysis cannot be published as text) or 500."""
+    """Map a moderation decision's failures to 404 (missing), 409 (already decided, record changed or
+    CoLD ID shared), 422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did
+    not confirm the change) or 500."""
     try:
         yield
     except SuggestionNotFoundError as e:
@@ -194,6 +202,11 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
             status_code=status.HTTP_409_CONFLICT,
             detail=f"{e} or the analysis has changed. Compare them again before updating.",
         ) from e
+    except CourtDecisionAmbiguousError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Correct them in NocoDB first.") from e
+    except (CourtDecisionNotWrittenError, WriteOutcomeUnknownError) as e:
+        logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"{e}.") from e
     except StructuredDataError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"{e}. It cannot be published.") from e
     except Exception as e:
@@ -410,7 +423,8 @@ def compare_with_court_decision(
         "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, "
         "and marks the suggestion as approved. Other fields of the court decision stay unchanged. "
         "Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was "
-        "already approved or rejected or the court decision changed since it was compared. "
+        "already approved or rejected, the court decision changed since it was compared or several court "
+        "decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. "
         "Requires editor or admin role."
     ),
 )
@@ -427,9 +441,9 @@ def update_court_decision(
     if update.failed_fields:
         return StatusMessage(
             status="partial",
-            message=f"{cold_id} was updated, but these could not be added: {', '.join(update.failed_fields)}. Add them in NocoDB.",
+            message=f"{update.cold_id} was updated, but these could not be added: {', '.join(update.failed_fields)}. Add them in NocoDB.",
         )
-    return StatusMessage(status="success", message=f"{cold_id} was updated successfully")
+    return StatusMessage(status="success", message=f"{update.cold_id} was updated successfully")
 
 
 @router.post(

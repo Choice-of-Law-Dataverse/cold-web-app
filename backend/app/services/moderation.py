@@ -7,16 +7,18 @@ from typing import Any
 from uuid import uuid4
 
 import requests
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import config
 from app.services.court_decision_update import (
+    JURISDICTIONS_FIELD,
+    CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
     CourtDecisionComparison,
-    CourtDecisionNotFoundError,
     CourtDecisionUpdate,
     CourtDecisionUpdater,
-    find_court_decision_id,
+    current_cold_id,
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
@@ -82,6 +84,17 @@ RESERVED_PAYLOAD_FIELDS = frozenset(
 
 CASE_ANALYZER_APPROVAL_NOTE = "Automatically inserted into Court_Decisions table via NocoDB API"
 
+NOTHING_WRITTEN_ERRORS = (
+    CourtDecisionAmbiguousError,
+    CourtDecisionChangedError,
+    LookupError,
+    RuntimeError,
+    SQLAlchemyError,
+    ValueError,
+    requests.RequestException,
+)
+"""Failures of an update that leave the court decision as it was, unlike a `WriteOutcomeUnknownError`."""
+
 
 class UnknownCategoryError(LookupError):
     """Raised when a slug names no moderation category."""
@@ -130,7 +143,8 @@ class ModerationService:
     transaction. If that final status commit fails, the CoLD record remains while the
     suggestion stays undecided, and approving it again inserts a second record.
     For updates we commit the reviewed changes first, so an interrupted write can be
-    reconciled without sending a second PATCH or losing the original values.
+    reconciled without sending a second PATCH or losing the original values. A failure
+    known to have written nothing clears them again, so the update can simply be retried.
     """
 
     def __init__(
@@ -138,12 +152,10 @@ class ModerationService:
         suggestions: SuggestionService,
         writer_factory: Callable[[], MainDBWriter] = MainDBWriter,
         nocodb_factory: Callable[[], NocoDBService] = nocodb_from_config,
-        find_record_id: Callable[[str], int | None] = find_court_decision_id,
     ) -> None:
         self._suggestions = suggestions
         self._writer_factory = writer_factory
         self._nocodb_factory = nocodb_factory
-        self._find_record_id = find_record_id
 
     def approve(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> int:
         """Insert an undecided suggestion into CoLD, mark it approved and return the new record id.
@@ -185,6 +197,7 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             CourtDecisionNotFoundError: no court decision has `cold_id`.
+            CourtDecisionAmbiguousError: several court decisions have `cold_id`.
         """
         item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id)
         if item is None:
@@ -207,7 +220,11 @@ class ModerationService:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
             CourtDecisionNotFoundError: no court decision has `cold_id`.
+            CourtDecisionAmbiguousError: several court decisions have `cold_id`.
             CourtDecisionChangedError: the record changed since `version`.
+            CourtDecisionNotWrittenError: none of the chosen fields could be written.
+            WriteOutcomeUnknownError: a field may or may not have been written; the update
+                stays open until a moderator reconciles it.
         """
         updater = self._updater()
         table = CASE_ANALYZER.table
@@ -226,28 +243,23 @@ class ModerationService:
             }
             self._suggestions.save_decision_data(session, suggestion_id, data)
 
-        conflict = None
-        update = None
+        outcome: CourtDecisionUpdate | Exception
         with self._suggestions.lock_for_moderation(table, suggestion_id, resume_update=True) as session:
             item = self._locked_analysis(session, suggestion_id)
             data = dict(item["data"])
             pending = self._pending_update(data, operation_id)
             self._suggestions.lock_court_decision(session, pending["record_id"])
             try:
-                current = updater.compare(item, cold_id)
-                update = updater.update(item, current, fields, version)
-            except (CourtDecisionChangedError, CourtDecisionNotFoundError) as exc:
-                conflict = exc
-            if update and update.updated_fields:
-                self._finish_update(session, suggestion_id, data, update, moderator)
-            else:
+                outcome = updater.update(item, updater.compare(item, cold_id), fields, version)
+            except NOTHING_WRITTEN_ERRORS as exc:
+                outcome = exc
                 del data["pending_court_decision"]
                 self._suggestions.save_decision_data(session, suggestion_id, data)
-        if conflict:
-            raise conflict
-        if not update or not update.updated_fields:
-            raise RuntimeError(f"Could not write {', '.join(fields)} to {cold_id}")
-        return update
+            else:
+                self._finish_update(session, suggestion_id, data, outcome, moderator)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
     def _locked_analysis(self, session: Session, suggestion_id: int) -> dict[str, Any]:
         item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id, session=session)
@@ -276,9 +288,12 @@ class ModerationService:
             changes = {change["field"]: change["current"] for change in pending["changes"]}
             if not set(saved_fields) <= changes.keys():
                 raise StaleReconciliationError
+            cold_id = pending["cold_id"]
+            if JURISDICTIONS_FIELD in saved_fields:
+                cold_id = current_cold_id(pending["record_id"], cold_id)
             update = CourtDecisionUpdate(
                 pending["record_id"],
-                pending["cold_id"],
+                cold_id,
                 list(dict.fromkeys(saved_fields)),
                 {name: changes[name] for name in saved_fields},
                 [name for name in changes if name not in saved_fields],
@@ -311,7 +326,7 @@ class ModerationService:
             )
 
     def _updater(self) -> CourtDecisionUpdater:
-        return CourtDecisionUpdater(self._writer_factory(), self._nocodb_factory(), self._find_record_id)
+        return CourtDecisionUpdater(self._writer_factory(), self._nocodb_factory())
 
     def reject(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> None:
         """Mark an undecided suggestion as rejected.
