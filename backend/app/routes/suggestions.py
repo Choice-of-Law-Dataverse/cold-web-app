@@ -32,6 +32,7 @@ from app.services.moderation import (
     category_for_slug,
     wake_nocodb,
 )
+from app.services.suggestion_approval import StructuredDataError
 from app.services.suggestions import (
     TERMINAL_STATUSES,
     PendingDecisionUpdateError,
@@ -177,7 +178,8 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 @contextmanager
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
-    """Map a moderation decision's failures to 404 (missing), 409 (already decided or record changed) or 500."""
+    """Map a moderation decision's failures to 404 (missing), 409 (already decided or record changed),
+    422 (the analysis cannot be published as text) or 500."""
     try:
         yield
     except SuggestionNotFoundError as e:
@@ -191,6 +193,8 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
             status_code=status.HTTP_409_CONFLICT,
             detail=f"{e} or the analysis has changed. Compare them again before updating.",
         ) from e
+    except StructuredDataError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"{e}. It cannot be published.") from e
     except Exception as e:
         logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
         raise HTTPException(

@@ -33,6 +33,7 @@ from app.services.database import Database
 from app.services.moderation import ModerationService, wake_nocodb
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
+from app.services.suggestion_approval import StructuredDataError
 from app.services.suggestions import PendingDecisionUpdateError, SuggestionAlreadyModeratedError, SuggestionNotFoundError
 
 MODERATOR = "editor@cold.global"
@@ -428,6 +429,7 @@ class TestRoutes:
             (CourtDecisionNotFoundError(COLD_ID), 404),
             (SuggestionAlreadyModeratedError("approved"), 409),
             (CourtDecisionChangedError(COLD_ID), 409),
+            (StructuredDataError("theme"), 422),
             (RuntimeError("boom"), 500),
         ],
     )

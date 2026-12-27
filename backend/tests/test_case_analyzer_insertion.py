@@ -3,9 +3,10 @@
 Test case analyzer suggestion insertion into Court_Decisions table.
 """
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.services.moderation_writer import MainDBWriter
 from app.services.suggestion_approval import (
+    StructuredDataError,
     normalize_case_analyzer_payload,
     normalize_for_approval,
     prepare_nocodb_data,
@@ -367,10 +369,53 @@ class TestUnsubmittedAnalysis:
 
         assert _approved_data_for(payload) == {"relevant_facts": "Facts.", "internal_notes": "AI Model: gpt-test"}
 
-    @pytest.mark.parametrize("payload", [_new_format(relevant_facts={"x": "y"}), _old_format(relevant_facts={"x": "y"})])
-    def test_unreadable_structured_data_is_refused(self, payload: dict[str, Any]):
-        with pytest.raises(ValueError, match="structured data"):
+    @pytest.mark.parametrize(
+        ("payload", "field"),
+        [
+            (_new_format(relevant_facts={"x": "y"}), "Relevant facts"),
+            (_old_format(relevant_facts={"x": "y"}), "Relevant facts"),
+            (_new_format(themes={"x": "y"}), "Theme"),
+            (_old_format(classification=[{"x": "y"}]), "Theme"),
+        ],
+    )
+    def test_unreadable_structured_data_is_refused(self, payload: dict[str, Any], field: str):
+        with pytest.raises(StructuredDataError, match=f"{field} holds structured data"):
             _approved_data_for(payload)
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            _new_format(themes=["Party autonomy", "Tacit choice"]),
+            _old_format(classification=[["Party autonomy", "Tacit choice"]]),
+        ],
+    )
+    def test_listed_themes_are_published_as_text(self, payload: dict[str, Any]):
+        assert "Theme: Party autonomy, Tacit choice\n" in _approved_data_for(payload)["internal_notes"]
+
+
+class TestClearedFields:
+    """What the submitter cleared stays cleared; the analyzer's text returns only when edits were not recorded."""
+
+    ANALYSIS: ClassVar = {
+        "analysisResults": {
+            "col_extraction": {"col_sections": ["First passage.", "Second passage."]},
+            "theme_classification": {"themes": ["Party autonomy", "Tacit choice"]},
+        }
+    }
+
+    def test_cleared_sections_and_themes_stay_empty(self):
+        raw_data = json.dumps({**self.ANALYSIS, "editedFields": {"themes": "", "choiceOfLawSections": ""}})
+
+        assert _approved_data_for(_new_format(raw_data=raw_data)) == {
+            "abstract": "Abstract",
+            "internal_notes": "AI Model: gpt-test",
+        }
+
+    def test_older_submissions_keep_every_section_and_theme(self):
+        data = _approved_data_for(_new_format(raw_data=json.dumps(self.ANALYSIS)))
+
+        assert data["quote"] == "First passage.\n\nSecond passage."
+        assert "Theme: Party autonomy, Tacit choice\n" in data["internal_notes"]
 
 
 if __name__ == "__main__":

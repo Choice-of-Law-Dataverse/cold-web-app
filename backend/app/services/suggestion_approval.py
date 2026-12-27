@@ -57,16 +57,23 @@ ANALYZER_STEP_FIELDS: dict[str, tuple[AnalysisStep, str, str]] = {
 """Submission field -> the analysis step that produces it, its key in that step's result, and the list separator."""
 
 
-def plain_text(value: Any, separator: str = ", ") -> Any:
-    """Return a value as it may be published: lists of texts joined, other plain values unchanged.
+class StructuredDataError(ValueError):
+    """Raised when a field of an analysis holds structured data, which would be published as JSON."""
+
+    def __init__(self, field: str) -> None:
+        super().__init__(f"{field.replace('_', ' ').capitalize()} holds structured data instead of text")
+
+
+def plain_text(field: str, value: Any, separator: str = ", ") -> Any:
+    """Return the value of a field as it may be published: lists of texts joined, other plain values unchanged.
 
     Raises:
-        ValueError: the value is structured data, which would be published as JSON.
+        StructuredDataError: the value is structured data.
     """
     if isinstance(value, list):
-        return separator.join(str(plain_text(entry)).strip() for entry in value if entry not in (None, "")) or None
+        return separator.join(str(plain_text(field, entry)).strip() for entry in value if entry not in (None, "")) or None
     if isinstance(value, dict):
-        raise ValueError(f"Expected text but got structured data with keys {sorted(value)}")
+        raise StructuredDataError(field)
     return value
 
 
@@ -83,12 +90,12 @@ def submitted_data_from_steps(steps: dict[str, Any]) -> dict[str, Any]:
     Placeholders such as "NA" are left out: they mean the decision has no such content.
 
     Raises:
-        ValueError: a step result does not have the expected key.
+        StructuredDataError: a step result does not have the expected key.
     """
     submitted: dict[str, Any] = {}
     for field, (step, key, separator) in ANALYZER_STEP_FIELDS.items():
         result = steps.get(step)
-        text = plain_text(result.get(key, result) if isinstance(result, dict) else result, separator)
+        text = plain_text(field, result.get(key, result) if isinstance(result, dict) else result, separator)
         if text is not None and not is_placeholder_text(str(text)):
             submitted[field] = text
 
@@ -145,8 +152,12 @@ def _courts_position(position: Any, obiter: Any, dissent: Any, *, include_opinio
     if not include_opinions:
         return position
     parts: list[str] = []
-    for label, value in (("", position), ("Obiter Dicta: ", obiter), ("Dissenting Opinions: ", dissent)):
-        text = str(plain_text(value) or "").strip()
+    for field, label, value in (
+        ("courts_position", "", position),
+        ("obiter_dicta", "Obiter Dicta: ", obiter),
+        ("dissenting_opinions", "Dissenting Opinions: ", dissent),
+    ):
+        text = str(plain_text(field, value) or "").strip()
         if text:
             parts.append(f"{label}{text}")
     return "\n\n".join(parts) or None
@@ -211,34 +222,22 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     jurisdiction_type = jurisdiction_info.get("legal_system_type")
     result["jurisdiction_type"] = jurisdiction_type
 
-    # Sections - prefer direct field, fall back to raw_data.analysisResults
-    col_sections = submitted_data.get("choice_of_law_sections")
-    if not col_sections:
-        analysis_results = raw_data_parsed.get("analysisResults", {}) or {}
-        col_extraction = analysis_results.get("col_extraction", {}) or {}
-        col_sections = col_extraction.get("col_section") or col_extraction.get("col_sections")
-        if isinstance(col_sections, list) and col_sections:
-            col_sections = col_sections[-1] if col_sections else None
-    result["choice_of_law_sections"] = col_sections
-
-    # Theme - prefer direct field, fall back to raw_data.analysisResults
-    theme_val = submitted_data.get("themes")
-    if not theme_val:
-        analysis_results = raw_data_parsed.get("analysisResults", {}) or {}
-        theme_classification = analysis_results.get("theme_classification", {}) or {}
-        theme_val = (
-            theme_classification.get("classification")
-            or theme_classification.get("theme")
-            or theme_classification.get("themes")
-        )
-        if isinstance(theme_val, list) and theme_val:
-            theme_val = theme_val[-1]
-    if isinstance(theme_val, list | dict):
-        try:
-            theme_val = json.dumps(theme_val, ensure_ascii=False)
-        except TypeError, ValueError:
-            theme_val = str(theme_val)
-    result["theme"] = theme_val
+    # A submission that records the edited fields leaves out those the submitter cleared, so only
+    # submissions without that record fall back to the analyzer's own sections and themes.
+    analysis_results = {} if "editedFields" in raw_data_parsed else raw_data_parsed.get("analysisResults") or {}
+    col_extraction = analysis_results.get("col_extraction") or {}
+    result["choice_of_law_sections"] = plain_text(
+        "choice_of_law_sections",
+        submitted_data.get("choice_of_law_sections") or col_extraction.get("col_section") or col_extraction.get("col_sections"),
+        "\n\n",
+    )
+    theme_classification = analysis_results.get("theme_classification") or {}
+    result["theme"] = (
+        submitted_data.get("themes")
+        or theme_classification.get("classification")
+        or theme_classification.get("theme")
+        or theme_classification.get("themes")
+    )
 
     # Direct fields from new format
     result["abstract"] = submitted_data.get("abstract")
@@ -357,14 +356,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
 
     # Sections and themes
     result["choice_of_law_sections"] = last_item(pref("col_section_edited", "col_section"))
-    theme_val = last_item(pref("classification_edited", "classification"))
-    # If list item is dict or list, stringify
-    if isinstance(theme_val, list | dict):
-        try:
-            theme_val = json.dumps(theme_val, ensure_ascii=False)
-        except TypeError, ValueError:
-            theme_val = str(theme_val)
-    result["theme"] = theme_val
+    result["theme"] = last_item(pref("classification_edited", "classification"))
 
     # Abstract and facts
     result["abstract"] = pref("abstract_edited", "abstract", "summary_edited", "summary")
@@ -543,7 +535,7 @@ def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     analysis that was never submitted, otherwise the legacy payload.
 
     Raises:
-        ValueError: a field holds structured data that cannot be published as text.
+        StructuredDataError: a field holds structured data that cannot be published as text.
     """
     submitted_data = item.get("submitted_data")
     payload = item.get("payload") or {}
@@ -555,7 +547,7 @@ def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     else:
         normalized = normalize_case_analyzer_payload(payload, item)
         is_legacy = True
-    return {key: value if key == "raw_data" else plain_text(value) for key, value in normalized.items()}, is_legacy
+    return {key: value if key == "raw_data" else plain_text(key, value) for key, value in normalized.items()}, is_legacy
 
 
 def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
