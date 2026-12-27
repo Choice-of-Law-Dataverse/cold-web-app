@@ -26,7 +26,7 @@ from app.schemas.suggestions import (
     SuggestionPayload,
     SuggestionResponse,
 )
-from app.services.case_analysis_store import CaseAnalysisStore, PendingDecisionUpdateError
+from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionUpdateError
 from app.services.court_decision_update import (
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
@@ -206,8 +206,8 @@ def _category_or_404(slug: str) -> ModerationCategory:
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
     """Map a moderation decision's failures to HTTP errors.
 
-    404 (missing), 409 (already decided, suggested edit, record changed or CoLD ID shared), 422 (the analysis
-    cannot be published as text), 502 (NocoDB saved nothing or did not confirm the change) or 500.
+    404 (missing), 409 (already decided, unfinished analysis, suggested edit, record changed or CoLD ID shared),
+    422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did not confirm the change) or 500.
     """
     try:
         yield
@@ -217,6 +217,7 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except (
         SuggestionAlreadyModeratedError,
+        AnalysisUnfinishedError,
         SuggestedEditError,
         PendingDecisionUpdateError,
         StaleReconciliationError,
@@ -389,7 +390,7 @@ async def get_suggestion_detail(
         "For case-analyzer suggestions, this runs the full approval pipeline. "
         "For other categories, the payload is written directly to the target table. "
         "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
-        "or when it edits an existing record, which has to be changed in NocoDB; "
+        "when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; "
         "a failed approval leaves the suggestion pending. Requires editor or admin role."
     ),
 )
@@ -506,7 +507,7 @@ def preview_court_decision(
         "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as "
         "approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be "
         "missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or "
-        "rejected or the analysis changed since the preview. Requires editor or admin role."
+        "rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role."
     ),
 )
 def create_court_decision(
@@ -557,8 +558,8 @@ def compare_with_court_decision(
         "and marks the suggestion as approved. Other fields of the court decision stay unchanged. "
         "Returns status `partial` when the jurisdiction or PDF could not be added. "
         "Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was "
-        "already approved or rejected, the court decision changed since it was compared or several court "
-        "decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. "
+        "already approved or rejected, the analysis is unfinished, the court decision changed since it was compared "
+        "or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. "
         "Requires editor or admin role."
     ),
 )
@@ -585,8 +586,8 @@ def update_court_decision(
     summary="Reject a suggestion",
     description=(
         "Mark a pending suggestion as rejected. The record is preserved for audit but not inserted into CoLD. "
-        "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected. "
-        "Requires editor or admin role."
+        "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
+        "or when it is an unfinished case analysis. Requires editor or admin role."
     ),
 )
 def reject_suggestion(

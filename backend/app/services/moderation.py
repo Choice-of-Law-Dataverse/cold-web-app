@@ -210,6 +210,7 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            AnalysisUnfinishedError: the case analysis is not finished.
             SuggestedEditError: the suggestion edits an existing record.
         """
         if category.target_table is None:
@@ -263,6 +264,7 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            AnalysisUnfinishedError: the case analysis is not finished.
             AnalysisChangedError: the analysis changed since the moderator chose the fields.
         """
         with self._analyses.lock_for_decision(suggestion_id) as analysis:
@@ -307,6 +309,7 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            AnalysisUnfinishedError: the case analysis is not finished.
             CourtDecisionNotFoundError: no court decision has `cold_id`.
             CourtDecisionAmbiguousError: several court decisions have `cold_id`.
             CourtDecisionChangedError: the record changed since `version`.
@@ -410,6 +413,7 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            AnalysisUnfinishedError: the case analysis is not finished.
         """
         if category.target_table is None:
             with self._analyses.lock_for_decision(suggestion_id) as analysis:

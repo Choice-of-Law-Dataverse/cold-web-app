@@ -23,6 +23,8 @@ from app.services.suggestions_schema import suggestions_case_analyzer
 
 SUBMITTED_STATUSES = TERMINAL_STATUSES | {FeedbackModerationStatus.PENDING.value}
 
+DECIDABLE_STATUSES = frozenset({FeedbackModerationStatus.PENDING.value, "completed"})
+
 _NO_CITATION = frozenset({"", "na", "n/a", "none", "not applicable", "unknown"})
 
 
@@ -31,6 +33,14 @@ class AnalysisSubmittedError(Exception):
 
     def __init__(self, status: str) -> None:
         super().__init__(f"Draft already submitted for moderation (status: {status})")
+        self.status = status
+
+
+class AnalysisUnfinishedError(Exception):
+    """Raised when a moderator would decide on a case analysis whose results are not complete."""
+
+    def __init__(self, status: str) -> None:
+        super().__init__(f"This analysis is not finished and cannot be approved or rejected (status: {status})")
         self.status = status
 
 
@@ -271,6 +281,9 @@ class CaseAnalysisStore:
     def lock_for_decision(self, analysis_id: int, *, resume_update: bool = False) -> Generator[LockedAnalysis]:
         """Lock an undecided analysis for the duration of one moderation decision.
 
+        Moderators decide on submitted and finished analyses, and on older ones without a status.
+        `resume_update` continues an update that already passed this check.
+
         A concurrent decision waits for the lock, then sees the recorded decision and raises
         `SuggestionAlreadyModeratedError`. What the block does to the yielded analysis is
         committed when it exits normally and rolled back when it raises.
@@ -279,12 +292,15 @@ class CaseAnalysisStore:
             SuggestionNotFoundError: the analysis does not exist.
             SuggestionAlreadyModeratedError: the analysis already carries a decision.
             PendingDecisionUpdateError: an interrupted update awaits its outcome and `resume_update` is not set.
+            AnalysisUnfinishedError: the analysis is not finished and `resume_update` is not set.
         """
         with self._change(analysis_id) as (session, record):
             if record["moderation_status"] in TERMINAL_STATUSES:
                 raise SuggestionAlreadyModeratedError(record["moderation_status"])
             if not resume_update:
                 _require_no_pending_update(record)
+                if record["moderation_status"] and record["moderation_status"] not in DECIDABLE_STATUSES:
+                    raise AnalysisUnfinishedError(record["moderation_status"])
             yield LockedAnalysis(session, self._table, record)
 
     def delete(self, analysis_id: int) -> None:

@@ -25,7 +25,7 @@ from app.routes.suggestions import (
 )
 from app.schemas.suggestions import CourtDecisionCreateRequest
 from app.services import suggestion_approval
-from app.services.case_analysis_store import CaseAnalysisStore, PendingDecisionUpdateError
+from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionUpdateError
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
@@ -193,6 +193,49 @@ class TestCaseAnalyzerDecisions:
 
         assert approve_error.value.status == "rejected"
         assert _row(engine, table)["moderation_status"] == "rejected"
+
+    @pytest.mark.parametrize("status", ["draft", "analyzing", "failed"])
+    def test_an_unfinished_analysis_cannot_be_decided(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], status: str
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status=status)
+        before = _row(engine, table)
+        nocodb = FakeNocoDB()
+        moderation = _moderation(CaseAnalysisStore(table), nocodb)
+
+        with pytest.raises(AnalysisUnfinishedError, match=status):
+            moderation.approve(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(AnalysisUnfinishedError, match=status):
+            moderation.create_court_decision(1, FieldSelection(["abstract"], "version"), MODERATOR)
+        with pytest.raises(AnalysisUnfinishedError, match=status):
+            moderation.reject(CASE_ANALYZER, 1, MODERATOR)
+
+        assert nocodb.created == []
+        assert _row(engine, table) == before
+
+    @pytest.mark.parametrize("status", ["pending", "completed", None])
+    def test_a_finished_analysis_can_be_decided(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], status: str | None
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status=status)
+
+        _moderation(CaseAnalysisStore(table), FakeNocoDB()).approve(CASE_ANALYZER, 1, MODERATOR)
+
+        assert _row(engine, table)["moderation_status"] == "approved"
+
+    @pytest.mark.parametrize("status", ["analyzing", "failed"])
+    def test_an_interrupted_update_can_be_finished_after_a_new_run_started(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], status: str
+    ) -> None:
+        engine, table = case_analyzer_table
+        pending = {"operation_id": "test", "record_id": 77, "cold_id": "CD-CHE-1", "changes": []}
+        _insert_analysis(engine, table, moderation_status=status, data={"pending_court_decision": pending})
+
+        _moderation(CaseAnalysisStore(table), FakeNocoDB()).reconcile_court_decision(1, "test", [], MODERATOR)
+
+        assert "pending_court_decision" not in _row(engine, table)["data"]
 
     def test_missing_suggestion_is_not_found(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         _, table = case_analyzer_table
@@ -593,6 +636,7 @@ class TestDecisionRoutes:
         [
             (SuggestionNotFoundError("missing"), 404),
             (SuggestionAlreadyModeratedError("approved"), 409),
+            (AnalysisUnfinishedError("draft"), 409),
             (SuggestedEditError("LIT-12"), 409),
             (RuntimeError("boom"), 500),
         ],
