@@ -1,9 +1,10 @@
 """Compare models for the case analyzer on published court decisions.
 
-Runs the analyzer once per decision with the configured models, then repeats each task with every
-candidate on the same upstream results, so a difference in a task's answer comes from that task's
-model. Candidates are written as ``model@effort``; a name with a slash runs through OpenRouter and
-needs OPENROUTER_API_KEY in ``backend/.env``.
+Runs each task with its configured model and every candidate on the same upstream results, so a
+difference in a task's answer comes from that task's model. The configured model's answer feeds the
+next task, or the first candidate's when the configured model fails. Candidates are written as
+``model@effort``; a name with a slash runs through OpenRouter and needs OPENROUTER_API_KEY in
+``backend/.env``.
 
 Example, run from ``backend/``:
     uv run python scripts/compare_case_analyzer_models.py --output ../.context/models \
@@ -354,24 +355,24 @@ async def compare_decision(
             *(asyncio.create_task(run_task(decision, task, model, call, record)) for model in models)
         )
         runs.extend(run for run, _ in results)
-        baseline = results[0][1]
-        if baseline is None:
-            raise RuntimeError(f"{task} failed on the configured model")
-        return baseline
+        answer = next((output for _, output in results if output is not None), None)
+        if answer is None:
+            raise RuntimeError(f"{task} failed on every model")
+        return answer
 
     try:
         jurisdiction_result, sections = await asyncio.gather(
             step("jurisdiction_classification", lambda: detect_precise_jurisdiction_with_confidence(document.text)),
             step("col_section", lambda: extract_col_section(document)),
         )
-        await step("col_retrieval", lambda: extract_col_section(document))
         system = jurisdiction_result.legal_system_type
         jurisdiction = jurisdiction_result.precise_jurisdiction
-        themes, _, facts, provisions = await asyncio.gather(
+        themes, facts, provisions, _, _ = await asyncio.gather(
             step("themes", lambda: classify_themes(document, str(sections), system, jurisdiction)),
-            step("case_citation", lambda: extract_case_citation(document, system, jurisdiction)),
             step("relevant_facts", lambda: extract_relevant_facts(document, sections, system, jurisdiction)),
             step("pil_provisions", lambda: extract_pil_provisions(document, sections, system, jurisdiction)),
+            step("case_citation", lambda: extract_case_citation(document, system, jurisdiction)),
+            step("col_retrieval", lambda: extract_col_section(document)),
         )
         issue = await step("col_issue", lambda: extract_col_issue(document, sections, system, jurisdiction, themes))
         analysis = (document, sections, system, jurisdiction, themes, issue)
