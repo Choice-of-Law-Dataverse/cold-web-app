@@ -3,16 +3,15 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { useLogoWaits } from "@/composables/useLogoWait";
 import CourtDecisionUpdatePanel from "./CourtDecisionUpdatePanel.vue";
+import CourtDecisionRecovery from "./CourtDecisionRecovery.vue";
 
 const api = vi.hoisted(() => ({
-  search: vi.fn(),
+  findCourtDecisions: vi.fn(),
+  reconcileCourtDecision: vi.fn(),
   compareWithCourtDecision: vi.fn(),
   updateCourtDecision: vi.fn(),
 }));
 
-vi.mock("@/composables/useApiClient", () => ({
-  useApiClient: () => ({ client: { GET: api.search } }),
-}));
 vi.mock("#imports", async () => {
   const { ref } = await import("vue");
   const waits = ref(0);
@@ -71,11 +70,9 @@ async function mountWithComparison() {
 describe("CourtDecisionUpdatePanel", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    api.search.mockResolvedValue({
-      data: {
-        totalMatches: 1,
-        results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
-      },
+    api.findCourtDecisions.mockResolvedValue({
+      totalMatches: 1,
+      results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
     });
     api.compareWithCourtDecision.mockResolvedValue(COMPARISON);
   });
@@ -83,11 +80,41 @@ describe("CourtDecisionUpdatePanel", () => {
   it("looks for the submitted citation among court decisions", async () => {
     const wrapper = await mountPanel();
 
-    expect(api.search.mock.calls[0]?.[1].params.query).toMatchObject({
-      search_string: "Home Ice Cream",
-      tables: ["Court Decisions"],
-    });
+    expect(api.findCourtDecisions).toHaveBeenCalledWith("Home Ice Cream", 1);
     expect(wrapper.get(".match").text()).toContain("CD-AUS-12");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.findCourtDecisions).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the moderator compare the sixth result without dropping earlier matches", async () => {
+    api.findCourtDecisions
+      .mockResolvedValueOnce({
+        totalMatches: 6,
+        results: Array.from({ length: 5 }, (_, i) => ({
+          coldId: `CD-AUS-${i}`,
+        })),
+      })
+      .mockResolvedValueOnce({
+        totalMatches: 6,
+        results: [{ coldId: "CD-AUS-12" }],
+      });
+    const wrapper = await mountPanel();
+    expect(wrapper.text()).toContain("Showing 5 of 6");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Load More")!
+      .trigger("click");
+    await flushPromises();
+    expect(api.findCourtDecisions).toHaveBeenLastCalledWith(
+      "Home Ice Cream",
+      2,
+    );
+    expect(wrapper.text()).toContain("Showing 6 of 6");
+    expect(wrapper.text()).not.toContain("Load More");
+    await wrapper.findAll(".match")[5]!.trigger("click");
+    await flushPromises();
+    expect(api.compareWithCourtDecision).toHaveBeenCalledWith(1, "CD-AUS-12");
   });
 
   it("writes only the empty fields unless the moderator selects more", async () => {
@@ -134,6 +161,20 @@ describe("CourtDecisionUpdatePanel", () => {
     expect(wrapper.emitted("updated")).toBeUndefined();
   });
 
+  it("keeps the error visible when the refreshed comparison is empty", async () => {
+    api.updateCourtDecision.mockRejectedValue(new Error("Already approved"));
+    const wrapper = await mountWithComparison();
+    api.compareWithCourtDecision.mockResolvedValue({
+      ...COMPARISON,
+      changes: [],
+    });
+    await wrapper.get("[data-testid='update-court-decision']").trigger("click");
+    await flushPromises();
+    expect(wrapper.emitted("failed")).toEqual([["Already approved"]]);
+    expect(wrapper.get("[role='alert']").text()).toBe("Already approved");
+    expect(wrapper.text()).not.toContain("reject this submission");
+  });
+
   it("rolls the logo while it compares", async () => {
     let finish = (_: typeof COMPARISON) => {};
     api.compareWithCourtDecision.mockReturnValue(
@@ -157,9 +198,42 @@ describe("CourtDecisionUpdatePanel", () => {
     });
     const wrapper = await mountWithComparison();
 
-    expect(wrapper.text()).toContain("already contains everything");
+    expect(wrapper.text()).toContain("No changes are available");
     expect(wrapper.find("[data-testid='update-court-decision']").exists()).toBe(
       false,
     );
   });
+});
+
+describe("CourtDecisionRecovery", () => {
+  it.each([true, false])(
+    "records only verified fields without another PATCH (saved=%s)",
+    async (saved) => {
+      vi.resetAllMocks();
+      api.reconcileCourtDecision.mockResolvedValue({ message: "Recorded" });
+      const wrapper = mount(CourtDecisionRecovery, {
+        props: {
+          suggestionId: 1,
+          pending: { ...COMPARISON, operationId: "op", recordId: 12 },
+        },
+        global: {
+          stubs: {
+            UButton: { template: "<button><slot /></button>" },
+            UAlert: true,
+          },
+        },
+      });
+      expect(wrapper.get("button").attributes("disabled")).toBeDefined();
+      if (saved) await wrapper.get("input[value='Abstract']").setValue(true);
+      await wrapper.get("input:not([value])").setValue(true);
+      await wrapper.get("button").trigger("click");
+      await flushPromises();
+      expect(api.reconcileCourtDecision).toHaveBeenCalledWith(1, {
+        operationId: "op",
+        savedFields: saved ? ["Abstract"] : [],
+      });
+      expect(api.updateCourtDecision).not.toHaveBeenCalled();
+      expect(wrapper.emitted("resolved")).toEqual([["Recorded"]]);
+    },
+  );
 });

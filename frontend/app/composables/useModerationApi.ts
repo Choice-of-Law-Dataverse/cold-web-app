@@ -93,6 +93,29 @@ export function useModerationApi() {
     return data;
   };
 
+  const findCourtDecisions = async (query: string, page: number) => {
+    const { data, error } = await client.GET(
+      "/suggestions/case-analyzer/court-decisions/search",
+      { params: { query: { query, page, page_size: 5 } } },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to search court decisions");
+    return data;
+  };
+
+  const reconcileCourtDecision = async (
+    id: number,
+    body: components["schemas"]["ReconcileCourtDecisionRequest"],
+  ) => {
+    const { data, error } = await client.POST(
+      "/suggestions/case-analyzer/{suggestion_id}/reconcile",
+      { params: { path: { suggestion_id: id } }, body },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to record the verified changes");
+    return data;
+  };
+
   const updateCourtDecision = async (
     id: number,
     coldId: string,
@@ -145,6 +168,8 @@ export function useModerationApi() {
     getSuggestionDetail,
     approveSuggestion,
     compareWithCourtDecision,
+    findCourtDecisions,
+    reconcileCourtDecision,
     updateCourtDecision,
     rejectSuggestion,
     deleteSuggestion,

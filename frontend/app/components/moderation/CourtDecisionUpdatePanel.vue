@@ -1,7 +1,7 @@
 <template>
   <section class="update-panel" aria-labelledby="update-panel-title">
     <h2 id="update-panel-title" class="text-cold-night text-lg font-semibold">
-      Is this decision already in CoLD?
+      Is This Decision Already in CoLD?
     </h2>
     <p class="text-cold-slate mt-1 text-sm">
       Search for it first. If it is there, add this analysis to the existing
@@ -11,15 +11,27 @@
     <form class="mt-4 flex gap-2" @submit.prevent="search">
       <UInput
         v-model="searchText"
+        :disabled="updating"
         class="flex-1"
         icon="i-heroicons-magnifying-glass"
         placeholder="Case name or citation"
         aria-label="Search existing court decisions"
       />
-      <UButton type="submit" variant="outline" color="neutral">Search</UButton>
+      <UButton
+        type="submit"
+        :disabled="updating || !searchText.trim()"
+        variant="outline"
+        color="neutral"
+        >Search</UButton
+      >
     </form>
 
-    <p v-if="searching" class="text-cold-slate mt-4 text-sm">Searching…</p>
+    <p
+      v-if="searching && !isFetchingNextPage"
+      class="text-cold-slate mt-4 text-sm"
+    >
+      Searching…
+    </p>
     <InlineError v-else-if="searchError" class="mt-4" :error="searchError" />
     <p
       v-else-if="submittedText && matches.length === 0"
@@ -28,23 +40,47 @@
       No existing decision contains all of these words. Try fewer, such as the
       name of one party.
     </p>
-    <ul v-else-if="matches.length > 0" class="mt-4 flex flex-col gap-2">
-      <li v-for="match in matches" :key="match.coldId">
-        <button
-          type="button"
-          class="match"
-          :class="{ 'match--selected': match.coldId === selectedId }"
-          :aria-pressed="match.coldId === selectedId"
-          :disabled="updating"
-          @click="select(match.coldId)"
-        >
-          <span class="text-cold-night text-sm font-medium">
-            {{ match.title }}
-          </span>
-          <span class="text-cold-slate text-xs">{{ match.details }}</span>
-        </button>
-      </li>
-    </ul>
+    <template v-else-if="matches.length > 0">
+      <p class="text-cold-slate mt-4 text-sm">
+        Showing {{ matches.length }} of
+        {{ searchPages?.pages[0]?.totalMatches }} decisions
+      </p>
+      <ul class="mt-2 flex flex-col gap-2">
+        <li v-for="match in matches" :key="match.coldId">
+          <button
+            type="button"
+            class="match"
+            :class="{ 'match--selected': match.coldId === selectedId }"
+            :aria-pressed="match.coldId === selectedId"
+            :disabled="updating"
+            @click="select(match.coldId)"
+          >
+            <span class="text-cold-night text-sm font-medium">
+              {{ match.title }}
+            </span>
+            <span class="text-cold-slate text-xs">{{ match.details }}</span>
+          </button>
+        </li>
+      </ul>
+      <UButton
+        v-if="hasNextPage"
+        class="mt-3"
+        color="neutral"
+        variant="outline"
+        :loading="isFetchingNextPage"
+        :disabled="updating"
+        @click="fetchNextPage()"
+        >Load More</UButton
+      >
+    </template>
+
+    <UAlert
+      v-if="updateError"
+      class="mt-4"
+      color="error"
+      variant="subtle"
+      :title="updateError"
+    />
 
     <div v-if="selectedId" class="mt-6">
       <p v-if="comparing" class="text-cold-slate text-sm">Comparing…</p>
@@ -53,12 +89,15 @@
         v-else-if="comparison && comparison.changes.length === 0"
         class="text-cold-slate text-sm"
       >
-        {{ selectedId }} already contains everything in this analysis. You can
-        reject this submission.
+        No changes are available for {{ selectedId }}.
+        <template v-if="!updateError"
+          >If the decision is complete, you can reject this
+          submission.</template
+        >
       </p>
       <template v-else-if="comparison">
         <h3 class="text-cold-night text-sm font-semibold">
-          Choose what to write to {{ selectedId }}
+          Choose What to Write to {{ selectedId }}
         </h3>
         <p class="text-cold-slate mt-1 text-sm">
           Empty fields are selected for you. Selecting a field that has a value
@@ -104,14 +143,6 @@
           </label>
         </div>
 
-        <UAlert
-          v-if="updateError"
-          class="mt-4"
-          color="error"
-          variant="subtle"
-          :title="updateError"
-        />
-
         <UButton
           class="mt-4"
           color="success"
@@ -130,12 +161,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useQuery } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useLogoWait } from "@/composables/useLogoWait";
 import { useModerationApi } from "@/composables/useModerationApi";
-import { useSearch } from "@/composables/useSearch";
-import type { CourtDecisionSearchResult } from "@/types/search";
 import { courtDecisionTitle } from "@/utils/courtDecisionTitle";
 
 const props = defineProps<{
@@ -144,11 +173,15 @@ const props = defineProps<{
   disabled?: boolean;
 }>();
 
-const emit = defineEmits<{ updated: [message: string] }>();
+const emit = defineEmits<{
+  updated: [message: string];
+  failed: [message: string];
+}>();
 
 const updating = defineModel<boolean>("updating", { default: false });
 
-const { compareWithCourtDecision, updateCourtDecision } = useModerationApi();
+const { compareWithCourtDecision, updateCourtDecision, findCourtDecisions } =
+  useModerationApi();
 
 const searchText = ref(props.citation);
 const submittedText = ref(props.citation.trim());
@@ -158,34 +191,47 @@ const updateError = ref<string | null>(null);
 
 const {
   data: searchPages,
-  isLoading: searching,
+  isFetching: searching,
+  isFetchingNextPage,
+  fetchNextPage,
+  hasNextPage,
+  refetch: searchAgain,
   error: searchError,
-} = useSearch(
-  computed(() => ({
-    query: submittedText.value,
-    filters: { type: "Court Decisions" },
-    pageSize: 5,
-    enabledOverride: Boolean(submittedText.value),
-  })),
-);
+} = useInfiniteQuery({
+  queryKey: computed(() => ["moderation-court-decisions", submittedText.value]),
+  enabled: computed(() => Boolean(submittedText.value)),
+  initialPageParam: 1,
+  queryFn: ({ pageParam, queryKey }) =>
+    findCourtDecisions(queryKey[1] ?? "", pageParam),
+  getNextPageParam: (last, pages) => {
+    const shown = pages.reduce((total, page) => total + page.results.length, 0);
+    return last.results.length && shown < last.totalMatches
+      ? pages.length + 1
+      : undefined;
+  },
+  staleTime: 0,
+  gcTime: 0,
+  throwOnError: false,
+});
 
 const matches = computed(() =>
-  (searchPages.value?.pages[0]?.results ?? []).flatMap((result) => {
-    const decision = result as CourtDecisionSearchResult;
-    if (!decision.coldId) return [];
-    const title = courtDecisionTitle(decision.caseTitle, decision.caseCitation);
-    const citation =
-      decision.caseCitation === title ? null : decision.caseCitation;
-    return [
-      {
+  (searchPages.value?.pages ?? [])
+    .flatMap((page) => page.results)
+    .map((decision) => {
+      const title = courtDecisionTitle(
+        decision.caseTitle,
+        decision.caseCitation,
+      );
+      const citation =
+        decision.caseCitation === title ? null : decision.caseCitation;
+      return {
         coldId: decision.coldId,
         title: title || decision.coldId,
-        details: [decision.coldId, citation, decision.jurisdictions]
+        details: [decision.coldId, citation, decision.date]
           .filter(Boolean)
           .join(" · "),
-      },
-    ];
-  }),
+      };
+    }),
 );
 
 const {
@@ -206,6 +252,7 @@ const {
   gcTime: 0,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
+  throwOnError: false,
 });
 
 watch(comparison, (current) => {
@@ -222,8 +269,13 @@ function select(coldId: string) {
 }
 
 function search() {
+  if (updating.value || !searchText.value.trim()) return;
   updateError.value = null;
   selectedId.value = null;
+  if (submittedText.value === searchText.value.trim()) {
+    void searchAgain();
+    return;
+  }
   submittedText.value = searchText.value.trim();
 }
 
@@ -244,6 +296,7 @@ async function update() {
   } catch (err: unknown) {
     updateError.value =
       err instanceof Error ? err.message : "Failed to update court decision";
+    emit("failed", updateError.value);
     await compareAgain();
   } finally {
     updating.value = false;

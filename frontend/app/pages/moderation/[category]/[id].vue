@@ -25,7 +25,7 @@
       </div>
     </div>
 
-    <div v-if="pending" class="flex justify-center py-16">
+    <div v-if="pending && !suggestion" class="flex justify-center py-16">
       <UIcon name="i-heroicons-arrow-path" class="h-8 w-8 animate-spin" />
     </div>
 
@@ -125,16 +125,31 @@
         </div>
       </UCard>
 
+      <UAlert
+        v-if="lastUpdateError && !isActionable"
+        class="mb-4"
+        color="error"
+        :title="lastUpdateError"
+      />
+      <CourtDecisionRecovery
+        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
+        :key="suggestion.pendingCourtDecision.operationId"
+        :pending="suggestion.pendingCourtDecision"
+        :suggestion-id="suggestionId"
+        @resolved="handleUpdated"
+        @failed="refreshSuggestion()"
+      />
       <CourtDecisionUpdatePanel
-        v-if="isCaseAnalyzer && isActionable"
+        v-else-if="isCaseAnalyzer && isActionable"
         v-model:updating="updating"
         :suggestion-id="suggestionId"
         :citation="caseCitation"
         :disabled="approving || rejecting || deleting"
         @updated="handleUpdated"
+        @failed="handleUpdateFailure"
       />
 
-      <div class="action-bar">
+      <div v-if="!suggestion.pendingCourtDecision" class="action-bar">
         <template v-if="isActionable">
           <UButton
             v-if="!isEditSuggestion"
@@ -303,6 +318,7 @@ import { useModerationApi } from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
 import CourtDecisionUpdatePanel from "@/components/moderation/CourtDecisionUpdatePanel.vue";
+import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
 import {
@@ -350,6 +366,7 @@ const openOriginalEntity = (event: MouseEvent) => {
 
 const {
   data: suggestion,
+  refresh: refreshSuggestion,
   pending,
   error,
 } = await useAsyncData(
@@ -362,6 +379,7 @@ const approving = ref(false);
 const rejecting = ref(false);
 const deleting = ref(false);
 const updating = ref(false);
+const lastUpdateError = ref("");
 const showSuccessModal = ref(false);
 const showErrorModal = ref(false);
 const showApproveConfirm = ref(false);
@@ -372,6 +390,7 @@ const errorMessage = ref("");
 const isCaseAnalyzer = computed(() => category.value === "case-analyzer");
 
 const isActionable = computed(() => {
+  if (suggestion.value?.pendingCourtDecision) return false;
   const status = suggestion.value?.moderationStatus;
   if (!status || status === "pending") return true;
   if (isCaseAnalyzer.value && status === "completed") return true;
@@ -493,9 +512,7 @@ const handleApprove = async () => {
   approving.value = true;
   try {
     const result = await approveSuggestion(category.value, suggestionId.value);
-    successMessage.value =
-      result.message || "Suggestion approved successfully!";
-    showSuccessModal.value = true;
+    await handleUpdated(result.message || "Suggestion approved successfully!");
   } catch (err: unknown) {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to approve suggestion";
@@ -505,9 +522,16 @@ const handleApprove = async () => {
   }
 };
 
-const handleUpdated = (message: string) => {
+const handleUpdated = async (message: string) => {
+  lastUpdateError.value = "";
   successMessage.value = message;
   showSuccessModal.value = true;
+  await refreshSuggestion();
+};
+
+const handleUpdateFailure = async (message: string) => {
+  lastUpdateError.value = message;
+  await refreshSuggestion();
 };
 
 const handleReject = async () => {
