@@ -9,13 +9,12 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.database import Database
-from app.services.moderation_writer import MainDBWriter
+from app.services.moderation_writer import MainDBWriter, parse_day
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
 from app.services.suggestion_approval import (
     handle_pdf_upload,
@@ -31,10 +30,10 @@ logger = logging.getLogger(__name__)
 CITATION_FIELD = "Case Citation"
 DATE_FIELD = "Date"
 INTERNAL_NOTES_FIELD = "Internal Notes"
+JUDGMENT_DATE_FIELD = "Date of Judgment"
 JURISDICTIONS_FIELD = "Jurisdictions"
 PDF_FIELD = "Official Source (PDF)"
 VERSION_FIELD = "UpdatedAt"
-PUBLISHED_DATE_FORMAT = "%d.%m.%Y"
 
 
 class CourtDecisionNotFoundError(LookupError):
@@ -159,31 +158,18 @@ def _text(value: Any) -> str | None:
     return str(value).strip() or None
 
 
-def _parse_date(text: str | None) -> date | None:
-    if text is None:
-        return None
-    try:
-        return date.strptime(text, PUBLISHED_DATE_FORMAT)
-    except ValueError:
-        pass
-    try:
-        return datetime.fromisoformat(text).date()
-    except ValueError:
-        return None
-
-
 def _proposed_text(title: str, current: str | None, value: Any) -> str | None:
     """Return the text a field would get.
 
-    Internal notes are added to, never replaced. A date is proposed in the published format,
-    which search sorts by, and only when it names another day.
+    Internal notes are added to, never replaced. The general date is only filled when empty,
+    because in existing records it is often the publication date. The date of judgment is
+    proposed only when it names another day.
     """
     proposed = _text(value)
     if title == DATE_FIELD:
-        day = _parse_date(proposed)
-        if day is None:
-            return proposed
-        return current if day == _parse_date(current) else day.strftime(PUBLISHED_DATE_FORMAT)
+        return current or proposed
+    if title == JUDGMENT_DATE_FIELD:
+        return current if parse_day(current) == parse_day(proposed) else proposed
     if title != INTERNAL_NOTES_FIELD or current is None or proposed is None:
         return proposed
     return current if proposed in current else f"{current}\n\n{proposed}"

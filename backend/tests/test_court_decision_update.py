@@ -248,25 +248,47 @@ class TestCompare:
     @pytest.mark.parametrize(
         ("current", "submitted", "proposed"),
         [
-            ("17.07.2018", "2018-07-17", None),
+            (None, "2018-07-17", "2018-07-17"),
+            (None, "17.07.2018", "2018-07-17"),
+            ("2018-07-16", "17.07.2018", "2018-07-17"),
             ("2018-07-17", "17.07.2018", None),
-            (None, "2018-07-17", "17.07.2018"),
-            ("16.07.2018", "2018-07-17", "17.07.2018"),
-            ("2018", "2018-07-17", "17.07.2018"),
-            ("2017", "2018", "2018"),
-            ("2018", "2018", None),
+            ("2018-07-17 00:00:00+00:00", "2018-07-17", None),
+            (None, "2018", None),
+            (None, "July 2018", None),
         ],
     )
-    def test_dates_are_compared_by_day_and_proposed_as_published(
+    def test_judgment_date_is_offered_when_it_names_another_full_day(
         self, current: str | None, submitted: str, proposed: str | None
     ) -> None:
+        nocodb = FakeNocoDB(**{"Date": "20.08.2018", "Date of Judgment": current})
         suggestions = FakeSuggestions()
         suggestions.decision_date = submitted
 
-        changes = _moderation(FakeNocoDB(Date=current), suggestions).compare_with_court_decision(1, COLD_ID).changes
+        changes = _moderation(nocodb, suggestions).compare_with_court_decision(1, COLD_ID).changes
 
-        expected = [] if proposed is None else [FieldChange("Date", current, proposed)]
-        assert [change for change in changes if change.field == "Date"] == expected
+        expected = [] if proposed is None else [FieldChange("Date of Judgment", current, proposed)]
+        assert [change for change in changes if "Date" in change.field] == expected
+
+    @pytest.mark.parametrize(
+        ("current", "submitted", "proposed"),
+        [
+            (None, "2018-07-17", "17.07.2018"),
+            ("", "2018", "2018"),
+            ("16.07.2018", "2018-07-17", None),
+            ("2018", "2018-07-17", None),
+        ],
+    )
+    def test_general_date_is_offered_only_when_the_record_has_none(
+        self, current: str | None, submitted: str, proposed: str | None
+    ) -> None:
+        nocodb = FakeNocoDB(**{"Date": current, "Date of Judgment": "2018-07-17"})
+        suggestions = FakeSuggestions()
+        suggestions.decision_date = submitted
+
+        changes = _moderation(nocodb, suggestions).compare_with_court_decision(1, COLD_ID).changes
+
+        expected = [] if proposed is None else [FieldChange("Date", None, proposed)]
+        assert [change for change in changes if "Date" in change.field] == expected
 
     def test_refuses_a_cold_id_shared_by_several_records(self, views: FakeDecisionViews) -> None:
         views.record_ids = [RECORD_ID, 2000]

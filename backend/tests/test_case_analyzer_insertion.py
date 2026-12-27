@@ -68,7 +68,8 @@ class TestCaseAnalyzerInsertion:
 
             # Check direct mappings
             assert result["case_citation"] == "Smith v. Jones [2024] EWCA Civ 123"
-            assert result["date"] == "2024-03-15"
+            assert result["decision_date"] == "2024-03-15"
+            assert result["date"] == "15.03.2024"
             assert result["abstract"] == "This case deals with choice of law in contract disputes."
             assert result["relevant_facts"] == "The parties entered into a contract in 2020."
             assert result["pil_provisions"] == "Rome I Regulation, Article 3"
@@ -149,11 +150,11 @@ class TestCaseAnalyzerInsertion:
             result = writer.prepare_case_analyzer_for_court_decisions(normalized)
 
             # Check all expected fields are present
-            # 7 direct fields: case_citation, date, abstract, relevant_facts, pil_provisions,
+            # 8 direct fields: case_citation, decision_date, date, abstract, relevant_facts, pil_provisions,
             #                  choice_of_law_issue, courts_position
             # 1 linking field: jurisdiction
             # 1 combined field: internal_notes (from metadata)
-            expected_field_count = 10
+            expected_field_count = 11
             assert len(result) == expected_field_count
             assert result["case_citation"] == "Complete Case [2024]"
             assert result["jurisdiction"] == "United States"
@@ -244,17 +245,29 @@ class TestDecisionDate:
         ],
     )
     def test_decision_date_is_sent(self, build_payload: PayloadBuilder, key: str):
-        assert _nocodb_data_for(build_payload(**{key: "2025-12-11"}))["Date"] == "2025-12-11"
+        assert _nocodb_data_for(build_payload(**{key: "2025-12-11"}))["Date of Judgment"] == "2025-12-11"
+
+    @pytest.mark.parametrize("submitted", ["2025-12-11", "11.12.2025", "2025-12-11T00:00:00"])
+    def test_full_day_fills_both_dates(self, build_payload: PayloadBuilder, submitted: str):
+        assert _nocodb_data_for(build_payload(decision_date=submitted)) == {
+            "Abstract": "Abstract",
+            "Date of Judgment": "2025-12-11",
+            "Date": "11.12.2025",
+        }
+
+    @pytest.mark.parametrize("submitted", ["2025", "December 2025", "31.02.2025"])
+    def test_anything_less_than_a_full_day_fills_only_the_general_date(self, build_payload: PayloadBuilder, submitted: str):
+        assert _nocodb_data_for(build_payload(decision_date=submitted)) == {"Abstract": "Abstract", "Date": submitted}
 
     def test_edited_decision_date_wins(self, build_payload: PayloadBuilder):
         payload = build_payload(decision_date="2025-12-10", date_edited="2025-12-11")
 
-        assert _nocodb_data_for(payload)["Date"] == "2025-12-11"
+        assert _nocodb_data_for(payload)["Date of Judgment"] == "2025-12-11"
 
     def test_blank_edited_date_does_not_hide_the_decision_date(self, build_payload: PayloadBuilder):
         payload = build_payload(decision_date_edited="", decision_date="2025-12-11")
 
-        assert _nocodb_data_for(payload)["Date"] == "2025-12-11"
+        assert _nocodb_data_for(payload)["Date of Judgment"] == "2025-12-11"
 
 
 class TestCaseCitation:
