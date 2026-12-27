@@ -39,6 +39,8 @@ router = APIRouter(prefix="/case-analyzer", tags=["Case Analyzer"], dependencies
 
 MAX_PDF_SIZE_BYTES = 50 * 1024 * 1024
 
+NOT_A_PDF_MESSAGE = "The file is not a valid PDF. Please choose another file."
+
 ANALYSIS_FAILED_MESSAGE = "The analysis failed. Please try again."
 
 
@@ -55,6 +57,19 @@ def _require_draft_owner(record: dict[str, Any], user: dict[str, Any], draft_id:
     if not isinstance(owner, str) or identity != owner:
         logger.warning("User %s attempted to %s draft %d owned by %s", identity, action, draft_id, owner)
         raise HTTPException(status_code=403, detail=f"You can only {action} your own drafts")
+
+
+def _decode_pdf_data_url(data_url: str) -> bytes:
+    """Return the content of a PDF data URL, empty when its base64 is malformed."""
+    try:
+        return base64.b64decode(data_url.removeprefix(PDF_DATA_URL_PREFIX), validate=True)
+    except ValueError:
+        return b""
+
+
+def _is_pdf(content: bytes) -> bool:
+    """Tell whether the PDF header is within the first 1024 bytes, where PDF readers look for it."""
+    return b"%PDF-" in content[:1024]
 
 
 def get_suggestion_service() -> SuggestionService:
@@ -100,7 +115,7 @@ async def upload_document(
             yield f"data: {json.dumps({'step': 'uploading_to_storage', 'status': 'in_progress'})}\n\n"
 
             try:
-                pdf_bytes = base64.b64decode(blob_url.removeprefix(PDF_DATA_URL_PREFIX))
+                pdf_bytes = _decode_pdf_data_url(blob_url)
 
                 if len(pdf_bytes) > MAX_PDF_SIZE_BYTES:
                     error_event = json.dumps(
@@ -110,6 +125,11 @@ async def upload_document(
                             "error": f"PDF file too large ({len(pdf_bytes) / 1024 / 1024:.1f}MB). Maximum size is {MAX_PDF_SIZE_BYTES / 1024 / 1024}MB",
                         }
                     )
+                    yield f"data: {error_event}\n\n"
+                    return
+
+                if not _is_pdf(pdf_bytes):
+                    error_event = json.dumps({"step": "error", "status": "error", "error": NOT_A_PDF_MESSAGE})
                     yield f"data: {error_event}\n\n"
                     return
 
