@@ -3,10 +3,10 @@ import logging
 from collections.abc import Iterable, Sequence
 
 import logfire
-from agents import Agent, Runner
-from agents.models.openai_responses import OpenAIResponsesModel
+from agents import Runner
 
-from ..config import get_model, get_openai_client
+from ..agent_factory import build_agent
+from ..config import get_task_model
 from ..jev import JEV_STATE_MAX_CHARS, NoulAnswer, ask_jev, noul_question
 from ..prompts.col_section import COL_CANDIDATE_AUDIT_PROMPT, COL_RETRIEVAL_QUERY_PROMPT
 from ..runner import run_extractor
@@ -55,10 +55,6 @@ COL_PARAGRAPH_QUESTION = noul_question(
 )
 
 
-def _responses_model(task: str) -> OpenAIResponsesModel:
-    return OpenAIResponsesModel(model=get_model(task), openai_client=get_openai_client())
-
-
 async def _generate_case_specific_queries(doc_ctx: DocumentContext) -> list[str]:
     headings = "\n".join(heading for heading, _index in doc_ctx.headings[:30]) or "[no headings detected]"
     planner_input = (
@@ -66,11 +62,11 @@ async def _generate_case_specific_queries(doc_ctx: DocumentContext) -> list[str]
         f"DOCUMENT HEADINGS:\n{headings}\n\n"
         f"DOCUMENT EXCERPT:\n{doc_ctx.text[:_PLANNER_EXCERPT_CHARS]}"
     )
-    planner = Agent[None](
+    planner = build_agent(
+        "col_retrieval",
         name="ColRetrievalQueryPlanner",
         instructions=generate_system_prompt(),
         output_type=ColRetrievalQueryPlan,
-        model=_responses_model("col_retrieval"),
     )
     try:
         result = await Runner.run(planner, input=planner_input)
@@ -289,7 +285,7 @@ async def extract_col_section(
             if not candidates:
                 raise ValueError("No choice-of-law retrieval candidates were found")
             audit_task = "col_section_fallback"
-        audit_model = get_model(audit_task)
+        audit_model = get_task_model(audit_task).name
 
         try:
             if audit_step is None:

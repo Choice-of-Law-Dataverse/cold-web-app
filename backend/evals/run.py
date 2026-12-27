@@ -8,7 +8,7 @@ from Logfire's pricing of each model call; cached cases report the cost recorded
 
     uv run python -m evals.run --split dev --steps themes,col_issue --name baseline --max-cost 2
     uv run python -m evals.run --split dev --steps themes --name mini \\
-        --models '{"themes": "gpt-5.4-mini"}' --baseline baseline
+        --models '{"themes": "gpt-6.1-terra@none"}' --baseline baseline
     uv run python -m evals.run --split dev --steps jurisdiction,themes --jev-only --name jev
 """
 
@@ -27,7 +27,7 @@ from pydantic_evals.evaluators import Evaluator, EvaluatorContext, EvaluatorOutp
 from pydantic_evals.otel import SpanNode
 from pydantic_evals.reporting import EvaluationReport, EvaluationReportAdapter
 
-from app.case_analyzer.config import TASK_MODELS, get_model
+from app.case_analyzer.config import TASK_MODELS, TaskModel, get_task_model
 from app.case_analyzer.jev import JEV_MIN_CONFIDENCE, JEV_REASONING_PREFIX, JEV_STATE_MAX_CHARS, jev_reasoning
 from app.case_analyzer.service import detect_jurisdiction
 from app.case_analyzer.tools import col_extractor, jurisdiction_classifier, jurisdiction_detector, theme_classifier
@@ -53,6 +53,7 @@ from app.case_analyzer.tools.pil_provisions_extractor import extract_pil_provisi
 from app.case_analyzer.tools.relevant_facts_extractor import extract_relevant_facts
 from app.case_analyzer.tools.theme_classifier import classify_themes
 from app.config import config
+from scripts.compare_case_analyzer_models import label, parse_candidate
 
 from . import corpus
 from .budget import JEV_SPAN_NAME, Budget, BudgetExceeded, configure_logfire
@@ -301,6 +302,7 @@ def disable_jev_in_analyzer() -> None:
 
 
 SHARED_SOURCES = (
+    "agent_factory.py",
     "config.py",
     "runner.py",
     "validation.py",
@@ -334,13 +336,13 @@ def _legal_system_dependency(step: Step, inputs: dict[str, Any]) -> list[str] | 
     """The model and source that resolve the case's legal system, when the curated legal family does not decide it."""
     if not step.uses_legal_system or Upstream(inputs["upstream"]).curated_legal_system:
         return None
-    return [get_model("legal_system"), _hash_files(LEGAL_SYSTEM_SOURCES, shared=False)]
+    return [label(get_task_model("legal_system")), _hash_files(LEGAL_SYSTEM_SOURCES, shared=False)]
 
 
 def _cache_key(name: str, step: Step, inputs: dict[str, Any]) -> str:
     payload = {
         "step": name,
-        "model": [get_model(task) for task in (step.task, *step.extra_tasks)],
+        "model": [label(get_task_model(task)) for task in (step.task, *step.extra_tasks)],
         "jev": _jev_enabled and bool(config.OPENROUTER_API_KEY) and config.JEV_MODEL,
         "jev_only": _jev_only,
         "source": _source_hash(step),
@@ -618,12 +620,25 @@ def gate_table(report: EvaluationReport[Any, Any, Any], score_name: str) -> list
     return rows
 
 
+def parse_models(value: str) -> dict[str, TaskModel]:
+    """The --models overrides, each a task name with the model and reasoning effort to run it on."""
+    overrides: dict[str, str] = json.loads(value)
+    if unknown := overrides.keys() - TASK_MODELS.keys():
+        raise argparse.ArgumentTypeError(f"unknown tasks: {', '.join(sorted(unknown))}")
+    return {task: parse_candidate(model) for task, model in overrides.items()}
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--split", default="dev", choices=["dev", "test"])
     parser.add_argument("--steps", default=",".join(STEPS), help=f"Comma-separated, from: {', '.join(STEPS)}")
     parser.add_argument("--name", required=True, help="Run name; reports go to analyzer-eval/runs/<name>.<step>.json")
-    parser.add_argument("--models", default="{}", help='JSON overrides of TASK_MODELS, e.g. {"themes": "gpt-5.4-mini"}')
+    parser.add_argument(
+        "--models",
+        type=parse_models,
+        default={},
+        help='JSON overrides of TASK_MODELS as model@effort, e.g. {"themes": "gpt-6.1-terra@none"}',
+    )
     parser.add_argument("--no-jev", action="store_true", help="Disable Jev in the analyzer steps (it still judges)")
     parser.add_argument(
         "--jev-only",
@@ -649,7 +664,7 @@ async def main() -> None:
         raise SystemExit("Set OPENAI_API_KEY in backend/.env; the analyzer steps call OpenAI.")
     else:
         steps = {name: STEPS[name] for name in names}
-    TASK_MODELS.update(json.loads(args.models))
+    TASK_MODELS.update(args.models)
     if args.no_jev:
         disable_jev_in_analyzer()
     budget = Budget(args.max_cost)
@@ -667,7 +682,7 @@ async def main() -> None:
             max_concurrency=args.concurrency,
             metadata={
                 "split": args.split,
-                "model": config.JEV_MODEL if _jev_only else get_model(step.task),
+                "model": config.JEV_MODEL if _jev_only else label(get_task_model(step.task)),
                 "jev": _jev_enabled,
                 "jev_only": _jev_only,
             },
@@ -676,7 +691,7 @@ async def main() -> None:
         baseline = load_report(args.baseline, name) if args.baseline else None
         report.print(baseline=baseline, include_input=False, include_output=False, include_averages=True)
         not_run, not_judged = budget_stopped(report)
-        model = config.JEV_MODEL if _jev_only else get_model(step.task)
+        model = config.JEV_MODEL if _jev_only else label(get_task_model(step.task))
         line = f"{name} ({model}): configuration cost ${total_cost(report):.3f} over {len(report.cases)} cases"
         if baseline:
             line += f" (baseline ${total_cost(baseline):.3f})"

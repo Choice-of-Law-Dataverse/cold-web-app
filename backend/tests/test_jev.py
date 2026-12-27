@@ -96,7 +96,7 @@ async def test_legal_system_falls_back_when_jev_is_unsure(use_jev: InstallJev) -
     fallback = MagicMock(final_output="Civil-law jurisdiction")
 
     with (
-        patch("app.case_analyzer.tools.jurisdiction_detector.get_openai_client"),
+        patch("app.case_analyzer.agent_factory.get_openai_client"),
         patch("app.case_analyzer.tools.jurisdiction_detector.Runner.run", new=AsyncMock(return_value=fallback)) as runner,
     ):
         result = await detect_legal_system_type("Atlantis", DECISION_TEXT)
@@ -149,7 +149,7 @@ async def test_jurisdiction_keeps_result_when_legal_system_detection_fails(use_j
     use_jev(_respond({"jurisdiction": _choice("Aruba", 0.95)}))
 
     with (
-        patch("app.case_analyzer.tools.jurisdiction_detector.get_openai_client"),
+        patch("app.case_analyzer.agent_factory.get_openai_client"),
         patch("app.case_analyzer.tools.jurisdiction_detector.Runner.run", new=AsyncMock(side_effect=RuntimeError)),
     ):
         result = await detect_precise_jurisdiction_with_confidence(DECISION_TEXT)

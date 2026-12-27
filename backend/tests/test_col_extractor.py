@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.case_analyzer.config import get_model
+from app.case_analyzer.config import get_task_model
 from app.case_analyzer.jev import NoulAnswer, SystemOneResponse
 from app.case_analyzer.runner import OutputValidationError
 from app.case_analyzer.tools import col_extractor
@@ -218,7 +218,7 @@ async def test_failed_audit_of_jev_candidates_falls_back_to_hybrid_retrieval(
     assert audits == [("col_section", 1), ("col_section_fallback", 2)]
     assert step.evidence["retrieval"]["method"] == "hybrid"
     assert step.evidence["retrieval"]["jev_audit_failure"] == type(error).__name__
-    assert step.evidence["audit_model"] == get_model("col_section_fallback")
+    assert step.evidence["audit_model"] == get_task_model("col_section_fallback").name
     assert step.output.col_sections == [_HOLDING]
 
 

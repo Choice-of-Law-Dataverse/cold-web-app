@@ -1,9 +1,11 @@
 """Configuration for case analysis service."""
 
 import logging
+from dataclasses import dataclass
 
 import openai
 from agents import set_tracing_export_api_key
+from openai.types.shared import ReasoningEffort
 
 from app.config import config
 
@@ -28,28 +30,40 @@ def get_openai_client() -> openai.AsyncOpenAI:
     return _openai_client
 
 
-# Task-specific model configuration
-# gpt-5.4-nano: Fast, cheap, good for classification and simple extraction
-# gpt-5.4-mini: Balanced, good for summarization and text generation
-# gpt-5.6-terra: Balanced frontier reasoning for complex legal analysis
-TASK_MODELS = {
-    "abstract": "gpt-5.4-mini",
-    "case_citation": "gpt-5.4-nano",
-    "col_issue": "gpt-5.6-terra",
-    "col_retrieval": "gpt-5.4-nano",
-    "col_section": "gpt-5.4-mini",
-    "col_section_fallback": "gpt-5.6-terra",
-    "courts_position": "gpt-5.6-terra",
-    "dissenting_opinions": "gpt-5.6-terra",
-    "jurisdiction_classification": "gpt-5.4-nano",
-    "legal_system": "gpt-5.4-nano",
-    "obiter_dicta": "gpt-5.6-terra",
-    "pil_provisions": "gpt-5.4-nano",
-    "relevant_facts": "gpt-5.4-mini",
-    "themes": "gpt-5.4-nano",
+@dataclass(frozen=True)
+class TaskModel:
+    """The model a task runs on and its reasoning effort.
+
+    The effort is always explicit because API defaults differ between model generations.
+    """
+
+    name: str
+    effort: ReasoningEffort
+
+
+_EXTRACTION = TaskModel("gpt-6-luna", "low")
+_WRITING = TaskModel("gpt-6.1-terra", "none")
+_CANDIDATE_AUDIT = TaskModel("gpt-6.1-terra", "none")
+_LEGAL_ANALYSIS = TaskModel("gpt-6.2-sol", "medium")
+
+TASK_MODELS: dict[str, TaskModel] = {
+    "abstract": _WRITING,
+    "case_citation": _EXTRACTION,
+    "col_issue": _LEGAL_ANALYSIS,
+    "col_retrieval": _EXTRACTION,
+    "col_section": _CANDIDATE_AUDIT,
+    "col_section_fallback": _LEGAL_ANALYSIS,
+    "courts_position": _LEGAL_ANALYSIS,
+    "dissenting_opinions": _LEGAL_ANALYSIS,
+    "jurisdiction_classification": _EXTRACTION,
+    "legal_system": _EXTRACTION,
+    "obiter_dicta": _LEGAL_ANALYSIS,
+    "pil_provisions": _EXTRACTION,
+    "relevant_facts": _WRITING,
+    "themes": _EXTRACTION,
 }
 
 
-def get_model(task: str) -> str:
-    """Get the appropriate model for a specific task."""
-    return TASK_MODELS.get(task, "gpt-5.4-nano")
+def get_task_model(task: str) -> TaskModel:
+    """Return the model and reasoning effort for a task, or the extraction tier for an unknown one."""
+    return TASK_MODELS.get(task, _EXTRACTION)

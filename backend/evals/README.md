@@ -45,9 +45,9 @@ which favours the current OpenAI setup.
 # Baseline on the dev set, capped at $2 of new OpenAI spend (one experiment per step)
 uv run python -m evals.run --split dev --name baseline --max-cost 2
 
-# One step with a different model, compared with the baseline
-uv run python -m evals.run --split dev --steps themes --models '{"themes": "gpt-5.4-mini"}' \
-  --name themes-mini --baseline baseline
+# One step with a different model and reasoning effort, compared with the baseline
+uv run python -m evals.run --split dev --steps themes --models '{"themes": "gpt-6.1-terra@none"}' \
+  --name themes-terra --baseline baseline
 
 # Same, with the Jev-first path in the analyzer switched off
 uv run python -m evals.run --split dev --steps themes --no-jev --name themes-no-jev --baseline baseline

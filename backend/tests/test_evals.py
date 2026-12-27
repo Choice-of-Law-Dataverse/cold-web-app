@@ -1,5 +1,6 @@
 """Tests for the local analyzer eval harness: corpus parsing, scoring, cost accounting and caching."""
 
+import argparse
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ import logfire
 import pytest
 
 from app.case_analyzer import jev
+from app.case_analyzer.config import TASK_MODELS, TaskModel
 from app.case_analyzer.jev import NoulAnswer, SystemOneResponse, Usage, jev_reasoning
 from app.case_analyzer.tools.document_nav import DocumentContext
 from app.case_analyzer.tools.models import StepResult, ThemeClassificationOutput
@@ -486,3 +488,21 @@ async def test_jev_only_themes_reject_a_section_jev_cannot_read_whole(monkeypatc
     for length, confidence in ((jev.JEV_STATE_MAX_CHARS, 0.97), (jev.JEV_STATE_MAX_CHARS + 1, 0.0)):
         output = await run.JEV_ONLY_RUNS["themes"](doc, run.Upstream({"col_excerpt": "x" * length}))
         assert output["jev_confidence"] == confidence
+
+
+def test_model_overrides_name_a_task_and_a_reasoning_effort() -> None:
+    assert run.parse_models('{"themes": "gpt-6.1-terra@none"}') == {"themes": TaskModel("gpt-6.1-terra", "none")}
+    with pytest.raises(argparse.ArgumentTypeError):
+        run.parse_models('{"themes": "gpt-6.1-terra"}')
+    with pytest.raises(argparse.ArgumentTypeError, match="theme"):
+        run.parse_models('{"theme": "gpt-6.1-terra@none"}')
+
+
+def test_reasoning_effort_is_part_of_the_cache_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = {"text": "text", "upstream": {}}
+    step = replace(run.STEPS["themes"], uses_legal_system=False)
+    keys: set[str] = set()
+    for effort in ("none", "low"):
+        monkeypatch.setitem(TASK_MODELS, "themes", TaskModel("gpt-6-luna", effort))
+        keys.add(run._cache_key("themes", step, inputs))
+    assert len(keys) == 2
