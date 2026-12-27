@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.config import config
 from app.services.court_decision_update import (
-    JURISDICTIONS_FIELD,
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
     CourtDecisionComparison,
@@ -22,7 +21,15 @@ from app.services.court_decision_update import (
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
-from app.services.suggestion_approval import approve_case_analyzer, normalize_domestic_instruments
+from app.services.suggestion_approval import (
+    JURISDICTIONS_FIELD,
+    FieldSelection,
+    NewCourtDecision,
+    approve_case_analyzer,
+    normalize_domestic_instruments,
+    normalize_for_approval,
+    propose_court_decision,
+)
 from app.services.suggestions import StaleReconciliationError, SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
@@ -186,6 +193,47 @@ class ModerationService:
                 "approved",
                 moderator,
                 note=note,
+                merged_id=merged_id,
+                session=session,
+            )
+        return merged_id
+
+    def preview_court_decision(self, suggestion_id: int) -> NewCourtDecision:
+        """Return the court decision that approving a case analysis would create, without creating it.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+        """
+        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id)
+        if item is None:
+            raise SuggestionNotFoundError(f"Suggestion {suggestion_id} not found in {CASE_ANALYZER.table}")
+        normalized, _ = normalize_for_approval(item)
+        return propose_court_decision(self._writer_factory(), item, normalized)
+
+    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> int:
+        """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+            SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            AnalysisChangedError: the analysis changed since the moderator chose the fields.
+        """
+        table = CASE_ANALYZER.table
+        with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
+            merged_id = approve_case_analyzer(
+                self._suggestions,
+                self._writer_factory(),
+                self._nocodb_factory(),
+                self._locked_analysis(session, suggestion_id),
+                session=session,
+                selection=selection,
+            )
+            self._suggestions.mark_status(
+                table,
+                suggestion_id,
+                "approved",
+                moderator,
+                note=f"Created a court decision with: {', '.join(selection.fields)}",
                 merged_id=merged_id,
                 session=session,
             )

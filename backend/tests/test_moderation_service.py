@@ -8,11 +8,22 @@ from typing import Any, override
 import pytest
 import sqlalchemy as sa
 from fastapi import HTTPException
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from app.auth import require_editor_or_admin
 from app.routes.case_analyzer import submit_for_approval
-from app.routes.suggestions import approve_suggestion, delete_suggestion, reject_suggestion
+from app.routes.suggestions import (
+    approve_suggestion,
+    create_court_decision,
+    delete_suggestion,
+    preview_court_decision,
+    reject_suggestion,
+    router,
+)
+from app.schemas.suggestions import CourtDecisionCreateRequest
+from app.services import suggestion_approval
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
@@ -22,6 +33,7 @@ from app.services.moderation import (
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import WriteOutcomeUnknownError
+from app.services.suggestion_approval import AnalysisChangedError, FieldSelection
 from app.services.suggestions import (
     PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
@@ -227,6 +239,128 @@ class TestCaseAnalyzerDecisions:
 
         with pytest.raises(SuggestionNotFoundError):
             _moderation(_service_with(table), FakeNocoDB()).reject(CASE_ANALYZER, 404, MODERATOR)
+
+
+class TestCreateFromChosenFields:
+    """A moderator publishes part of an analysis as a new court decision."""
+
+    PDF_URL = "https://blob.example/decision.pdf"
+
+    class UploadingNocoDB(FakeNocoDB):
+        def __init__(self) -> None:
+            super().__init__()
+            self.uploads: list[str] = []
+
+        @override
+        def upload_file(self, **kwargs: Any) -> None:
+            self.uploads.append(kwargs["filename"])
+
+    @pytest.fixture(autouse=True)
+    def pdf_content(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def download(url: str) -> bytes:
+            assert url == self.PDF_URL
+            return b"%PDF"
+
+        monkeypatch.setattr(suggestion_approval, "download_blob_with_managed_identity", download)
+
+    def _insert(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        _insert_analysis(*case_analyzer_table, data={"file_name": "decision.pdf", "pdf_url": self.PDF_URL})
+
+    def test_preview_lists_everything_that_can_be_published(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        self._insert(case_analyzer_table)
+        nocodb = self.UploadingNocoDB()
+
+        preview = _moderation(_service_with(case_analyzer_table[1]), nocodb).preview_court_decision(1)
+
+        assert preview.fields == {
+            "Abstract": "Abstract text.",
+            "Court's Position": "The court applied Swiss law.",
+            "Jurisdictions": "Switzerland",
+            "Official Source (PDF)": "decision.pdf",
+        }
+        assert nocodb.created == []
+        assert _row(*case_analyzer_table)["moderation_status"] == "pending"
+
+    @pytest.mark.parametrize(
+        ("fields", "created", "links", "uploads"),
+        [
+            (["Abstract"], {"Abstract": "Abstract text."}, 0, []),
+            (["Abstract", "Jurisdictions"], {"Abstract": "Abstract text."}, 1, []),
+            (["Abstract", "Official Source (PDF)"], {"Abstract": "Abstract text."}, 0, ["decision.pdf"]),
+        ],
+    )
+    def test_publishes_only_the_chosen_fields(
+        self,
+        case_analyzer_table: tuple[sa.Engine, sa.Table],
+        fields: list[str],
+        created: dict[str, Any],
+        links: int,
+        uploads: list[str],
+    ) -> None:
+        self._insert(case_analyzer_table)
+        nocodb = self.UploadingNocoDB()
+        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        selection = FieldSelection(fields, moderation.preview_court_decision(1).version)
+
+        assert moderation.create_court_decision(1, selection, MODERATOR) == 77
+
+        assert nocodb.created == [created]
+        assert len(nocodb.links) == links
+        assert nocodb.uploads == uploads
+        row = _row(*case_analyzer_table)
+        assert row["moderation_status"] == "approved"
+        assert row["data"]["merged_record_id"] == 77
+        assert row["data"]["moderation_note"] == f"Created a court decision with: {', '.join(fields)}"
+
+    @pytest.mark.parametrize("fields", [[], ["Quote"], ["Abstract", "Quote"]])
+    def test_refuses_fields_the_analysis_does_not_have(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], fields: list[str]
+    ) -> None:
+        self._insert(case_analyzer_table)
+        nocodb = self.UploadingNocoDB()
+        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        version = moderation.preview_court_decision(1).version
+
+        with pytest.raises(AnalysisChangedError):
+            moderation.create_court_decision(1, FieldSelection(fields, version), MODERATOR)
+
+        assert nocodb.created == []
+        assert _row(*case_analyzer_table)["moderation_status"] == "pending"
+
+    def test_an_edit_after_the_preview_is_not_published(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        self._insert(case_analyzer_table)
+        nocodb = self.UploadingNocoDB()
+        suggestions = _service_with(case_analyzer_table[1])
+        moderation = _moderation(suggestions, nocodb)
+        version = moderation.preview_court_decision(1).version
+        suggestions.set_submitted_data(1, {"abstract": "Edited after the preview."})
+
+        with pytest.raises(AnalysisChangedError):
+            moderation.create_court_decision(1, FieldSelection(["Abstract"], version), MODERATOR)
+
+        assert nocodb.created == []
+
+    def test_missing_suggestion_has_no_preview(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        with pytest.raises(SuggestionNotFoundError):
+            _moderation(_service_with(case_analyzer_table[1]), FakeNocoDB()).preview_court_decision(404)
+
+    def test_routes_preview_then_create(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        self._insert(case_analyzer_table)
+        moderation = _moderation(_service_with(case_analyzer_table[1]), self.UploadingNocoDB())
+
+        preview = preview_court_decision(1, EDITOR, moderation)
+        assert preview.model_dump(by_alias=True)["fields"][0] == {"field": "Abstract", "value": "Abstract text."}
+        with pytest.raises(HTTPException) as changed:
+            create_court_decision(1, CourtDecisionCreateRequest(fields=["Abstract"], version="old"), EDITOR, moderation)
+        assert changed.value.status_code == 409
+        body = CourtDecisionCreateRequest(fields=["Abstract"], version=preview.version)
+        assert create_court_decision(1, body, EDITOR, moderation).status == "success"
+
+    @pytest.mark.parametrize("endpoint", [preview_court_decision, create_court_decision])
+    def test_requires_a_moderator(self, endpoint: Callable[..., Any]) -> None:
+        route = next(r for r in router.routes if isinstance(r, APIRoute) and r.endpoint is endpoint)
+
+        assert require_editor_or_admin in [dependency.call for dependency in route.dependant.dependencies]
 
 
 class TestLockForModeration:

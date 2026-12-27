@@ -10,12 +10,15 @@ from app.auth import extract_user_identity, has_editor_access, require_editor_or
 from app.schemas.responses import ModerationSummaryItem, PendingSuggestionItem, StatusMessage, SuggestionDetailItem
 from app.schemas.suggestions import (
     CourtDecisionComparisonResponse,
+    CourtDecisionCreateRequest,
     CourtDecisionMatches,
     CourtDecisionSuggestion,
     CourtDecisionUpdateRequest,
     DomesticInstrumentSuggestion,
     InternationalInstrumentSuggestion,
     LiteratureSuggestion,
+    NewCourtDecisionField,
+    NewCourtDecisionResponse,
     ReconcileCourtDecisionRequest,
     RegionalInstrumentSuggestion,
     SuggestionPayload,
@@ -39,7 +42,7 @@ from app.services.moderation import (
     wake_nocodb,
 )
 from app.services.nocodb import WriteOutcomeUnknownError
-from app.services.suggestion_approval import StructuredDataError
+from app.services.suggestion_approval import AnalysisChangedError, FieldSelection, StructuredDataError
 from app.services.suggestions import (
     TERMINAL_STATUSES,
     PendingDecisionUpdateError,
@@ -202,6 +205,8 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
             status_code=status.HTTP_409_CONFLICT,
             detail=f"{e} or the analysis has changed. Compare them again before updating.",
         ) from e
+    except AnalysisChangedError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Review it again before approving.") from e
     except CourtDecisionAmbiguousError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Correct them in NocoDB first.") from e
     except (CourtDecisionNotWrittenError, WriteOutcomeUnknownError) as e:
@@ -394,6 +399,48 @@ def reconcile_court_decision(
     if not body.saved_fields:
         return StatusMessage(status="pending", message="No fields were saved. The analysis is ready for review again.")
     return StatusMessage(status="success", message="Verified changes recorded. The analysis is approved.")
+
+
+@router.get(
+    "/case-analyzer/{suggestion_id}/court-decisions",
+    summary="Preview the court decision a case analysis would create",
+    description=(
+        "Returns every field that approving a case analysis as a new court decision can publish, with its value. "
+        "Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role."
+    ),
+)
+def preview_court_decision(
+    suggestion_id: int,
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> NewCourtDecisionResponse:
+    with _decision_errors("preview", CASE_ANALYZER.slug, suggestion_id):
+        decision = moderation.preview_court_decision(suggestion_id)
+    return NewCourtDecisionResponse(
+        version=decision.version,
+        fields=[NewCourtDecisionField(field=field, value=value) for field, value in decision.fields.items()],
+    )
+
+
+@router.post(
+    "/case-analyzer/{suggestion_id}/court-decisions",
+    summary="Create a court decision from chosen fields of a case analysis",
+    description=(
+        "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as "
+        "approved. Returns 404 when the suggestion does not exist, and 409 when it was already approved or "
+        "rejected or the analysis changed since the preview. Requires editor or admin role."
+    ),
+)
+def create_court_decision(
+    suggestion_id: int,
+    body: CourtDecisionCreateRequest,
+    user: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> StatusMessage:
+    moderator_email = extract_user_identity(user) or "unknown"
+    with _decision_errors("approve", CASE_ANALYZER.slug, suggestion_id):
+        moderation.create_court_decision(suggestion_id, FieldSelection(body.fields, body.version), moderator_email)
+    return StatusMessage(status="success", message="The new court decision was created with the chosen fields")
 
 
 @router.get(

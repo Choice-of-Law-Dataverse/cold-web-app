@@ -1,9 +1,11 @@
 """Normalization and CoLD insertion steps for approving suggestions, used by the moderation service."""
 
+import hashlib
 import json
 import logging
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
@@ -25,6 +27,9 @@ from app.services.nocodb import (
 from app.services.suggestions import SuggestionService
 
 logger = logging.getLogger(__name__)
+
+JURISDICTIONS_FIELD = "Jurisdictions"
+PDF_FIELD = "Official Source (PDF)"
 
 NOCO_API_FIELD_TITLES = {
     "Case_Citation": "Case Citation",
@@ -526,7 +531,7 @@ def handle_pdf_upload(
             file_data=pdf_data,
             filename=filename,
             mime_type="application/pdf",
-            field_name="Official Source (PDF)",
+            field_name=PDF_FIELD,
         )
     except WriteOutcomeUnknownError:
         raise
@@ -581,6 +586,69 @@ def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
     )
 
 
+class AnalysisChangedError(Exception):
+    """Raised when an analysis no longer matches what the moderator reviewed."""
+
+    def __init__(self) -> None:
+        super().__init__("The analysis has changed since you opened it")
+
+
+@dataclass(frozen=True)
+class FieldSelection:
+    """The fields a moderator chose to publish, and the `version` of the proposal they chose from."""
+
+    fields: Sequence[str]
+    version: str
+
+
+@dataclass(frozen=True)
+class NewCourtDecision:
+    """The court decision a case analysis would create, with its fields named by their NocoDB titles."""
+
+    values: dict[str, Any]
+    jurisdiction: Any = None
+    pdf_url: Any = None
+    file_name: Any = None
+
+    @property
+    def fields(self) -> dict[str, str]:
+        """Every field the decision would get, as text to review."""
+        fields = {title: str(value) for title, value in self.values.items()}
+        if self.jurisdiction:
+            fields[JURISDICTIONS_FIELD] = str(self.jurisdiction)
+        if self.pdf_url:
+            fields[PDF_FIELD] = str(self.file_name or "Submitted PDF")
+        return fields
+
+    @property
+    def version(self) -> str:
+        """Identify the content, so that a later edit of the analysis is not published unreviewed."""
+        return hashlib.sha256(json.dumps([self.fields, self.pdf_url], sort_keys=True).encode()).hexdigest()
+
+    def select(self, selection: FieldSelection) -> NewCourtDecision:
+        """Return the decision with only the chosen fields.
+
+        Raises:
+            AnalysisChangedError: the content is not the one the moderator chose from, or lacks a chosen field.
+        """
+        chosen = set(selection.fields)
+        if selection.version != self.version or not chosen or not chosen <= self.fields.keys():
+            raise AnalysisChangedError
+        return replace(
+            self,
+            values={title: value for title, value in self.values.items() if title in chosen},
+            jurisdiction=self.jurisdiction if JURISDICTIONS_FIELD in chosen else None,
+            pdf_url=self.pdf_url if PDF_FIELD in chosen else None,
+        )
+
+
+def propose_court_decision(writer: MainDBWriter, item: dict[str, Any], normalized: dict[str, Any]) -> NewCourtDecision:
+    """Return the court decision that approving a normalized case analysis would create."""
+    data = writer.prepare_case_analyzer_for_court_decisions(normalized)
+    pdf_url, file_name = submitted_pdf(item)
+    return NewCourtDecision(prepare_nocodb_data(writer, data), data.get("jurisdiction"), pdf_url, file_name)
+
+
 @contextmanager
 def _keeping_new_record(merged_id: int | str) -> Generator[None]:
     """Log an unconfirmed addition to a record just created: failing the approval would create it again."""
@@ -597,21 +665,27 @@ def approve_case_analyzer(
     item: dict[str, Any],
     *,
     session: Session,
+    selection: FieldSelection | None = None,
 ) -> int:
     """Insert a case analysis into Court_Decisions via the NocoDB API and return the new record id.
 
-    The normalized legacy payload is stored back through `session`, which must be the
-    session holding the moderation lock on the suggestion row.
+    Publishes only the fields in `selection`, or every field without one. The normalized legacy
+    payload is stored back through `session`, which must be the session holding the moderation
+    lock on the suggestion row.
+
+    Raises:
+        AnalysisChangedError: the analysis is not the one `selection` was made from.
     """
     normalized, is_legacy = normalize_for_approval(item)
     if is_legacy:
         suggestion_service.update_payload("case_analyzer", item["id"], {"normalized": normalized}, session=session)
 
-    court_decision_data = writer.prepare_case_analyzer_for_court_decisions(normalized)
+    decision = propose_court_decision(writer, item, normalized)
+    if selection is not None:
+        decision = decision.select(selection)
 
-    jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, court_decision_data)
-    nocodb_data = prepare_nocodb_data(writer, court_decision_data)
-    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, nocodb_data)
+    jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, {"jurisdiction": decision.jurisdiction})
+    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, decision.values)
     merged_id = created_record.get("id") or created_record.get("Id")
 
     if not merged_id:
@@ -621,8 +695,8 @@ def approve_case_analyzer(
     with _keeping_new_record(merged_id):
         link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
 
-    pdf_url, file_name = submitted_pdf(item)
-    with _keeping_new_record(merged_id):
-        handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
+    if selection is None or PDF_FIELD in selection.fields:
+        with _keeping_new_record(merged_id):
+            handle_pdf_upload(nocodb_service, decision.pdf_url, decision.file_name, merged_id)
 
     return int(merged_id)

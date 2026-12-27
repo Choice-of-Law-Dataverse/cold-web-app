@@ -331,6 +331,27 @@ class CourtDecisionComparisonResponse(BaseModel):
     changes: list[CourtDecisionFieldChange] = Field(..., description="Fields in which the analysis differs from the record.")
 
 
+class NewCourtDecisionField(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    field: str = Field(..., description="Field name, as shown in NocoDB (e.g. 'Abstract').")
+    value: str = Field(..., description="Value the new court decision gets when this field is chosen.")
+
+
+class NewCourtDecisionResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    version: str = Field(..., description="State of the analysis. Send it back when creating the court decision.")
+    fields: list[NewCourtDecisionField] = Field(..., description="Everything the analysis can publish.")
+
+
+class CourtDecisionCreateRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    fields: list[str] = Field(..., min_length=1, description="Fields to publish, from the preview's `fields`.")
+    version: str = Field(..., description="The preview's `version`.")
+
+
 class CourtDecisionUpdateRequest(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 

@@ -17,6 +17,8 @@ from app.services.database import Database
 from app.services.moderation_writer import MainDBWriter, parse_day
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
 from app.services.suggestion_approval import (
+    JURISDICTIONS_FIELD,
+    PDF_FIELD,
     handle_pdf_upload,
     link_jurisdictions,
     normalize_for_approval,
@@ -31,8 +33,6 @@ CITATION_FIELD = "Case Citation"
 DATE_FIELD = "Date"
 INTERNAL_NOTES_FIELD = "Internal Notes"
 JUDGMENT_DATE_FIELD = "Date of Judgment"
-JURISDICTIONS_FIELD = "Jurisdictions"
-PDF_FIELD = "Official Source (PDF)"
 VERSION_FIELD = "UpdatedAt"
 
 
