@@ -258,6 +258,19 @@ class TestDecisionDate:
 class TestCaseCitation:
     """The submitter's citation is published; the analyzer's is used only when they gave none."""
 
+    def test_sparse_submission_keeps_corrected_citation(self):
+        submitted = {"case_citation": "Corrected"}
+        normalized, legacy = normalize_for_approval(
+            {"case_citation": "Extracted", "submitted_data": submitted, "payload": submitted}
+        )
+        assert not legacy
+        assert normalized["case_citation"] == "Corrected"
+
+    @pytest.mark.parametrize(("country", "expected"), [("India", "Held.\n\nObiter Dicta: Aside."), ("France", "Held.")])
+    def test_legacy_position_uses_same_opinion_rules(self, country: str, expected: str):
+        payload = _old_format(precise_jurisdiction=country, courts_position_edited="Held.", obiter_dicta_edited="Aside.")
+        assert normalize_case_analyzer_payload(payload, {})["courts_position"] == expected
+
     @pytest.mark.parametrize(
         ("payload", "expected"),
         [

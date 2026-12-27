@@ -117,7 +117,8 @@ def test_link_records_uses_named_table_and_field_ids(mocker: MockerFixture) -> N
     )
 
 
-def test_upload_file_updates_named_attachment_field(mocker: MockerFixture) -> None:
+@pytest.mark.parametrize("existing", [None, [], [{"url": "old.pdf"}]])
+def test_upload_file_updates_named_attachment_field(mocker: MockerFixture, existing: Any) -> None:
     upload_response = mocker.Mock()
     upload_response.json.return_value = [{"url": "download/noco/example.pdf"}]
     upload_response.text = ""
@@ -128,7 +129,7 @@ def test_upload_file_updates_named_attachment_field(mocker: MockerFixture) -> No
     service.session = mocker.Mock()
     service.session.post.return_value = upload_response
     service.session.patch.return_value = update_response
-    mocker.patch.object(service, "get_row", return_value={"Official Source (PDF)": []})
+    mocker.patch.object(service, "get_row", return_value={"Official Source (PDF)": existing})
 
     assert service.upload_file(
         COURT_DECISIONS_TABLE_ID,
@@ -141,8 +142,20 @@ def test_upload_file_updates_named_attachment_field(mocker: MockerFixture) -> No
     service.session.patch.assert_called_once_with(
         f"https://nocodb.example/api/v2/tables/{COURT_DECISIONS_TABLE_ID}/records",
         headers={"xc-token": "token"},
-        json={"Id": 7, "Official Source (PDF)": [{"url": "download/noco/example.pdf"}]},
+        json={"Id": 7, "Official Source (PDF)": (existing or []) + [{"url": "download/noco/example.pdf"}]},
     )
+
+
+@pytest.mark.parametrize("row", [{}, {"Files": {}}, {"Files": ""}])
+def test_upload_refuses_unknown_attachments(mocker: MockerFixture, row: dict[str, Any]) -> None:
+    service = NocoDBService("https://nocodb.example", "token")
+    service.session = mocker.Mock()
+    service.session.post.return_value.text = ""
+    service.session.post.return_value.json.return_value = [{"url": "new.pdf"}]
+    mocker.patch.object(service, "get_row", return_value=row)
+    with pytest.raises(ValueError, match="attachment"):
+        service.upload_file(COURT_DECISIONS_TABLE_ID, 7, COURT_DECISIONS_PDF_FIELD_ID, b"pdf", "new.pdf", field_name="Files")
+    service.session.patch.assert_not_called()
 
 
 def test_upload_file_does_not_replace_attachments_it_cannot_read(mocker: MockerFixture) -> None:

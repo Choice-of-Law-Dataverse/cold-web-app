@@ -183,9 +183,14 @@ class NocoDBService:
 
         # Step 2: Update the record with the attachment metadata, keeping the attachments it already has
         update_field = field_name or field_id
-        current_attachments = self.get_row(table_id, str(record_id)).get(update_field)
-        if not isinstance(current_attachments, list):
+        row = self.get_row(table_id, str(record_id))
+        if update_field not in row:
+            raise ValueError(f"NocoDB omitted attachment field {update_field}")
+        current_attachments = row[update_field]
+        if current_attachments is None:
             current_attachments = []
+        elif not isinstance(current_attachments, list):
+            raise ValueError(f"Invalid attachment list for {update_field}")
         new_attachments = upload_result if isinstance(upload_result, list) else [upload_result]
 
         return self.update_row(table_id, record_id, {update_field: current_attachments + new_attachments})

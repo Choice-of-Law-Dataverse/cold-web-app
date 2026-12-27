@@ -141,6 +141,17 @@ def is_new_submitted_data_format(payload: Any) -> bool:
     return ("abstract" in payload or "courts_position" in payload or "legal_provisions" in payload) and "data" not in payload
 
 
+def _courts_position(position: Any, obiter: Any, dissent: Any, *, include_opinions: bool) -> Any:
+    if not include_opinions:
+        return position
+    parts: list[str] = []
+    for label, value in (("", position), ("Obiter Dicta: ", obiter), ("Dissenting Opinions: ", dissent)):
+        text = str(plain_text(value) or "").strip()
+        if text:
+            parts.append(f"{label}{text}")
+    return "\n\n".join(parts) or None
+
+
 def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     """Normalize the new submitted_data format for display and NocoDB submission.
 
@@ -238,20 +249,12 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     # Court's Position - check if common law for assembly
     is_common_law = "common" in (jurisdiction_type or "").lower()
 
-    if is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]):
-        parts: list[str] = []
-        cp = submitted_data.get("courts_position")
-        if cp:
-            parts.append(str(plain_text(cp)).strip())
-        ob = submitted_data.get("obiter_dicta")
-        if ob:
-            parts.append(f"Obiter Dicta: {str(plain_text(ob)).strip()}")
-        ds = submitted_data.get("dissenting_opinions")
-        if ds:
-            parts.append(f"Dissenting Opinions: {str(plain_text(ds)).strip()}")
-        result["courts_position"] = "\n\n".join([p for p in parts if p]) or None
-    else:
-        result["courts_position"] = submitted_data.get("courts_position")
+    result["courts_position"] = _courts_position(
+        submitted_data.get("courts_position"),
+        submitted_data.get("obiter_dicta"),
+        submitted_data.get("dissenting_opinions"),
+        include_opinions=is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]),
+    )
 
     # Preserve raw data
     result["raw_data"] = submitted_data.get("raw_data")
@@ -398,22 +401,12 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         elif "civil" in jt:
             is_common_law = False
 
-    # Court's Position assembly per rules
-    if is_common_law is True:
-        parts: list[str] = []
-        cp = pref("courts_position_edited", "courts_position")
-        if cp:
-            parts.append(str(plain_text(cp)).strip())
-        ob = pref("obiter_dicta_edited", "obiter_dicta")
-        if ob:
-            parts.append(f"Obiter Dicta: {str(plain_text(ob)).strip()}")
-        ds = pref("dissenting_opinions_edited", "dissenting_opinions")
-        if ds:
-            parts.append(f"Dissenting Opinions: {str(plain_text(ds)).strip()}")
-        result["courts_position"] = "\n\n".join([p for p in parts if p]) or None
-    else:
-        # Civil law (or unknown treated as civil per instruction): prefer courts_position_edited
-        result["courts_position"] = pref("courts_position_edited", "courts_position")
+    result["courts_position"] = _courts_position(
+        pref("courts_position_edited", "courts_position"),
+        pref("obiter_dicta_edited", "obiter_dicta"),
+        pref("dissenting_opinions_edited", "dissenting_opinions"),
+        include_opinions=is_common_law is True or requires_common_law_steps(None, result["jurisdiction"]),
+    )
 
     # Preserve raw analyzer output for copy/paste
     try:
@@ -555,7 +548,7 @@ def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     submitted_data = item.get("submitted_data")
     payload = item.get("payload") or {}
     is_legacy = False
-    if submitted_data and is_new_submitted_data_format(submitted_data):
+    if submitted_data:
         normalized = normalize_submitted_data(submitted_data, item)
     elif is_analyzer_step_results(payload):
         normalized = normalize_submitted_data(submitted_data_from_steps(payload), item)
