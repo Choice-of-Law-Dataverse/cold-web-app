@@ -1,21 +1,30 @@
 """Focused route tests for case-analyzer authorization and upload limits."""
 
+import base64
 from collections.abc import AsyncGenerator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
-from app.auth import EMAIL_CLAIM
+from app.auth import EMAIL_CLAIM, require_user, verify_frontend_request
 from app.routes.case_analyzer import (
     ANALYSIS_FAILED_MESSAGE,
     analyze_document,
     get_draft_for_recovery,
+    get_suggestion_service,
+    router,
     submit_for_approval,
     upload_document,
 )
-from app.schemas.case_analyzer import ConfirmAnalysisRequest, SubmitForApprovalRequest, UploadDocumentRequest
+from app.schemas.case_analyzer import (
+    PDF_DATA_URL_PREFIX,
+    ConfirmAnalysisRequest,
+    SubmitForApprovalRequest,
+    UploadDocumentRequest,
+)
 
 
 def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
@@ -24,6 +33,10 @@ def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
     if isinstance(chunk, memoryview):
         return chunk.tobytes().decode()
     return chunk.decode()
+
+
+def _pdf_data_url(content: bytes) -> str:
+    return f"{PDF_DATA_URL_PREFIX}{base64.b64encode(content).decode()}"
 
 
 @pytest.mark.asyncio
@@ -78,26 +91,73 @@ async def test_analyze_fails_closed_when_draft_has_no_owner() -> None:
 
 
 @pytest.mark.asyncio
-async def test_blob_url_upload_rejects_oversized_download_before_extraction() -> None:
-    oversized_pdf = b"x" * 11
-    body = UploadDocumentRequest(file_name="large.pdf", blob_url="https://storage.example/large.pdf")
-    request = MagicMock()
+async def test_upload_rejects_oversized_pdf_before_storage_and_extraction() -> None:
+    body = UploadDocumentRequest(file_name="large.pdf", blob_url=_pdf_data_url(b"x" * 11))
     service = MagicMock()
 
     with (
-        patch(
-            "app.routes.case_analyzer.download_blob_with_managed_identity",
-            return_value=oversized_pdf,
-        ),
+        patch("app.routes.case_analyzer.upload_blob_with_managed_identity") as upload_blob,
         patch("app.routes.case_analyzer.MAX_PDF_SIZE_BYTES", 10),
         patch("app.routes.case_analyzer.extract_text_from_pdf") as extract_text,
     ):
-        response = await upload_document(body, request, user={EMAIL_CLAIM: "owner@example.com"}, service=service)
+        response = await upload_document(body, MagicMock(), user={EMAIL_CLAIM: "owner@example.com"}, service=service)
         body_chunks = [chunk async for chunk in response.body_iterator]
 
     response_text = "".join(_decode_stream_chunk(chunk) for chunk in body_chunks)
     assert "PDF file too large" in response_text
+    upload_blob.assert_not_called()
     extract_text.assert_not_called()
+    service.save_suggestion.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_upload_stores_the_sent_pdf_and_saves_its_address() -> None:
+    stored_url = "https://storage.example/case-analysis/decision.pdf"
+    service = MagicMock()
+    service.save_suggestion.return_value = 7
+
+    with (
+        patch("app.routes.case_analyzer.upload_blob_with_managed_identity", return_value=stored_url) as upload_blob,
+        patch("app.routes.case_analyzer.extract_text_from_pdf", return_value="Decision text"),
+    ):
+        response = await upload_document(
+            UploadDocumentRequest(file_name="decision.pdf", blob_url=_pdf_data_url(b"%PDF-1.7")),
+            MagicMock(),
+            user={EMAIL_CLAIM: "owner@example.com"},
+            service=service,
+        )
+        response_text = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+    assert "upload_complete" in response_text
+    upload_blob.assert_called_once_with(b"%PDF-1.7", "decision.pdf")
+    assert service.save_suggestion.call_args.kwargs["payload"]["pdf_url"] == stored_url
+
+
+@pytest.mark.parametrize(
+    "blob_url",
+    [
+        "https://storage.example/decision.pdf",
+        "https://account.blob.core.windows.net/container/decision.pdf",
+        "data:text/html;base64,PGgxPg==",
+        " data:application/pdf;base64,JVBERg==",
+        "https://storage.example/\ndata:application/pdf;base64,JVBERg==",
+        "",
+    ],
+)
+def test_upload_accepts_only_a_pdf_data_url(blob_url: str) -> None:
+    service = MagicMock()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[verify_frontend_request] = lambda: None
+    app.dependency_overrides[require_user] = lambda: {EMAIL_CLAIM: "owner@example.com"}
+    app.dependency_overrides[get_suggestion_service] = lambda: service
+
+    with patch("app.services.azure_storage.BlobServiceClient") as storage_client:
+        response = TestClient(app).post("/case-analyzer/upload", json={"file_name": "decision.pdf", "blob_url": blob_url})
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][0] == "body"
+    storage_client.assert_not_called()
     service.save_suggestion.assert_not_called()
 
 

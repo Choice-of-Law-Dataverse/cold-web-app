@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.2"
+    "version": "1.4.4"
   },
   "paths": {
     "/search/": {
@@ -564,7 +564,7 @@
       "post": {
         "tags": ["Case Analyzer"],
         "summary": "Upload a court decision PDF for initial processing",
-        "description": "Upload a PDF court decision (base64-encoded or as an Azure blob URL). The system will:\n\n1. **Upload to storage** \u2014 decode and persist the PDF in Azure Blob Storage\n2. **Validate text extraction** \u2014 confirm the PDF parses to machine-readable text\n3. **Save draft** \u2014 persist the draft in the database for subsequent analysis\n\nReturns a **Server-Sent Events (SSE)** stream with progress updates and periodic heartbeats. The final event contains the `draft_id`. Jurisdiction detection runs during `/analyze` in parallel with the choice-of-law section extraction. Maximum PDF size: 50 MB. Requires authentication.",
+        "description": "Upload a PDF court decision as a base64-encoded data URL. The system will:\n\n1. **Upload to storage** \u2014 decode and persist the PDF in Azure Blob Storage\n2. **Validate text extraction** \u2014 confirm the PDF parses to machine-readable text\n3. **Save draft** \u2014 persist the draft in the database for subsequent analysis\n\nReturns a **Server-Sent Events (SSE)** stream with progress updates and periodic heartbeats. The final event contains the `draft_id`. Jurisdiction detection runs during `/analyze` in parallel with the choice-of-law section extraction. Maximum PDF size: 50 MB. Requires authentication.",
         "operationId": "upload_document_api_v1_case_analyzer_upload_post",
         "parameters": [
           {
@@ -15071,7 +15071,8 @@
           },
           "blobUrl": {
             "type": "string",
-            "description": "Azure Blob Storage URL of the uploaded PDF"
+            "pattern": "^data:application/pdf;base64,",
+            "description": "The PDF itself as a base64 data URL (`data:application/pdf;base64,...`)"
           }
         },
         "type": "object",
