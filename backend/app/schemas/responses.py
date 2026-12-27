@@ -88,7 +88,7 @@ class ModerationSummaryItem(BaseModel):
 class StatusMessage(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
-    status: str = Field(..., description="Result status (e.g. 'success', 'ok').")
+    status: str = Field(..., description="Result status (e.g. 'success', 'partial', 'ok').")
     message: str = Field(..., description="Human-readable description of the outcome.")
 
 

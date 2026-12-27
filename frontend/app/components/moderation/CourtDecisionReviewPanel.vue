@@ -245,7 +245,10 @@ import { computed, ref, watch } from "vue";
 import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useLogoWait } from "@/composables/useLogoWait";
-import { useModerationApi } from "@/composables/useModerationApi";
+import {
+  useModerationApi,
+  type ModerationResponse,
+} from "@/composables/useModerationApi";
 import { courtDecisionTitle } from "@/utils/courtDecisionTitle";
 
 const props = defineProps<{
@@ -255,7 +258,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  updated: [message: string];
+  updated: [result: ModerationResponse];
   failed: [message: string];
 }>();
 
@@ -402,7 +405,7 @@ async function submit() {
     const result = isNew.value
       ? await createCourtDecision(props.suggestionId, body)
       : await updateCourtDecision(props.suggestionId, target.value, body);
-    emit("updated", result.message);
+    emit("updated", result);
   } catch (err: unknown) {
     updateError.value =
       err instanceof Error ? err.message : "Failed to save the court decision";

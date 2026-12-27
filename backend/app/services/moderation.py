@@ -23,6 +23,7 @@ from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import (
     JURISDICTIONS_FIELD,
+    CreatedCourtDecision,
     FieldSelection,
     NewCourtDecision,
     approve_case_analyzer,
@@ -182,7 +183,7 @@ class ModerationService:
                     self._nocodb_factory(),
                     item,
                     session=session,
-                )
+                ).record_id
                 note = CASE_ANALYZER_APPROVAL_NOTE
             else:
                 merged_id = self._insert_into_target(category, category.target_table, item.get("payload") or {})
@@ -210,8 +211,10 @@ class ModerationService:
         normalized, _ = normalize_for_approval(item)
         return propose_court_decision(self._writer_factory(), item, normalized)
 
-    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> int:
+    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> CreatedCourtDecision:
         """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
+
+        A jurisdiction or PDF whose addition is not confirmed is reported in `unsaved_fields`.
 
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
@@ -220,7 +223,7 @@ class ModerationService:
         """
         table = CASE_ANALYZER.table
         with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
-            merged_id = approve_case_analyzer(
+            created = approve_case_analyzer(
                 self._suggestions,
                 self._writer_factory(),
                 self._nocodb_factory(),
@@ -228,16 +231,19 @@ class ModerationService:
                 session=session,
                 selection=selection,
             )
+            note = f"Created a court decision with: {', '.join(selection.fields)}"
+            if created.unsaved_fields:
+                note += f"; could not confirm: {', '.join(created.unsaved_fields)}"
             self._suggestions.mark_status(
                 table,
                 suggestion_id,
                 "approved",
                 moderator,
-                note=f"Created a court decision with: {', '.join(selection.fields)}",
-                merged_id=merged_id,
+                note=note,
+                merged_id=created.record_id,
                 session=session,
             )
-        return merged_id
+        return created
 
     def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
         """Return how a case analysis differs from an existing court decision, without changing either.

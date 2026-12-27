@@ -166,7 +166,7 @@ describe("CourtDecisionReviewPanel", () => {
       version: "v1",
     });
     expect(wrapper.emitted("updated")).toEqual([
-      ["CD-AUS-12 was updated successfully"],
+      [{ status: "success", message: "CD-AUS-12 was updated successfully" }],
     ]);
   });
 
@@ -221,7 +221,7 @@ describe("CourtDecisionReviewPanel", () => {
         version: "p1",
       });
       expect(api.updateCourtDecision).not.toHaveBeenCalled();
-      expect(wrapper.emitted("updated")).toEqual([["Created"]]);
+      expect(wrapper.emitted("updated")).toEqual([[{ message: "Created" }]]);
     });
 
     it("says which of the two the moderator is about to do", async () => {

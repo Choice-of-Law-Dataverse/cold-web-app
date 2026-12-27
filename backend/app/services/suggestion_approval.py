@@ -3,8 +3,7 @@
 import hashlib
 import json
 import logging
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any
@@ -644,13 +643,24 @@ def propose_court_decision(writer: MainDBWriter, item: dict[str, Any], normalize
     return NewCourtDecision(prepare_nocodb_data(writer, data), data.get("jurisdiction"), pdf_url, file_name)
 
 
-@contextmanager
-def _keeping_new_record(merged_id: int | str) -> Generator[None]:
-    """Log an unconfirmed addition to a record just created: failing the approval would create it again."""
+@dataclass(frozen=True)
+class CreatedCourtDecision:
+    """A new court decision, and the published fields that may be missing from it."""
+
+    record_id: int
+    unsaved_fields: list[str]
+
+
+def _added_to_new_record(merged_id: int | str, add: Callable[[], bool]) -> bool:
+    """Return whether an addition to a record just created is confirmed.
+
+    An unknown outcome counts as unconfirmed, not as an error: failing the approval would create the record again.
+    """
     try:
-        yield
+        return add()
     except WriteOutcomeUnknownError:
         logger.exception("Could not confirm an addition to new court decision %s", merged_id)
+        return False
 
 
 def approve_case_analyzer(
@@ -661,12 +671,13 @@ def approve_case_analyzer(
     *,
     session: Session,
     selection: FieldSelection | None = None,
-) -> int:
-    """Insert a case analysis into Court_Decisions via the NocoDB API and return the new record id.
+) -> CreatedCourtDecision:
+    """Insert a case analysis into Court_Decisions via the NocoDB API.
 
     Publishes only the fields in `selection`, or every field without one. The normalized legacy
     payload is stored back through `session`, which must be the session holding the moderation
-    lock on the suggestion row.
+    lock on the suggestion row. A jurisdiction or PDF whose addition is not confirmed is reported
+    in `unsaved_fields`, because the record itself is already saved.
 
     Raises:
         AnalysisChangedError: the analysis is not the one `selection` was made from.
@@ -687,11 +698,14 @@ def approve_case_analyzer(
         logger.error("Failed to get record ID from NocoDB response: %s", created_record)
         raise ValueError("Failed to create record in NocoDB")
 
-    with _keeping_new_record(merged_id):
-        link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
+    unsaved: list[str] = []
+    if decision.jurisdiction and not _added_to_new_record(
+        merged_id, lambda: link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
+    ):
+        unsaved.append(JURISDICTIONS_FIELD)
+    if decision.pdf_url and not _added_to_new_record(
+        merged_id, lambda: handle_pdf_upload(nocodb_service, decision.pdf_url, decision.file_name, merged_id)
+    ):
+        unsaved.append(PDF_FIELD)
 
-    if selection is None or PDF_FIELD in selection.fields:
-        with _keeping_new_record(merged_id):
-            handle_pdf_upload(nocodb_service, decision.pdf_url, decision.file_name, merged_id)
-
-    return int(merged_id)
+    return CreatedCourtDecision(int(merged_id), unsaved)

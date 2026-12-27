@@ -87,7 +87,8 @@ async function mountPage() {
           UIcon: true,
           UBadge: slotStub,
           UCard: {
-            template: "<div><slot /><slot name='footer' /></div>",
+            template:
+              "<div><slot name='header' /><slot /><slot name='footer' /></div>",
           },
           DetailRow: slotStub,
           GradientTopBorder: true,
@@ -190,6 +191,28 @@ describe("case analysis moderation page", () => {
 
       expect(request).toHaveBeenCalled();
       expect(wrapper.text()).toContain("Check the Interrupted Update");
+    },
+  );
+
+  it.each([
+    ["success", false],
+    ["partial", true],
+  ])(
+    "warns after a %s save when something may be missing",
+    async (status, warns) => {
+      const { wrapper, click } = await mountPage();
+      api.createCourtDecision.mockResolvedValue({
+        status,
+        message: "Outcome of the save",
+      });
+
+      await click("None of these");
+      await click("Create New");
+
+      const dialog = wrapper.get("[role='dialog']");
+      expect(dialog.text()).toContain("Outcome of the save");
+      expect(dialog.text().includes("Something May Be Missing")).toBe(warns);
+      expect(dialog.text().includes("Success")).toBe(!warns);
     },
   );
 

@@ -574,7 +574,7 @@ export interface paths {
     put?: never;
     /**
      * Create a court decision from chosen fields of a case analysis
-     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.
+     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.
      */
     post: operations["create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post"];
     delete?: never;
@@ -602,7 +602,7 @@ export interface paths {
     head?: never;
     /**
      * Update an existing court decision from a case analysis
-     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
+     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
      */
     patch: operations["update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch"];
     trace?: never;
@@ -3240,7 +3240,7 @@ export interface components {
     };
     /** StatusMessage */
     StatusMessage: {
-      /** @description Result status (e.g. 'success', 'ok'). */
+      /** @description Result status (e.g. 'success', 'partial', 'ok'). */
       status: string;
       /** @description Human-readable description of the outcome. */
       message: string;

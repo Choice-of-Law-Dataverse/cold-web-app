@@ -427,7 +427,8 @@ def preview_court_decision(
     summary="Create a court decision from chosen fields of a case analysis",
     description=(
         "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as "
-        "approved. Returns 404 when the suggestion does not exist, and 409 when it was already approved or "
+        "approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be "
+        "missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or "
         "rejected or the analysis changed since the preview. Requires editor or admin role."
     ),
 )
@@ -439,7 +440,15 @@ def create_court_decision(
 ) -> StatusMessage:
     moderator_email = extract_user_identity(user) or "unknown"
     with _decision_errors("approve", CASE_ANALYZER.slug, suggestion_id):
-        moderation.create_court_decision(suggestion_id, FieldSelection(body.fields, body.version), moderator_email)
+        created = moderation.create_court_decision(suggestion_id, FieldSelection(body.fields, body.version), moderator_email)
+    if created.unsaved_fields:
+        return StatusMessage(
+            status="partial",
+            message=(
+                f"The new court decision was created, but these may be missing: {', '.join(created.unsaved_fields)}. "
+                f"Check record {created.record_id} in NocoDB and add what is missing there."
+            ),
+        )
     return StatusMessage(status="success", message="The new court decision was created with the chosen fields")
 
 
@@ -469,6 +478,7 @@ def compare_with_court_decision(
     description=(
         "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, "
         "and marks the suggestion as approved. Other fields of the court decision stay unchanged. "
+        "Returns status `partial` when the jurisdiction or PDF could not be added. "
         "Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was "
         "already approved or rejected, the court decision changed since it was compared or several court "
         "decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. "

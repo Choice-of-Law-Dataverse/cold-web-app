@@ -60,7 +60,7 @@
         :suggestion-id="suggestionId"
         :citation="caseCitation"
         :disabled="approving || rejecting || deleting"
-        @updated="handleUpdated"
+        @updated="handleSaved"
         @failed="handleUpdateFailure"
       />
 
@@ -220,7 +220,17 @@
       <template #content>
         <UCard>
           <template #header>
-            <h3 class="text-lg font-semibold">Success</h3>
+            <h3
+              v-if="savedIncomplete"
+              class="flex items-center gap-2 text-lg font-semibold text-amber-700"
+            >
+              <UIcon
+                name="i-heroicons-exclamation-triangle"
+                class="h-5 w-5 shrink-0"
+              />
+              Saved, but Something May Be Missing
+            </h3>
+            <h3 v-else class="text-lg font-semibold">Success</h3>
           </template>
           <p class="text-cold-slate">{{ successMessage }}</p>
           <template #footer>
@@ -312,7 +322,10 @@
 
 <script setup lang="ts">
 import { getCategoryLabel } from "@/config/moderationConfig";
-import { useModerationApi } from "@/composables/useModerationApi";
+import {
+  useModerationApi,
+  type ModerationResponse,
+} from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
 import CourtDecisionReviewPanel from "@/components/moderation/CourtDecisionReviewPanel.vue";
@@ -383,6 +396,7 @@ const showErrorModal = ref(false);
 const showApproveConfirm = ref(false);
 const showDeleteConfirm = ref(false);
 const successMessage = ref("");
+const savedIncomplete = ref(false);
 const errorMessage = ref("");
 
 const isCaseAnalyzer = computed(() => category.value === "case-analyzer");
@@ -529,6 +543,11 @@ const handleUpdated = async (message: string) => {
   successMessage.value = message;
   showSuccessModal.value = true;
   await refreshSuggestion();
+};
+
+const handleSaved = async (result: ModerationResponse) => {
+  savedIncomplete.value = result.status === "partial";
+  await handleUpdated(result.message);
 };
 
 const handleReturnedToReview = async (message: string) => {

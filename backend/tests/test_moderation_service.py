@@ -33,7 +33,7 @@ from app.services.moderation import (
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import WriteOutcomeUnknownError
-from app.services.suggestion_approval import AnalysisChangedError, FieldSelection
+from app.services.suggestion_approval import AnalysisChangedError, CreatedCourtDecision, FieldSelection
 from app.services.suggestions import (
     PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
@@ -302,7 +302,7 @@ class TestCreateFromChosenFields:
         moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
         selection = FieldSelection(fields, moderation.preview_court_decision(1).version)
 
-        assert moderation.create_court_decision(1, selection, MODERATOR) == 77
+        assert moderation.create_court_decision(1, selection, MODERATOR) == CreatedCourtDecision(77, [])
 
         assert nocodb.created == [created]
         assert len(nocodb.links) == links
@@ -311,6 +311,43 @@ class TestCreateFromChosenFields:
         assert row["moderation_status"] == "approved"
         assert row["data"]["merged_record_id"] == 77
         assert row["data"]["moderation_note"] == f"Created a court decision with: {', '.join(fields)}"
+
+    @pytest.mark.parametrize("failure", ["unknown jurisdiction", "refused", "unconfirmed"])
+    def test_warns_about_additions_that_may_be_missing(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], failure: str
+    ) -> None:
+        class FailingAdditions(FakeNocoDB):
+            @override
+            def list_jurisdictions(self, name: str) -> list[int]:
+                return [] if failure == "unknown jurisdiction" else [5]
+
+            @override
+            def link_records(self, **kwargs: Any) -> None:
+                self._fail()
+
+            @override
+            def upload_file(self, **kwargs: Any) -> None:
+                self._fail()
+
+            def _fail(self) -> None:
+                raise WriteOutcomeUnknownError("no answer") if failure == "unconfirmed" else RuntimeError("refused")
+
+        self._insert(case_analyzer_table)
+        nocodb = FailingAdditions()
+        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        body = CourtDecisionCreateRequest(
+            fields=["Abstract", "Jurisdictions", "Official Source (PDF)"],
+            version=moderation.preview_court_decision(1).version,
+        )
+
+        result = create_court_decision(1, body, EDITOR, moderation)
+
+        assert result.status == "partial"
+        assert "may be missing: Jurisdictions, Official Source (PDF). Check record 77 in NocoDB" in result.message
+        assert len(nocodb.created) == 1
+        row = _row(*case_analyzer_table)
+        assert row["moderation_status"] == "approved"
+        assert row["data"]["moderation_note"].endswith("; could not confirm: Jurisdictions, Official Source (PDF)")
 
     @pytest.mark.parametrize("fields", [[], ["Quote"], ["Abstract", "Quote"]])
     def test_refuses_fields_the_analysis_does_not_have(
