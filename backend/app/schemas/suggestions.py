@@ -280,3 +280,27 @@ class CaseAnalyzerSuggestion(BaseModel):
 
     # Raw material
     raw_data: str | None = Field(None, description="Original analyzer output (for reference)")
+
+
+class CourtDecisionFieldChange(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    field: str = Field(..., description="Field name, as shown in NocoDB (e.g. 'Abstract').")
+    current: str | None = Field(..., description="Value the record has now, or null when it is empty.")
+    proposed: str = Field(..., description="Value the record gets when this field is chosen.")
+
+
+class CourtDecisionComparisonResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    cold_id: str = Field(..., description="CoLD ID of the court decision (e.g. 'CD-AUS-1167').")
+    case_citation: str | None = Field(..., description="Citation of the court decision.")
+    version: str = Field(..., description="State of the record that was compared; send it back with the update.")
+    changes: list[CourtDecisionFieldChange] = Field(..., description="Fields in which the analysis differs from the record.")
+
+
+class CourtDecisionUpdateRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    fields: list[str] = Field(..., min_length=1, description="Fields to write, from the comparison's `changes`.")
+    version: str = Field(..., description="The comparison's `version`.")

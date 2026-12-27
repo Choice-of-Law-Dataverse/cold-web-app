@@ -414,19 +414,24 @@ def link_jurisdictions(
     nocodb_service: NocoDBService,
     jurisdiction_ids: list[int],
     merged_id: int | str,
-) -> None:
-    """Link jurisdiction IDs to the court decision record."""
-    if jurisdiction_ids:
-        try:
-            nocodb_service.link_records(
-                table_id=COURT_DECISIONS_TABLE_ID,
-                record_id=int(merged_id),
-                field_id=COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
-                linked_record_ids=jurisdiction_ids,
-            )
-        except Exception as e:
-            logger.exception("Failed to link jurisdictions: %s", str(e))
-            # Continue - record is already created
+) -> bool:
+    """Link jurisdiction IDs to the court decision record and return whether a link was made.
+
+    A failure is logged, not raised, because the record itself is already saved.
+    """
+    if not jurisdiction_ids:
+        return False
+    try:
+        nocodb_service.link_records(
+            table_id=COURT_DECISIONS_TABLE_ID,
+            record_id=int(merged_id),
+            field_id=COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
+            linked_record_ids=jurisdiction_ids,
+        )
+    except Exception as e:
+        logger.exception("Failed to link jurisdictions: %s", str(e))
+        return False
+    return True
 
 
 def handle_pdf_upload(
@@ -434,11 +439,14 @@ def handle_pdf_upload(
     pdf_url: Any,
     file_name: str | None,
     merged_id: int | str,
-) -> None:
-    """Download PDF from Azure and upload to NocoDB if pdf_url is present."""
+) -> bool:
+    """Copy the submitted PDF from Azure to the court decision and return whether it was attached.
+
+    A failure is logged, not raised, because the record itself is already saved.
+    """
     if not pdf_url or not isinstance(pdf_url, str) or not pdf_url.strip():
         logger.warning("No pdf_url found for record %s - skipping PDF upload", merged_id)
-        return
+        return False
 
     try:
         pdf_data = download_blob_with_managed_identity(pdf_url)
@@ -461,13 +469,42 @@ def handle_pdf_upload(
         )
     except Exception as e:
         logger.exception("Failed to download/upload PDF from %s: %s", pdf_url, str(e))
-        # Continue - record is already created
+        return False
+    return True
 
 
 def normalize_domestic_instruments(updated_fields: dict[str, Any]) -> None:
     """Auto-derive year text for Domestic Instruments if missing."""
     if (not updated_fields.get("date_year_of_entry_into_force")) and updated_fields.get("entry_into_force"):
         updated_fields["date_year_of_entry_into_force"] = str(updated_fields["entry_into_force"])[:4]
+
+
+def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Return the normalized analysis of a case analyzer row, and whether it came from the legacy data column.
+
+    Uses the submitted_data column if available (new records), otherwise the legacy payload.
+    """
+    submitted_data = item.get("submitted_data")
+    if submitted_data and is_new_submitted_data_format(submitted_data):
+        return normalize_submitted_data(submitted_data, item), False
+    return normalize_case_analyzer_payload(item.get("payload") or {}, item), True
+
+
+def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
+    """Return the URL and file name of the analyzed PDF, from the data column or else the payload."""
+    legacy_data = item.get("data", {})
+    if isinstance(legacy_data, str):
+        try:
+            legacy_data = json.loads(legacy_data)
+        except TypeError, ValueError:
+            legacy_data = {}
+    if not isinstance(legacy_data, dict):
+        legacy_data = {}
+    payload: dict[str, Any] = item.get("payload") or {}
+    return (
+        legacy_data.get("pdf_url") or payload.get("pdf_url"),
+        legacy_data.get("file_name") or payload.get("file_name"),
+    )
 
 
 def approve_case_analyzer(
@@ -480,17 +517,11 @@ def approve_case_analyzer(
 ) -> int:
     """Insert a case analysis into Court_Decisions via the NocoDB API and return the new record id.
 
-    Uses submitted_data column if available (new records), otherwise falls back
-    to normalizing from the legacy data column (backwards compatibility). The
-    normalized legacy payload is stored back through `session`, which must be the
+    The normalized legacy payload is stored back through `session`, which must be the
     session holding the moderation lock on the suggestion row.
     """
-    original_payload: dict[str, Any] = item.get("payload") or {}
-    submitted_data = item.get("submitted_data")
-    if submitted_data and is_new_submitted_data_format(submitted_data):
-        normalized = normalize_submitted_data(submitted_data, item)
-    else:
-        normalized = normalize_case_analyzer_payload(original_payload, item)
+    normalized, is_legacy = normalize_for_approval(item)
+    if is_legacy:
         suggestion_service.update_payload("case_analyzer", item["id"], {"normalized": normalized}, session=session)
 
     court_decision_data = writer.prepare_case_analyzer_for_court_decisions(normalized)
@@ -506,19 +537,7 @@ def approve_case_analyzer(
 
     link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
 
-    # Get pdf_url from the data column (legacy data), not submitted_data
-    legacy_data = item.get("data", {})
-    if isinstance(legacy_data, str):
-        try:
-            legacy_data = json.loads(legacy_data)
-        except TypeError, ValueError:
-            legacy_data = {}
-    if not isinstance(legacy_data, dict):
-        legacy_data = {}
-
-    pdf_url = legacy_data.get("pdf_url") or original_payload.get("pdf_url")
-    file_name = legacy_data.get("file_name") or original_payload.get("file_name")
-
+    pdf_url, file_name = submitted_pdf(item)
     handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
 
     return int(merged_id)

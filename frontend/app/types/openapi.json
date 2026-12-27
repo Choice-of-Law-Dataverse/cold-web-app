@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.2"
+    "version": "1.4.3"
   },
   "paths": {
     "/search/": {
@@ -1994,6 +1994,150 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/court-decisions/{cold_id}": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Compare a case analysis with an existing court decision",
+        "description": "Returns the fields in which a case analysis differs from an existing court decision, with the current and the proposed value of each. Changes nothing. Returns 404 when the suggestion or the court decision does not exist. Requires editor or admin role.",
+        "operationId": "compare_with_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "cold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cold Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtDecisionComparisonResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Suggestions"],
+        "summary": "Update an existing court decision from a case analysis",
+        "description": "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected or the court decision changed since it was compared. Requires editor or admin role.",
+        "operationId": "update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "cold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cold Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourtDecisionUpdateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5276,6 +5420,39 @@
         "required": ["draftId"],
         "title": "ConfirmAnalysisRequest"
       },
+      "CourtDecisionComparisonResponse": {
+        "properties": {
+          "coldId": {
+            "type": "string",
+            "description": "CoLD ID of the court decision (e.g. 'CD-AUS-1167')."
+          },
+          "caseCitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Citation of the court decision."
+          },
+          "version": {
+            "type": "string",
+            "description": "State of the record that was compared; send it back with the update."
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionFieldChange"
+            },
+            "type": "array",
+            "description": "Fields in which the analysis differs from the record."
+          }
+        },
+        "type": "object",
+        "required": ["coldId", "caseCitation", "version", "changes"],
+        "title": "CourtDecisionComparisonResponse"
+      },
       "CourtDecisionDetail": {
         "properties": {
           "coldId": {
@@ -5563,6 +5740,32 @@
         "type": "object",
         "required": ["id", "sourceTable"],
         "title": "CourtDecisionDetail"
+      },
+      "CourtDecisionFieldChange": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Field name, as shown in NocoDB (e.g. 'Abstract')."
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Value the record has now, or null when it is empty."
+          },
+          "proposed": {
+            "type": "string",
+            "description": "Value the record gets when this field is chosen."
+          }
+        },
+        "type": "object",
+        "required": ["field", "current", "proposed"],
+        "title": "CourtDecisionFieldChange"
       },
       "CourtDecisionRecord": {
         "properties": {
@@ -6535,6 +6738,25 @@
           "submitter_comments": "Spotted a typo in the abstract.",
           "submitter_email": "user@example.com"
         }
+      },
+      "CourtDecisionUpdateRequest": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Fields to write, from the comparison's `changes`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The comparison's `version`."
+          }
+        },
+        "type": "object",
+        "required": ["fields", "version"],
+        "title": "CourtDecisionUpdateRequest"
       },
       "DetailBase": {
         "properties": {

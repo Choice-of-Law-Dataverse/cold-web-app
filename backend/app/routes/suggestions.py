@@ -9,7 +9,9 @@ from pydantic import BaseModel
 from app.auth import extract_user_identity, has_editor_access, require_editor_or_admin, require_user, verify_frontend_request
 from app.schemas.responses import ModerationSummaryItem, PendingSuggestionItem, StatusMessage, SuggestionDetailItem
 from app.schemas.suggestions import (
+    CourtDecisionComparisonResponse,
     CourtDecisionSuggestion,
+    CourtDecisionUpdateRequest,
     DomesticInstrumentSuggestion,
     InternationalInstrumentSuggestion,
     LiteratureSuggestion,
@@ -17,6 +19,7 @@ from app.schemas.suggestions import (
     SuggestionPayload,
     SuggestionResponse,
 )
+from app.services.court_decision_update import CourtDecisionChangedError, CourtDecisionNotFoundError
 from app.services.email_notifications import send_new_suggestion_notification
 from app.services.moderation import (
     CASE_ANALYZER,
@@ -165,13 +168,20 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 @contextmanager
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
-    """Map a moderation decision's failures to 404 (missing), 409 (already decided) or 500."""
+    """Map a moderation decision's failures to 404 (missing), 409 (already decided or record changed) or 500."""
     try:
         yield
     except SuggestionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found") from e
     except SuggestionAlreadyModeratedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    except CourtDecisionNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No court decision found for {e}") from e
+    except CourtDecisionChangedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{e} has changed since you compared it. Compare it again before updating.",
+        ) from e
     except Exception as e:
         logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
         raise HTTPException(
@@ -326,6 +336,55 @@ def approve_suggestion(
     with _decision_errors("approve", category, suggestion_id):
         moderation.approve(moderation_category, suggestion_id, moderator_email)
     return StatusMessage(status="success", message="Suggestion approved successfully")
+
+
+@router.get(
+    "/case-analyzer/{suggestion_id}/court-decisions/{cold_id}",
+    summary="Compare a case analysis with an existing court decision",
+    description=(
+        "Returns the fields in which a case analysis differs from an existing court decision, with the current "
+        "and the proposed value of each. Changes nothing. Returns 404 when the suggestion or the court decision "
+        "does not exist. Requires editor or admin role."
+    ),
+)
+def compare_with_court_decision(
+    suggestion_id: int,
+    cold_id: str,
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> CourtDecisionComparisonResponse:
+    with _decision_errors("compare", CASE_ANALYZER.slug, suggestion_id):
+        comparison = moderation.compare_with_court_decision(suggestion_id, cold_id)
+    return CourtDecisionComparisonResponse.model_validate(comparison)
+
+
+@router.patch(
+    "/case-analyzer/{suggestion_id}/court-decisions/{cold_id}",
+    summary="Update an existing court decision from a case analysis",
+    description=(
+        "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, "
+        "and marks the suggestion as approved. Other fields of the court decision stay unchanged. "
+        "Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was "
+        "already approved or rejected or the court decision changed since it was compared. "
+        "Requires editor or admin role."
+    ),
+)
+def update_court_decision(
+    suggestion_id: int,
+    cold_id: str,
+    body: CourtDecisionUpdateRequest,
+    user: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> StatusMessage:
+    moderator_email = extract_user_identity(user) or "unknown"
+    with _decision_errors("update a court decision from", CASE_ANALYZER.slug, suggestion_id):
+        update = moderation.update_court_decision(suggestion_id, cold_id, body.fields, body.version, moderator_email)
+    if update.failed_fields:
+        return StatusMessage(
+            status="partial",
+            message=f"{cold_id} was updated, but these could not be added: {', '.join(update.failed_fields)}. Add them in NocoDB.",
+        )
+    return StatusMessage(status="success", message=f"{cold_id} was updated successfully")
 
 
 @router.post(

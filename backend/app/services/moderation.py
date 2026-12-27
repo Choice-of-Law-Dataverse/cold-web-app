@@ -1,15 +1,21 @@
 """Moderation decisions on submitted suggestions: approve into CoLD, or reject."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import config
+from app.services.court_decision_update import (
+    CourtDecisionComparison,
+    CourtDecisionUpdate,
+    CourtDecisionUpdater,
+    find_court_decision_id,
+)
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import approve_case_analyzer, normalize_domestic_instruments
-from app.services.suggestions import SuggestionService
+from app.services.suggestions import SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +111,7 @@ class ModerationService:
     before the suggestions database commits the status; the two cannot share a
     transaction. If that final status commit fails, the CoLD record remains while the
     suggestion stays undecided, and approving it again inserts a second record.
+    Updating an existing record has no such risk: comparing again shows only what is still missing.
     """
 
     def __init__(
@@ -112,10 +119,12 @@ class ModerationService:
         suggestions: SuggestionService,
         writer_factory: Callable[[], MainDBWriter] = MainDBWriter,
         nocodb_factory: Callable[[], NocoDBService] = nocodb_from_config,
+        find_record_id: Callable[[str], int | None] = find_court_decision_id,
     ) -> None:
         self._suggestions = suggestions
         self._writer_factory = writer_factory
         self._nocodb_factory = nocodb_factory
+        self._find_record_id = find_record_id
 
     def approve(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> int:
         """Insert an undecided suggestion into CoLD, mark it approved and return the new record id.
@@ -150,6 +159,62 @@ class ModerationService:
                 session=session,
             )
         return merged_id
+
+    def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
+        """Return how a case analysis differs from an existing court decision, without changing either.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+            CourtDecisionNotFoundError: no court decision has `cold_id`.
+        """
+        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id)
+        if item is None:
+            raise SuggestionNotFoundError(f"Suggestion {suggestion_id} not found in {CASE_ANALYZER.table}")
+        return self._updater().compare(item, cold_id)
+
+    def update_court_decision(
+        self,
+        suggestion_id: int,
+        cold_id: str,
+        fields: Sequence[str],
+        version: str,
+        moderator: str,
+    ) -> CourtDecisionUpdate:
+        """Write chosen fields of an undecided case analysis to an existing court decision and mark it approved.
+
+        The replaced values are kept on the suggestion, so an overwritten text can be restored.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+            SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            CourtDecisionNotFoundError: no court decision has `cold_id`.
+            CourtDecisionChangedError: the record changed since `version`.
+        """
+        table = CASE_ANALYZER.table
+        with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
+            item = self._suggestions.get_suggestion_by_id(table, suggestion_id, session=session)
+            if item is None:
+                raise RuntimeError(f"Locked suggestion {suggestion_id} could not be read")
+            update = self._updater().update(item, cold_id, fields, version)
+            self._suggestions.update_payload(
+                table,
+                suggestion_id,
+                {"updated_court_decision": {"cold_id": cold_id, "previous_values": update.previous_values}},
+                session=session,
+            )
+            self._suggestions.mark_status(
+                table,
+                suggestion_id,
+                "approved",
+                moderator,
+                note=f"Updated existing court decision {cold_id}: {', '.join(update.updated_fields)}",
+                merged_id=update.record_id,
+                session=session,
+            )
+        return update
+
+    def _updater(self) -> CourtDecisionUpdater:
+        return CourtDecisionUpdater(self._writer_factory(), self._nocodb_factory(), self._find_record_id)
 
     def reject(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> None:
         """Mark an undecided suggestion as rejected.
