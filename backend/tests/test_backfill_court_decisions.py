@@ -162,6 +162,17 @@ async def test_leaves_out_cold_ids_that_several_records_share() -> None:
     assert targets == {"CD-A": backfill.Target(1, "CD-A", None)}
 
 
+def test_chooses_decisions_with_a_pdf_and_no_summary() -> None:
+    pdf = '[{"url": "https://example.org/decision.pdf"}]'
+    corpus = [
+        {"coldid": "CD-A", "officialsourcepdf": pdf, "abstract": None, "quote": "NA"},
+        {"coldid": "CD-B", "officialsourcepdf": pdf, "courtsposition": "Written by a person."},
+        {"coldid": "CD-C", "officialsourcepdf": None},
+    ]
+
+    assert list(backfill.without_summary(corpus)) == ["CD-A"]
+
+
 @pytest.mark.asyncio
 async def test_a_repeated_analysis_reuses_completed_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     received: dict[str, Any] = {}
@@ -215,21 +226,21 @@ async def test_a_run_stops_when_every_analysis_fails(monkeypatch: pytest.MonkeyP
     async def fetch_targets(*args: Any) -> dict[str, backfill.Target]:
         return {cold_id: backfill.Target(1, cold_id, "AUS") for cold_id in ids}
 
-    async def has_summary(*args: Any) -> bool:
-        return False
+    async def fetch_corpus(*args: Any) -> list[dict[str, Any]]:
+        return [{"coldid": cold_id, "officialsourcepdf": f"https://example.org/{cold_id}.pdf"} for cold_id in ids]
+
+    async def extract(*args: Any) -> dict[str, Any]:
+        return {"text": "x" * 2000, "error": None}
 
     async def analyze(target: backfill.Target, *args: Any) -> dict[str, Any]:
         analyzed.append(target.cold_id)
         return analysis(id=target.cold_id, complete=False, error="col_extraction: failed")
 
     monkeypatch.setattr(backfill, "fetch_targets", fetch_targets)
-    monkeypatch.setattr(backfill, "has_summary", has_summary)
+    monkeypatch.setattr(backfill, "fetch_corpus", fetch_corpus)
+    monkeypatch.setattr(backfill, "extract", extract)
     monkeypatch.setattr(backfill, "analyze", analyze)
-    texts = tmp_path / "texts.jsonl"
-    texts.write_text("".join(json.dumps({"id": cold_id, "text": "x" * 2000}) + "\n" for cold_id in ids))
-    args = backfill.parse_args(
-        ["analyze", "--texts", str(texts), "--out", str(tmp_path / "results.jsonl"), "--concurrency", "1"]
-    )
+    args = backfill.parse_args(["analyze", "--out", str(tmp_path / "results.jsonl"), "--concurrency", "1"])
 
     await backfill.run_analyze(args)
 

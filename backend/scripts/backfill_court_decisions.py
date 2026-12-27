@@ -1,14 +1,14 @@
 """Fill court decisions that have a PDF but no summary with the case analyzer's results.
 
 The results are published without moderation, so every record written is marked with a NocoDB
-checkbox that tells readers no person has reviewed it. Works in three steps, each of which can be
+checkbox that tells readers no person has reviewed it. Works in two steps, each of which can be
 repeated and picks up where it stopped:
 
-    uv run python scripts/extract_court_decision_texts.py --out backfill/texts.jsonl
-    uv run python scripts/backfill_court_decisions.py analyze --texts backfill/texts.jsonl --out backfill/results.jsonl
+    uv run python scripts/backfill_court_decisions.py analyze --out backfill/results.jsonl
     uv run python scripts/backfill_court_decisions.py apply --results backfill/results.jsonl
 
-`analyze` reads only the public API and never writes to CoLD. `apply` shows what it would write and
+`analyze` gives each decision's published PDF to the case analyzer, as uploading it on the site does.
+It reads only what CoLD publishes and never writes to CoLD. `apply` shows what it would write and
 writes only with --write. It leaves out the citation, the jurisdiction and the PDF, which the records
 already have, and skips every record that has any summary field by then.
 """
@@ -33,6 +33,8 @@ from app.config import config
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
 from app.services.suggestion_approval import merge_opinions, normalize_for_approval, prepare_nocodb_data
+from scripts.extract_court_decision_texts import extract, pdf_url
+from scripts.jev_eval import fetch_corpus
 
 UNREVIEWED_FIELD = "Unreviewed AI Summary"
 """Checkbox that is on while a record's summary is the analyzer's and no person has reviewed it."""
@@ -47,7 +49,7 @@ SUMMARY_FIELDS = (
     "Court's Position",
     "Quote",
 )
-PUBLIC_SUMMARY_KEYS = ("abstract", "relevantFacts", "pilProvisions", "choiceOfLawIssue", "courtSPosition", "quote")
+CORPUS_SUMMARY_KEYS = ("abstract", "relevantfacts", "pilprovisions", "choiceoflawissue", "courtsposition", "quote")
 MODEL_NOTE = "CoLD Case Analyzer, backfilled without moderation"
 UNKNOWN_JURISDICTION = "Unknown"
 MIN_TEXT_CHARS = 1000
@@ -100,11 +102,13 @@ async def fetch_targets(client: httpx2.AsyncClient, api_base: str) -> dict[str, 
     }
 
 
-async def has_summary(client: httpx2.AsyncClient, api_base: str, cold_id: str) -> bool:
-    response = await client.get(f"{api_base}/api/v1/search/details", params={"table": "Court Decisions", "id": cold_id})
-    response.raise_for_status()
-    record = response.json()
-    return any(not is_empty(record.get(key)) for key in PUBLIC_SUMMARY_KEYS)
+def without_summary(corpus: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Return the published decisions that have a PDF and no summary field, by CoLD ID."""
+    return {
+        record["coldid"]: record
+        for record in corpus
+        if pdf_url(record.get("officialsourcepdf")) and all(is_empty(record.get(key)) for key in CORPUS_SUMMARY_KEYS)
+    }
 
 
 async def analyze(target: Target, text: str, previous: dict[str, Any] | None) -> dict[str, Any]:
@@ -201,35 +205,36 @@ class Backfill:
 
 
 async def run_analyze(args: argparse.Namespace) -> None:
-    texts = read_rows(args.texts)
     results = read_rows(args.out)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     semaphore = asyncio.Semaphore(args.concurrency)
     outcomes: Counter[str] = Counter()
     failures_in_a_row = 0
 
-    async with httpx2.AsyncClient(timeout=120.0) as client:
+    async with httpx2.AsyncClient(timeout=120.0, follow_redirects=True) as client:
         targets = await fetch_targets(client, args.api_base)
-        chosen = [cold_id for cold_id in (args.ids or texts) if not (results.get(cold_id) or {}).get("complete")]
+        records = without_summary(await fetch_corpus(args.api_base))
+        chosen = [cold_id for cold_id in (args.ids or records) if not (results.get(cold_id) or {}).get("complete")]
 
         async def run(cold_id: str) -> None:
             nonlocal failures_in_a_row
-            text = (texts.get(cold_id) or {}).get("text") or ""
             target = targets.get(cold_id)
             if target is None:
                 outcomes["skipped: unknown or shared CoLD ID"] += 1
                 return
-            if len(text.strip()) < MIN_TEXT_CHARS:
-                outcomes["skipped: too little text in the PDF"] += 1
+            if cold_id not in records:
+                outcomes["skipped: has a summary or no PDF"] += 1
                 return
             async with semaphore:
                 if failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
                     outcomes["not started: too many failures in a row"] += 1
                     return
-                if await has_summary(client, args.api_base, cold_id):
-                    outcomes["skipped: already has a summary"] += 1
+                document = await extract(client, records[cold_id], args.site)
+                if document["error"] or len(document["text"].strip()) < MIN_TEXT_CHARS:
+                    outcomes["skipped: unreadable PDF"] += 1
+                    print(f"{cold_id}: skipped ({document['error'] or 'too little text in the PDF'})", flush=True)
                     return
-                result = await analyze(target, text, results.get(cold_id))
+                result = await analyze(target, document["text"], results.get(cold_id))
             with args.out.open("a") as out:
                 out.write(json.dumps(result, ensure_ascii=False) + "\n")
             failures_in_a_row = 0 if result["complete"] else failures_in_a_row + 1
@@ -265,9 +270,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
 
     analyze_parser = commands.add_parser("analyze", help="run the case analyzer and store its results in a file")
-    analyze_parser.add_argument("--texts", type=Path, required=True, help="output of extract_court_decision_texts.py")
     analyze_parser.add_argument("--out", type=Path, required=True)
     analyze_parser.add_argument("--api-base", default="https://api.cold.global")
+    analyze_parser.add_argument("--site", default="https://cold.global", help="site that serves the PDFs")
     analyze_parser.add_argument("--concurrency", type=int, default=4)
 
     apply_parser = commands.add_parser("apply", help="write stored results to NocoDB")
