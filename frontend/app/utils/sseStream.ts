@@ -1,3 +1,5 @@
+import { toApiError } from "@/utils/apiError";
+
 class SSEApplicationError extends Error {
   constructor(message: string) {
     super(message);
@@ -30,7 +32,8 @@ export interface SSEStreamResult<T> {
 
 /**
  * Streams SSE events from an endpoint. An `error` event, or any error thrown
- * by a handler, rejects the returned promise; malformed lines are skipped.
+ * by a handler, rejects the returned promise; malformed lines are skipped. A
+ * refused request rejects with the reason the backend gave.
  */
 export async function streamSSE<T = Record<string, unknown>>(
   options: SSEStreamOptions<T>,
@@ -55,7 +58,8 @@ export async function streamSSE<T = Record<string, unknown>>(
   });
 
   if (!response.ok) {
-    throw new Error("Request failed");
+    const reason: unknown = await response.json().catch(() => undefined);
+    throw toApiError(reason, "Request failed", response.status);
   }
 
   const reader = response.body?.getReader();

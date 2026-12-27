@@ -7,6 +7,7 @@ const props = defineProps<{
   steps: AnalysisStep[];
   isCommonLaw: boolean;
   isAnalyzing: boolean;
+  isSubmitted: boolean;
   currentPhase?: "upload" | "confirm" | "analyzing" | "review";
 }>();
 
@@ -105,7 +106,8 @@ function getStatusColor(status: string): string {
           {{ step.label }}
         </span>
         <UButton
-          v-if="step.status === 'error'"
+          v-if="step.status === 'error' && !isSubmitted"
+          aria-label="Retry"
           size="xs"
           color="error"
           variant="ghost"

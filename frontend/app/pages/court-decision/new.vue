@@ -42,6 +42,7 @@
           :steps="analysisSteps"
           :is-common-law="isCommonLawJurisdiction"
           :is-analyzing="isAnalyzing"
+          :is-submitted="isSubmitted"
           :current-phase="stage"
           @retry="handleRetry"
         />

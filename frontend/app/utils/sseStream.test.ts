@@ -77,4 +77,18 @@ describe("streamSSE", () => {
 
     await expect(streamSSE({ url: "/x" })).rejects.toThrow("Request failed");
   });
+
+  it("rejects a refused request with the reason the backend gave", async () => {
+    const detail = "Draft already submitted for moderation (status: pending)";
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ detail }), { status: 400 }),
+        ),
+    );
+
+    await expect(streamSSE({ url: "/x" })).rejects.toThrow(detail);
+  });
 });
