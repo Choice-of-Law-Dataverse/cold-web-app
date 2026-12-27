@@ -18,16 +18,16 @@ logger = logging.getLogger(__name__)
 
 def download_blob_with_managed_identity(blob_url: str) -> bytes:
     """
-    Download a blob from Azure Storage using managed identity (DefaultAzureCredential).
+    Download a blob from the configured Azure Storage container using managed identity (DefaultAzureCredential).
 
     Args:
-        blob_url: Full URL to the blob (e.g., https://account.blob.core.windows.net/container/blob.pdf)
+        blob_url: Full URL to the blob, as returned by `upload_blob_with_managed_identity`
 
     Returns:
         bytes: The blob content
 
     Raises:
-        ValueError: If the URL is invalid
+        ValueError: If the URL is invalid or names a blob outside the configured account and container
         Exception: If download fails
     """
 
@@ -38,12 +38,12 @@ def download_blob_with_managed_identity(blob_url: str) -> bytes:
     if parsed.scheme != "https":
         raise ValueError(f"Only HTTPS URLs are supported for Azure blob storage: {blob_url}")
 
-    hostname_parts = parsed.netloc.split(".")
-    if len(hostname_parts) < 3 or hostname_parts[1] != "blob":
-        raise ValueError(f"Invalid Azure blob storage URL: {blob_url}")
+    account_name = config.AZURE_STORAGE_ACCOUNT
+    account_host = f"{account_name}.blob.core.windows.net"
+    if parsed.netloc != account_host:
+        raise ValueError(f"Blob URL is outside the configured storage account: {blob_url}")
 
-    account_name = hostname_parts[0]
-    account_url = f"https://{account_name}.blob.core.windows.net"
+    account_url = f"https://{account_host}"
 
     # Path format: /container/blob/path/to/file.pdf
     path_parts = parsed.path.lstrip("/").split("/", 1)
@@ -52,6 +52,8 @@ def download_blob_with_managed_identity(blob_url: str) -> bytes:
 
     container_name = path_parts[0]
     blob_name = path_parts[1]
+    if container_name != config.AZURE_STORAGE_CONTAINER or {".", ".."} & set(blob_name.split("/")):
+        raise ValueError(f"Blob URL is outside the configured storage container: {blob_url}")
 
     logger.debug(
         "Parsed blob URL: account=%s, container=%s, blob=%s",
