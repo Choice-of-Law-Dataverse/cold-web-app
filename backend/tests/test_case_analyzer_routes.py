@@ -1,7 +1,7 @@
 """Focused route tests for case-analyzer authorization and upload limits."""
 
 import base64
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.auth import EMAIL_CLAIM
 from app.routes.case_analyzer import (
     ANALYSIS_FAILED_MESSAGE,
+    ANALYSIS_NOT_STARTED_MESSAGE,
     NOT_A_PDF_MESSAGE,
     analyze_document,
     get_draft_for_recovery,
@@ -26,6 +27,7 @@ from app.schemas.case_analyzer import (
     UploadDocumentRequest,
 )
 from app.services.case_analysis_store import AnalysisSubmittedError
+from app.services.suggestions import SuggestionNotFoundError
 
 
 def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
@@ -348,3 +350,71 @@ async def test_submitting_a_draft_stops_its_running_analysis() -> None:
     store.save_step.assert_called_once()
     store.complete.assert_not_called()
     store.fail.assert_not_called()
+
+
+async def _analyze_stored_draft(store: MagicMock, analysis: Callable[..., Any], *, resume: bool = False) -> str:
+    store.get.return_value = {
+        "id": 7,
+        "user_email": "owner@example.com",
+        "data": {"pdf_url": "https://storage.example/decision.pdf"},
+    }
+    with (
+        patch("app.routes.case_analyzer.analyze_case_streaming", analysis),
+        patch("app.routes.case_analyzer.get_text_from_blob", return_value="Decision text"),
+    ):
+        response = await analyze_document(
+            ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=resume),
+            user=OWNER,
+            store=store,
+        )
+        return "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", [True, False])
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (SuggestionNotFoundError("Case analysis 7 not found"), "Draft not found"),
+        (RuntimeError("connection to db-internal refused"), ANALYSIS_NOT_STARTED_MESSAGE),
+    ],
+    ids=["deleted draft", "database failure"],
+)
+async def test_an_analysis_that_cannot_be_recorded_does_not_run(error: Exception, message: str, resume: bool) -> None:
+    store = MagicMock()
+    store.start.side_effect = error
+    analysis = MagicMock()
+
+    body = await _analyze_stored_draft(store, analysis, resume=resume)
+
+    assert message in body
+    assert "db-internal" not in body
+    analysis.assert_not_called()
+    store.save_step.assert_not_called()
+    store.fail.assert_not_called()
+
+
+async def _finished_analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+    yield {"step": "analysis_complete", "status": "completed", "data": {"done": True}}
+
+
+async def _analysis_with_failed_step(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+    yield {"step": "col_extraction", "status": "error", "error": "Step failed"}
+
+
+async def _crashed_analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+    raise RuntimeError("model unavailable")
+    yield {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("analysis", [_finished_analysis, _analysis_with_failed_step, _crashed_analysis])
+async def test_an_author_learns_that_the_draft_was_submitted_before_its_run_ended(analysis: Callable[..., Any]) -> None:
+    store = MagicMock()
+    store.complete.side_effect = AnalysisSubmittedError("pending")
+    store.fail.side_effect = AnalysisSubmittedError("pending")
+
+    body = await _analyze_stored_draft(store, analysis)
+
+    assert "already submitted" in body
+    assert ANALYSIS_FAILED_MESSAGE not in body

@@ -50,6 +50,8 @@ NOT_A_PDF_MESSAGE = "The file is not a valid PDF. Please choose another file."
 
 ANALYSIS_FAILED_MESSAGE = "The analysis failed. Please try again."
 
+ANALYSIS_NOT_STARTED_MESSAGE = "The analysis could not be started. Reload the page to try again."
+
 
 def _require_draft_owner(record: dict[str, Any], user: dict[str, Any], draft_id: int, action: str) -> None:
     """Refuse a draft to anyone but its recorded owner; a draft without an owner is refused to everyone.
@@ -331,8 +333,14 @@ async def analyze_document(
             except AnalysisSubmittedError as e:
                 yield f"data: {json.dumps({'step': 'error', 'status': 'error', 'error': str(e)})}\n\n"
                 return
+            except SuggestionNotFoundError:
+                logger.info("Analysis not started because draft %d was deleted", draft_id)
+                yield f"data: {json.dumps({'step': 'error', 'status': 'error', 'error': 'Draft not found'})}\n\n"
+                return
             except Exception as e:
                 logger.exception("Failed to prepare draft state in database: %s", str(e))
+                yield f"data: {json.dumps({'step': 'error', 'status': 'error', 'error': ANALYSIS_NOT_STARTED_MESSAGE})}\n\n"
+                return
 
             with logfire.span(
                 "case_analysis_stream",
@@ -406,6 +414,8 @@ async def analyze_document(
                         try:
                             with logfire.span("finalize_case_analyzer_draft", draft_id=draft_id):
                                 store.complete(draft_id)
+                        except AnalysisSubmittedError:
+                            raise
                         except Exception as e:
                             logger.exception("Failed to mark draft as completed: %s", str(e))
 
@@ -419,6 +429,8 @@ async def analyze_document(
                         try:
                             with logfire.span("fail_case_analyzer_draft", draft_id=draft_id):
                                 store.fail(draft_id)
+                        except AnalysisSubmittedError:
+                            raise
                         except Exception as e:
                             logger.exception("Failed to mark draft as failed: %s", str(e))
 
@@ -439,13 +451,16 @@ async def analyze_document(
                     if next_task and not next_task.done():
                         next_task.cancel()
 
+                    message = ANALYSIS_FAILED_MESSAGE
                     try:
                         with logfire.span("fail_case_analyzer_draft", draft_id=draft_id):
                             store.fail(draft_id, {"message": ANALYSIS_FAILED_MESSAGE, "step": step_name or "unknown"})
+                    except AnalysisSubmittedError as submitted:
+                        message = str(submitted)
                     except Exception as db_error:
                         logger.exception("Failed to mark draft as failed: %s", str(db_error))
 
-                    error_event = json.dumps({"step": "error", "status": "error", "error": ANALYSIS_FAILED_MESSAGE})
+                    error_event = json.dumps({"step": "error", "status": "error", "error": message})
                     yield f"data: {error_event}\n\n"
 
     return StreamingResponse(
