@@ -3,12 +3,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+PDF_DATA_URL_PREFIX = "data:application/pdf;base64,"
+
 
 class UploadDocumentRequest(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     file_name: str = Field(..., description="Original filename of the uploaded document")
-    blob_url: str = Field(..., description="Azure Blob Storage URL of the uploaded PDF")
+    blob_url: str = Field(
+        ...,
+        pattern=f"^{PDF_DATA_URL_PREFIX}",
+        description="The PDF itself as a base64 data URL (`data:application/pdf;base64,...`)",
+    )
 
 
 class JurisdictionInfo(BaseModel):

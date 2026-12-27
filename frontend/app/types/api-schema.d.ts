@@ -105,7 +105,7 @@ export interface paths {
     put?: never;
     /**
      * Upload a court decision PDF for initial processing
-     * @description Upload a PDF court decision (base64-encoded or as an Azure blob URL). The system will:
+     * @description Upload a PDF court decision as a base64-encoded data URL. The system will:
      *
      *     1. **Upload to storage** — decode and persist the PDF in Azure Blob Storage
      *     2. **Validate text extraction** — confirm the PDF parses to machine-readable text
@@ -3360,7 +3360,7 @@ export interface components {
     UploadDocumentRequest: {
       /** @description Original filename of the uploaded document */
       fileName: string;
-      /** @description Azure Blob Storage URL of the uploaded PDF */
+      /** @description The PDF itself as a base64 data URL (`data:application/pdf;base64,...`) */
       blobUrl: string;
     };
     /** UserAnalysisSummary */

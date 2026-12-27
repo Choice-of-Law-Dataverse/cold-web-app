@@ -4,9 +4,19 @@ import logging
 import tempfile
 from pathlib import Path
 
+import pymupdf
 import pymupdf4llm
 
 logger = logging.getLogger(__name__)
+
+
+def is_pdf(content: bytes) -> bool:
+    """Tell whether PyMuPDF, which extracts the text later, can open the content as a PDF."""
+    try:
+        with pymupdf.open(stream=content, filetype="pdf") as document:
+            return bool(document.is_pdf)
+    except pymupdf.FileDataError:
+        return False
 
 
 def extract_text_from_pdf(pdf_bytes: bytes, pages: list[int] | None = None) -> str:

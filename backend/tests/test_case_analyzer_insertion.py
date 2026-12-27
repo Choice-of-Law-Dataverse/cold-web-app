@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, ClassVar
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import sqlalchemy as sa
@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from app.services.moderation_writer import MainDBWriter
 from app.services.suggestion_approval import (
     StructuredDataError,
+    approve_case_analyzer,
     merge_opinions,
     normalize_case_analyzer_payload,
     normalize_for_approval,
@@ -440,6 +441,20 @@ class TestClearedFields:
 
         assert data["quote"] == "First passage.\n\nSecond passage."
         assert "Theme: Party autonomy, Tacit choice\n" in data["internal_notes"]
+
+
+@pytest.mark.parametrize("stored_url", ["https://storage.example/uploaded.pdf", None])
+def test_approval_attaches_only_the_pdf_stored_with_the_draft(stored_url: str | None) -> None:
+    submitted = {"abstract": "Abstract", "pdf_url": "https://storage.example/submitted.pdf"}
+    nocodb = MagicMock()
+    nocodb.create_row.return_value = {"id": 3}
+    item = {"id": 7, "payload": submitted, "submitted_data": submitted, "data": {"pdf_url": stored_url}}
+
+    with patch("app.services.suggestion_approval.download_blob_with_managed_identity", return_value=b"%PDF") as download:
+        approve_case_analyzer(MagicMock(), MainDBWriter.__new__(MainDBWriter), nocodb, item, session=MagicMock())
+
+    assert [call.args[0] for call in download.call_args_list] == ([stored_url] if stored_url else [])
+    assert nocodb.upload_file.call_count == len(download.call_args_list)
 
 
 if __name__ == "__main__":
