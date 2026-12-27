@@ -301,7 +301,7 @@ async def analyze_document(
                 return
 
             try:
-                text = get_text_from_blob(pdf_url)
+                text = await asyncio.to_thread(get_text_from_blob, pdf_url)
             except Exception as e:
                 logger.exception("Failed to extract text from PDF blob: %s", str(e))
                 error_event = json.dumps(

@@ -73,3 +73,13 @@ def test_concurrent_extractions_never_overlap(monkeypatch: pytest.MonkeyPatch) -
 
     assert results == ["text"] * 4
     assert most_active == 1
+
+
+def test_checking_a_pdf_waits_for_a_running_extraction() -> None:
+    pdf = _make_pdf(["page marker"])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with pdf_handler._PYMUPDF_LOCK:
+            check = pool.submit(is_pdf, pdf)
+            time.sleep(0.1)
+            assert not check.done()
+        assert check.result(timeout=10)

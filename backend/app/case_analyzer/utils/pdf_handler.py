@@ -16,7 +16,7 @@ _PYMUPDF_LOCK = threading.Lock()
 def is_pdf(content: bytes) -> bool:
     """Tell whether PyMuPDF, which extracts the text later, can open the content as a PDF."""
     try:
-        with pymupdf.open(stream=content, filetype="pdf") as document:
+        with _PYMUPDF_LOCK, pymupdf.open(stream=content, filetype="pdf") as document:
             return bool(document.is_pdf)
     except pymupdf.FileDataError:
         return False
@@ -30,8 +30,8 @@ def extract_text_from_pdf(pdf_bytes: bytes, pages: list[int] | None = None) -> s
 
     PyMuPDF and the Leptonica library it uses for OCR are not thread-safe ("Attempt to use Leptonica from 2 threads
     at once!"), yet callers run this through asyncio.to_thread: the upload route, Azure storage and the corpus
-    extraction script, which downloads several PDFs at once. A module-wide lock serialises the extraction itself
-    here, so every caller is covered and downloads stay concurrent.
+    extraction script, which downloads several PDFs at once. A module-wide lock, shared with is_pdf, serialises the
+    extraction itself here, so every caller is covered and downloads stay concurrent.
 
     Args:
         pdf_bytes: PDF file content as bytes
