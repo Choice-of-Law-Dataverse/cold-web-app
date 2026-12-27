@@ -228,6 +228,25 @@ describe("case analysis moderation page", () => {
     );
   });
 
+  it("links to the submitted PDF, also once the analysis is decided", async () => {
+    expect(
+      (await mountPage()).wrapper.find("[data-testid=open-pdf]").exists(),
+    ).toBe(false);
+
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      moderationStatus: "approved",
+      submittedPdfName: "judgment.pdf",
+    });
+    const { wrapper } = await mountPage();
+
+    const link = wrapper.get("[data-testid=open-pdf]");
+    expect(link.attributes("to")).toBe(
+      "/api/proxy/suggestions/case-analyzer/1/pdf",
+    );
+    expect(link.attributes("target")).toBe("_blank");
+  });
+
   it("searches by the row's citation when the submission has none", async () => {
     api.getSuggestionDetail.mockResolvedValue({
       ...ANALYSIS,

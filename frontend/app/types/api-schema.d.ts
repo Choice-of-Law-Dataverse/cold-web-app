@@ -542,6 +542,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/suggestions/case-analyzer/{suggestion_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open the PDF a case analysis was made from
+     * @description Returns the submitted PDF, to check an analysis against it. Returns 404 when the suggestion does not exist or has no PDF. Requires editor or admin role.
+     */
+    get: operations["open_submitted_pdf_api_v1_suggestions_case_analyzer__suggestion_id__pdf_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
     parameters: {
       query?: never;
@@ -3284,6 +3304,8 @@ export interface components {
       id: number;
       pendingCourtDecision?:
         components["schemas"]["PendingCourtDecisionUpdate"] | null;
+      /** @description Name of the PDF a case analysis was made from, or null when it has none. */
+      submittedPdfName?: string | null;
       createdAt?: string | null;
       caseCitation?: string | null;
       payload?: {
@@ -4509,6 +4531,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CourtDecisionMatches"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  open_submitted_pdf_api_v1_suggestions_case_analyzer__suggestion_id__pdf_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": string;
         };
       };
       /** @description Validation Error */

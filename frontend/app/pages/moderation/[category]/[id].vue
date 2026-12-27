@@ -23,6 +23,19 @@
           </UBadge>
         </div>
       </div>
+      <UButton
+        v-if="suggestion?.submittedPdfName"
+        :to="`/api/proxy/suggestions/case-analyzer/${suggestionId}/pdf`"
+        external
+        target="_blank"
+        variant="outline"
+        color="primary"
+        icon="i-material-symbols:picture-as-pdf-outline"
+        :title="suggestion.submittedPdfName"
+        data-testid="open-pdf"
+      >
+        Open PDF
+      </UButton>
     </div>
 
     <div v-if="pending && !suggestion" class="flex justify-center py-16">

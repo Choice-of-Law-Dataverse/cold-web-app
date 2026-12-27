@@ -2,8 +2,9 @@ import logging
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 
 from app.auth import extract_user_identity, has_editor_access, require_editor_or_admin, require_user, verify_frontend_request
@@ -37,12 +38,19 @@ from app.services.moderation import (
     MODERATION_CATEGORIES,
     ModerationCategory,
     ModerationService,
+    SubmittedPdfMissingError,
     UnknownCategoryError,
     category_for_slug,
     wake_nocodb,
 )
 from app.services.nocodb import WriteOutcomeUnknownError
-from app.services.suggestion_approval import AnalysisChangedError, FieldSelection, StructuredDataError
+from app.services.suggestion_approval import (
+    AnalysisChangedError,
+    FieldSelection,
+    StructuredDataError,
+    pdf_file_name,
+    submitted_pdf,
+)
 from app.services.suggestions import (
     TERMINAL_STATUSES,
     PendingDecisionUpdateError,
@@ -196,6 +204,8 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         yield
     except SuggestionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found") from e
+    except SubmittedPdfMissingError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except (SuggestionAlreadyModeratedError, PendingDecisionUpdateError, StaleReconciliationError) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except CourtDecisionNotFoundError as e:
@@ -337,6 +347,9 @@ async def get_suggestion_detail(
             )
         if not is_moderator:
             item.pop("token_sub", None)
+        if table == CASE_ANALYZER.table:
+            pdf_url, file_name = submitted_pdf(item)
+            item["submitted_pdf_name"] = pdf_file_name(pdf_url, file_name) if pdf_url else None
         if table == CASE_ANALYZER.table and item.get("moderation_status") not in TERMINAL_STATUSES:
             item["pending_court_decision"] = (item.get("data") or {}).get("pending_court_decision")
             background_tasks.add_task(wake_nocodb)
@@ -383,6 +396,34 @@ def find_decisions_for_moderation(
     _: dict[str, Any] = Depends(require_editor_or_admin),
 ) -> CourtDecisionMatches:
     return CourtDecisionMatches.model_validate(search_court_decisions(query, page, page_size))
+
+
+@router.get(
+    "/case-analyzer/{suggestion_id}/pdf",
+    summary="Open the PDF a case analysis was made from",
+    description=(
+        "Returns the submitted PDF, to check an analysis against it. "
+        "Returns 404 when the suggestion does not exist or has no PDF. Requires editor or admin role."
+    ),
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def open_submitted_pdf(
+    suggestion_id: int,
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> Response:
+    with _decision_errors("open the PDF of", CASE_ANALYZER.slug, suggestion_id):
+        pdf = moderation.read_submitted_pdf(suggestion_id)
+    return Response(
+        pdf.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{quote(pdf.name, safe='')}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/case-analyzer/{suggestion_id}/reconcile", summary="Record the verified outcome of an interrupted update")

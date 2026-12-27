@@ -18,6 +18,7 @@ from app.routes.suggestions import (
     compare_with_court_decision,
     find_decisions_for_moderation,
     get_suggestion_detail,
+    open_submitted_pdf,
     reconcile_court_decision,
     router,
     update_court_decision,
@@ -198,7 +199,8 @@ def submitted_pdf_content(monkeypatch: pytest.MonkeyPatch) -> None:
         assert url == "https://blob.example/decision.pdf"
         return b"%PDF"
 
-    monkeypatch.setattr(suggestion_approval, "download_blob_with_managed_identity", download)
+    for module in (suggestion_approval, moderation):
+        monkeypatch.setattr(module, "download_blob_with_managed_identity", download)
 
 
 def _moderation(nocodb: FakeNocoDB, suggestions: FakeSuggestions | None = None) -> ModerationService:
@@ -656,6 +658,26 @@ class TestOpeningAnAnalysis:
         assert detail.model_dump(by_alias=True)["caseCitation"] == "Citation"
         assert [task.func for task in background.tasks] == ([wake_nocodb] if wakes else [])
 
+    @pytest.mark.parametrize(
+        ("data", "name"),
+        [
+            ({"pdf_url": "https://blob.example/a1.pdf", "file_name": "Judgment.PDF"}, "Judgment.PDF"),
+            ({"pdf_url": "https://blob.example/a1.pdf", "file_name": None}, "a1.pdf"),
+            ({"file_name": "Judgment.pdf"}, None),
+            (None, None),
+        ],
+    )
+    def test_names_the_submitted_pdf(self, data: dict[str, Any] | None, name: str | None) -> None:
+        class Suggestions:
+            def get_suggestion_by_id(self, table: str, suggestion_id: int, **kwargs: Any) -> dict[str, Any]:
+                return {"id": suggestion_id, "payload": {}, "data": data, "moderation_status": "approved"}
+
+        user = {**EDITOR, "https://cold.global/roles": ["editor"]}
+
+        detail = asyncio.run(get_suggestion_detail("case-analyzer", 1, BackgroundTasks(), user, Suggestions()))  # type: ignore[arg-type]
+
+        assert detail.submitted_pdf_name == name
+
     @pytest.mark.parametrize("error", [requests.ConnectionError("unavailable"), ValueError("not configured")])
     def test_an_unavailable_nocodb_is_ignored(self, error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
         def unavailable() -> NocoDBService:
@@ -664,6 +686,39 @@ class TestOpeningAnAnalysis:
         monkeypatch.setattr(moderation, "nocodb_from_config", unavailable)
 
         wake_nocodb()
+
+
+class TestSubmittedPdf:
+    def _open(self, suggestion_id: int = 1, **data: Any) -> Any:
+        suggestions = FakeSuggestions()
+        suggestions.stored = data
+        return open_submitted_pdf(suggestion_id, EDITOR, _moderation(FakeNocoDB(), suggestions))
+
+    def test_opens_in_the_browser_under_its_own_name(self) -> None:
+        response = self._open(file_name='Décision "1"\r\n.pdf')
+
+        assert response.body == b"%PDF"
+        assert response.media_type == "application/pdf"
+        assert response.headers["content-disposition"] == "inline; filename*=UTF-8''D%C3%A9cision%20%221%22%0D%0A.pdf"
+        assert response.headers["cache-control"] == "private, no-store"
+
+    @pytest.mark.parametrize(
+        ("suggestion_id", "data", "status_code"),
+        [(2, {}, 404), (1, {"pdf_url": None}, 404), (1, {"pdf_url": "https://blob.example/deleted.pdf"}, 500)],
+    )
+    def test_reports_a_pdf_that_cannot_be_opened(
+        self, suggestion_id: int, data: dict[str, Any], status_code: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def missing(url: str) -> bytes:
+            raise ValueError(f"Blob does not exist in storage: {url}")
+
+        monkeypatch.setattr(moderation, "download_blob_with_managed_identity", missing)
+
+        with pytest.raises(HTTPException) as exc:
+            self._open(suggestion_id, **data)
+
+        assert exc.value.status_code == status_code
+        assert "blob.example" not in exc.value.detail
 
 
 class FakeModeration:
@@ -768,7 +823,13 @@ class TestRoutes:
 
     @pytest.mark.parametrize(
         "endpoint",
-        [compare_with_court_decision, update_court_decision, find_decisions_for_moderation, reconcile_court_decision],
+        [
+            compare_with_court_decision,
+            update_court_decision,
+            find_decisions_for_moderation,
+            reconcile_court_decision,
+            open_submitted_pdf,
+        ],
     )
     def test_requires_a_moderator(self, endpoint: Callable[..., Any]) -> None:
         route = next(r for r in router.routes if isinstance(r, APIRoute) and r.endpoint is endpoint)

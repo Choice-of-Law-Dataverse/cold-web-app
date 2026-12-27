@@ -506,6 +506,12 @@ def link_jurisdictions(
     return True
 
 
+def pdf_file_name(pdf_url: str, file_name: str | None) -> str:
+    """Return the name a submitted PDF was uploaded with, or else its name in storage, always ending in .pdf."""
+    name = file_name or PurePosixPath(urlparse(pdf_url).path).name or "document"
+    return name if name.lower().endswith(".pdf") else f"{name}.pdf"
+
+
 def handle_pdf_upload(
     nocodb_service: NocoDBService,
     pdf_url: Any,
@@ -526,19 +532,12 @@ def handle_pdf_upload(
     try:
         pdf_data = download_blob_with_managed_identity(pdf_url)
 
-        parsed_url = urlparse(pdf_url)
-        filename = file_name or PurePosixPath(parsed_url.path).name
-        if not filename:
-            filename = "document.pdf"
-        elif not filename.endswith(".pdf"):
-            filename = f"{filename}.pdf"
-
         nocodb_service.upload_file(
             table_id=COURT_DECISIONS_TABLE_ID,
             record_id=int(merged_id),
             field_id=COURT_DECISIONS_PDF_FIELD_ID,
             file_data=pdf_data,
-            filename=filename,
+            filename=pdf_file_name(pdf_url, file_name),
             mime_type="application/pdf",
             field_name=PDF_FIELD,
         )

@@ -61,6 +61,9 @@ class SuggestionDetailItem(BaseModel):
 
     id: int
     pending_court_decision: PendingCourtDecisionUpdate | None = None
+    submitted_pdf_name: str | None = Field(
+        None, description="Name of the PDF a case analysis was made from, or null when it has none."
+    )
     created_at: datetime | None = None
     case_citation: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)

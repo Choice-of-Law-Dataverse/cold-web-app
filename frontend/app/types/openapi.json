@@ -2100,6 +2100,66 @@
         }
       }
     },
+    "/suggestions/case-analyzer/{suggestion_id}/pdf": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Open the PDF a case analysis was made from",
+        "description": "Returns the submitted PDF, to check an analysis against it. Returns 404 when the suggestion does not exist or has no PDF. Requires editor or admin role.",
+        "operationId": "open_submitted_pdf_api_v1_suggestions_case_analyzer__suggestion_id__pdf_get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
       "post": {
         "tags": ["Suggestions"],
@@ -15555,6 +15615,17 @@
                 "type": "null"
               }
             ]
+          },
+          "submittedPdfName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the PDF a case analysis was made from, or null when it has none."
           },
           "createdAt": {
             "anyOf": [
