@@ -26,6 +26,7 @@ from app.schemas.suggestions import (
     SuggestionPayload,
     SuggestionResponse,
 )
+from app.services.case_analysis_store import CaseAnalysisStore, PendingDecisionUpdateError
 from app.services.court_decision_update import (
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
@@ -39,6 +40,7 @@ from app.services.moderation import (
     MODERATION_CATEGORIES,
     ModerationCategory,
     ModerationService,
+    StaleReconciliationError,
     SubmittedPdfMissingError,
     SuggestedEditError,
     UnknownCategoryError,
@@ -55,8 +57,6 @@ from app.services.suggestion_approval import (
 )
 from app.services.suggestions import (
     TERMINAL_STATUSES,
-    PendingDecisionUpdateError,
-    StaleReconciliationError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
     SuggestionService,
@@ -75,10 +75,15 @@ def get_suggestion_service() -> SuggestionService:
     return SuggestionService()
 
 
+def get_case_analysis_store() -> CaseAnalysisStore:
+    return CaseAnalysisStore()
+
+
 def get_moderation_service(
     suggestions: SuggestionService = Depends(get_suggestion_service),
+    analyses: CaseAnalysisStore = Depends(get_case_analysis_store),
 ) -> ModerationService:
-    return ModerationService(suggestions)
+    return ModerationService(suggestions, analyses)
 
 
 @router.post(
@@ -199,9 +204,11 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 @contextmanager
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
-    """Map a moderation decision's failures to 404 (missing), 409 (already decided, suggested edit,
-    record changed or CoLD ID shared), 422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did
-    not confirm the change) or 500."""
+    """Map a moderation decision's failures to HTTP errors.
+
+    404 (missing), 409 (already decided, suggested edit, record changed or CoLD ID shared), 422 (the analysis
+    cannot be published as text), 502 (NocoDB saved nothing or did not confirm the change) or 500.
+    """
     try:
         yield
     except SuggestionNotFoundError as e:
@@ -293,14 +300,12 @@ async def list_pending_suggestions(
     show_all: bool = False,
     _: dict[str, Any] = Depends(require_editor_or_admin),
     service: SuggestionService = Depends(get_suggestion_service),
+    analyses: CaseAnalysisStore = Depends(get_case_analysis_store),
 ) -> list[PendingSuggestionItem]:
     moderation_category = _category_or_404(category)
     try:
         if moderation_category == CASE_ANALYZER:
-            if show_all:
-                rows = service.list_all_case_analyzer()
-            else:
-                rows = service.list_pending_case_analyzer()
+            rows = analyses.list_analyses(pending_only=not show_all)
         else:
             rows = service.list_pending(moderation_category.table)
         return [PendingSuggestionItem(**r) for r in rows]
@@ -327,6 +332,7 @@ async def get_suggestion_detail(
     background_tasks: BackgroundTasks,
     user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
+    analyses: CaseAnalysisStore = Depends(get_case_analysis_store),
 ) -> SuggestionDetailItem:
     table = _category_or_404(category).table
 
@@ -346,7 +352,10 @@ async def get_suggestion_detail(
         )
 
     try:
-        item = service.get_suggestion_by_id(table, suggestion_id, token_sub=token_sub)
+        if table == CASE_ANALYZER.table:
+            item = analyses.get(suggestion_id)
+        else:
+            item = service.get_suggestion_by_id(table, suggestion_id, token_sub=token_sub)
         if not item:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -355,6 +364,7 @@ async def get_suggestion_detail(
         if not is_moderator:
             item.pop("token_sub", None)
         if table == CASE_ANALYZER.table:
+            item.pop("analyzer", None)
             pdf_url, file_name = submitted_pdf(item)
             item["submitted_pdf_name"] = pdf_file_name(pdf_url, file_name) if pdf_url else None
         if table == CASE_ANALYZER.table and item.get("moderation_status") not in TERMINAL_STATUSES:
@@ -601,7 +611,7 @@ def delete_suggestion(
     category: str,
     suggestion_id: int,
     _: dict[str, Any] = Depends(require_editor_or_admin),
-    service: SuggestionService = Depends(get_suggestion_service),
+    analyses: CaseAnalysisStore = Depends(get_case_analysis_store),
 ) -> StatusMessage:
     if category != CASE_ANALYZER.slug:
         raise HTTPException(
@@ -609,23 +619,6 @@ def delete_suggestion(
             detail="Delete is only supported for case-analyzer",
         )
 
-    try:
-        deleted = service.delete_case_analyzer(suggestion_id)
-        if not deleted:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Suggestion not found",
-            )
-
-        return StatusMessage(status="success", message="Suggestion deleted successfully")
-
-    except HTTPException:
-        raise
-    except PendingDecisionUpdateError as e:
-        raise HTTPException(status_code=409, detail=str(e)) from e
-    except Exception as e:
-        logger.exception("Failed to delete suggestion id=%d", suggestion_id)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to delete suggestion",
-        ) from e
+    with _decision_errors("delete", category, suggestion_id):
+        analyses.delete(suggestion_id)
+    return StatusMessage(status="success", message="Suggestion deleted successfully")

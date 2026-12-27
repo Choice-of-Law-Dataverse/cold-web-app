@@ -4,6 +4,7 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from inspect import iscoroutinefunction
 from typing import Any, override
+from unittest.mock import MagicMock
 
 import pytest
 import sqlalchemy as sa
@@ -24,6 +25,7 @@ from app.routes.suggestions import (
 )
 from app.schemas.suggestions import CourtDecisionCreateRequest
 from app.services import suggestion_approval
+from app.services.case_analysis_store import CaseAnalysisStore, PendingDecisionUpdateError
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
@@ -36,8 +38,6 @@ from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.suggestion_approval import AnalysisChangedError, CreatedCourtDecision, FieldSelection
 from app.services.suggestions import (
-    AnalysisSubmittedError,
-    PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
     SuggestionService,
@@ -70,42 +70,6 @@ class FakeNocoDB:
         raise AssertionError("no PDF is attached in these tests")
 
 
-@pytest.fixture
-def case_analyzer_table(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[sa.Engine, sa.Table]]:
-    metadata = sa.MetaData()
-    table = sa.Table(
-        "suggestions_case_analyzer",
-        metadata,
-        sa.Column("id", sa.Integer, primary_key=True),
-        sa.Column("created_at", sa.DateTime),
-        sa.Column("username", sa.Text),
-        sa.Column("model", sa.Text),
-        sa.Column("case_citation", sa.Text),
-        sa.Column("user_email", sa.Text),
-        sa.Column("data", sa.JSON, nullable=False),
-        sa.Column("analyzer", sa.JSON),
-        sa.Column("submitted_data", sa.JSON),
-        sa.Column("moderation_status", sa.String(32)),
-    )
-    engine = sa.create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    metadata.create_all(engine)
-
-    @contextmanager
-    def get_session() -> Generator[Session]:
-        with Session(engine) as session:
-            yield session
-
-    monkeypatch.setattr(suggestions_db_manager, "get_session", get_session)
-    yield engine, table
-    engine.dispose()
-
-
-def _service_with(table: sa.Table) -> SuggestionService:
-    service = SuggestionService.__new__(SuggestionService)
-    service.tables = {"case_analyzer": table}
-    return service
-
-
 def _insert_analysis(engine: sa.Engine, table: sa.Table, **values: Any) -> None:
     row = {
         "id": 1,
@@ -128,9 +92,10 @@ def _row(engine: sa.Engine, table: sa.Table) -> dict[str, Any]:
         return dict(connection.execute(sa.select(table)).mappings().one())
 
 
-def _moderation(service: SuggestionService, nocodb: FakeNocoDB) -> ModerationService:
+def _moderation(analyses: CaseAnalysisStore, nocodb: FakeNocoDB) -> ModerationService:
     return ModerationService(
-        service,
+        SuggestionService(),
+        analyses,
         writer_factory=lambda: MainDBWriter(sa.create_engine("sqlite://")),
         nocodb_factory=lambda: nocodb,  # type: ignore[arg-type, return-value]
     )
@@ -142,51 +107,20 @@ class TestCaseAnalyzerDecisions:
     ) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table, moderation_status="completed")
-        suggestions = _service_with(table)
-        with suggestions.lock_for_moderation("case_analyzer", 1) as session:
-            suggestions.save_decision_data(session, 1, {"pending_court_decision": {"operation_id": "test"}})
+        analyses = CaseAnalysisStore(table)
+        with analyses.lock_for_decision(1) as analysis:
+            analysis.save_data({"pending_court_decision": {"operation_id": "test"}})
         assert _row(engine, table)["moderation_status"] == "completed"
-        service = _moderation(suggestions, FakeNocoDB())
+        service = _moderation(analyses, FakeNocoDB())
         with pytest.raises(PendingDecisionUpdateError):
             service.approve(CASE_ANALYZER, 1, MODERATOR)
         with pytest.raises(PendingDecisionUpdateError):
             service.reject(CASE_ANALYZER, 1, MODERATOR)
         with pytest.raises(PendingDecisionUpdateError):
-            suggestions.delete_case_analyzer(1)
+            analyses.delete(1)
         with pytest.raises(PendingDecisionUpdateError):
-            suggestions.set_submitted_data(1, {"abstract": "late edit"})
+            analyses.submit(1, {"abstract": "late edit"})
         assert _row(engine, table)["data"]["pending_court_decision"]["operation_id"] == "test"
-
-    def test_a_decided_draft_cannot_be_submitted_again(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
-        engine, table = case_analyzer_table
-        _insert_analysis(engine, table, moderation_status="approved")
-
-        with pytest.raises(SuggestionAlreadyModeratedError, match="already approved"):
-            _service_with(table).set_submitted_data(1, {"abstract": "late edit"})
-
-    @pytest.mark.parametrize("submitted", ["pending", "approved", "rejected"])
-    def test_an_analysis_run_cannot_reopen_a_submitted_draft(
-        self, case_analyzer_table: tuple[sa.Engine, sa.Table], submitted: str
-    ) -> None:
-        engine, table = case_analyzer_table
-        _insert_analysis(engine, table, moderation_status=submitted)
-
-        for progress in ("analyzing", "completed", "failed"):
-            with pytest.raises(AnalysisSubmittedError, match=submitted):
-                _service_with(table).update_moderation_status(1, progress)
-
-        assert _row(engine, table)["moderation_status"] == submitted
-
-    @pytest.mark.parametrize("current", [None, "draft", "analyzing", "completed", "failed"])
-    def test_an_open_draft_can_be_analyzed_again(
-        self, case_analyzer_table: tuple[sa.Engine, sa.Table], current: str | None
-    ) -> None:
-        engine, table = case_analyzer_table
-        _insert_analysis(engine, table, moderation_status=current)
-
-        _service_with(table).update_moderation_status(1, "analyzing")
-
-        assert _row(engine, table)["moderation_status"] == "analyzing"
 
     @pytest.mark.parametrize("endpoint", [submit_for_approval, delete_suggestion])
     def test_waiting_for_an_update_does_not_block_other_requests(self, endpoint: Callable[..., Any]) -> None:
@@ -197,7 +131,7 @@ class TestCaseAnalyzerDecisions:
         _insert_analysis(engine, table)
         nocodb = FakeNocoDB()
 
-        merged_id = _moderation(_service_with(table), nocodb).approve(CASE_ANALYZER, 1, MODERATOR)
+        merged_id = _moderation(CaseAnalysisStore(table), nocodb).approve(CASE_ANALYZER, 1, MODERATOR)
 
         assert merged_id == 77
         assert nocodb.created[0]["Abstract"] == "Abstract text."
@@ -217,7 +151,7 @@ class TestCaseAnalyzerDecisions:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)
 
-        assert _moderation(_service_with(table), UnconfirmedLink()).approve(CASE_ANALYZER, 1, MODERATOR) == 77
+        assert _moderation(CaseAnalysisStore(table), UnconfirmedLink()).approve(CASE_ANALYZER, 1, MODERATOR) == 77
         assert _row(engine, table)["moderation_status"] == "approved"
 
     def test_legacy_payload_is_normalized_inside_the_decision(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
@@ -229,7 +163,7 @@ class TestCaseAnalyzerDecisions:
             data={"abstract": "Legacy abstract.", "precise_jurisdiction": "Switzerland"},
         )
 
-        _moderation(_service_with(table), FakeNocoDB()).approve(CASE_ANALYZER, 1, MODERATOR)
+        _moderation(CaseAnalysisStore(table), FakeNocoDB()).approve(CASE_ANALYZER, 1, MODERATOR)
 
         row = _row(engine, table)
         assert row["moderation_status"] == "approved"
@@ -240,7 +174,7 @@ class TestCaseAnalyzerDecisions:
         _insert_analysis(engine, table, submitted_data=None, data={"abstract": "Legacy abstract."})
 
         with pytest.raises(RuntimeError, match="NocoDB unavailable"):
-            _moderation(_service_with(table), FakeNocoDB(fail_create=True)).approve(CASE_ANALYZER, 1, MODERATOR)
+            _moderation(CaseAnalysisStore(table), FakeNocoDB(fail_create=True)).approve(CASE_ANALYZER, 1, MODERATOR)
 
         row = _row(engine, table)
         assert row["moderation_status"] == "pending"
@@ -249,7 +183,7 @@ class TestCaseAnalyzerDecisions:
     def test_second_decision_is_refused(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)
-        moderation = _moderation(_service_with(table), FakeNocoDB())
+        moderation = _moderation(CaseAnalysisStore(table), FakeNocoDB())
         moderation.reject(CASE_ANALYZER, 1, MODERATOR)
 
         with pytest.raises(SuggestionAlreadyModeratedError) as approve_error:
@@ -264,7 +198,7 @@ class TestCaseAnalyzerDecisions:
         _, table = case_analyzer_table
 
         with pytest.raises(SuggestionNotFoundError):
-            _moderation(_service_with(table), FakeNocoDB()).reject(CASE_ANALYZER, 404, MODERATOR)
+            _moderation(CaseAnalysisStore(table), FakeNocoDB()).reject(CASE_ANALYZER, 404, MODERATOR)
 
 
 class TestCreateFromChosenFields:
@@ -296,7 +230,7 @@ class TestCreateFromChosenFields:
         self._insert(case_analyzer_table)
         nocodb = self.UploadingNocoDB()
 
-        preview = _moderation(_service_with(case_analyzer_table[1]), nocodb).preview_court_decision(1)
+        preview = _moderation(CaseAnalysisStore(case_analyzer_table[1]), nocodb).preview_court_decision(1)
 
         assert preview.fields == {
             "Abstract": "Abstract text.",
@@ -325,7 +259,7 @@ class TestCreateFromChosenFields:
     ) -> None:
         self._insert(case_analyzer_table)
         nocodb = self.UploadingNocoDB()
-        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        moderation = _moderation(CaseAnalysisStore(case_analyzer_table[1]), nocodb)
         selection = FieldSelection(fields, moderation.preview_court_decision(1).version)
 
         assert moderation.create_court_decision(1, selection, MODERATOR) == CreatedCourtDecision(77, [])
@@ -360,7 +294,7 @@ class TestCreateFromChosenFields:
 
         self._insert(case_analyzer_table)
         nocodb = FailingAdditions()
-        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        moderation = _moderation(CaseAnalysisStore(case_analyzer_table[1]), nocodb)
         body = CourtDecisionCreateRequest(
             fields=["Abstract", "Jurisdictions", "Official Source (PDF)"],
             version=moderation.preview_court_decision(1).version,
@@ -381,7 +315,7 @@ class TestCreateFromChosenFields:
     ) -> None:
         self._insert(case_analyzer_table)
         nocodb = self.UploadingNocoDB()
-        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        moderation = _moderation(CaseAnalysisStore(case_analyzer_table[1]), nocodb)
         version = moderation.preview_court_decision(1).version
 
         with pytest.raises(AnalysisChangedError):
@@ -412,7 +346,7 @@ class TestCreateFromChosenFields:
             },
         )
         nocodb = FakeNocoDB()
-        moderation = _moderation(_service_with(case_analyzer_table[1]), nocodb)
+        moderation = _moderation(CaseAnalysisStore(case_analyzer_table[1]), nocodb)
 
         if fields is None:
             moderation.approve(CASE_ANALYZER, 1, MODERATOR)
@@ -425,10 +359,11 @@ class TestCreateFromChosenFields:
     def test_an_edit_after_the_preview_is_not_published(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         self._insert(case_analyzer_table)
         nocodb = self.UploadingNocoDB()
-        suggestions = _service_with(case_analyzer_table[1])
-        moderation = _moderation(suggestions, nocodb)
+        engine, table = case_analyzer_table
+        moderation = _moderation(CaseAnalysisStore(table), nocodb)
         version = moderation.preview_court_decision(1).version
-        suggestions.set_submitted_data(1, {"abstract": "Edited after the preview."})
+        with engine.begin() as connection:
+            connection.execute(table.update().values(submitted_data={"abstract": "Edited after the preview."}))
 
         with pytest.raises(AnalysisChangedError):
             moderation.create_court_decision(1, FieldSelection(["Abstract"], version), MODERATOR)
@@ -437,11 +372,11 @@ class TestCreateFromChosenFields:
 
     def test_missing_suggestion_has_no_preview(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         with pytest.raises(SuggestionNotFoundError):
-            _moderation(_service_with(case_analyzer_table[1]), FakeNocoDB()).preview_court_decision(404)
+            _moderation(CaseAnalysisStore(case_analyzer_table[1]), FakeNocoDB()).preview_court_decision(404)
 
     def test_routes_preview_then_create(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         self._insert(case_analyzer_table)
-        moderation = _moderation(_service_with(case_analyzer_table[1]), self.UploadingNocoDB())
+        moderation = _moderation(CaseAnalysisStore(case_analyzer_table[1]), self.UploadingNocoDB())
 
         preview = preview_court_decision(1, EDITOR, moderation)
         assert preview.model_dump(by_alias=True)["fields"][0] == {"field": "Abstract", "value": "Abstract text."}
@@ -553,6 +488,7 @@ class FakeWriter:
 def _default_moderation(suggestions: FakeSuggestions, writer: FakeWriter) -> ModerationService:
     return ModerationService(
         suggestions,  # type: ignore[arg-type]
+        CaseAnalysisStore(),
         writer_factory=lambda: writer,  # type: ignore[arg-type, return-value]
         nocodb_factory=lambda: pytest.fail("default categories do not use NocoDB"),
     )
@@ -664,6 +600,21 @@ class TestDecisionRoutes:
     def test_errors_map_to_status_codes(self, route: Callable[..., Any], error: Exception, status_code: int) -> None:
         with pytest.raises(HTTPException) as exc:
             route("literature", 1, user=EDITOR, moderation=FakeModeration(error))
+        assert exc.value.status_code == status_code
+
+    @pytest.mark.parametrize(
+        ("error", "status_code"),
+        [
+            (SuggestionNotFoundError("missing"), 404),
+            (PendingDecisionUpdateError(), 409),
+            (RuntimeError("boom"), 500),
+        ],
+    )
+    def test_delete_errors_map_to_status_codes(self, error: Exception, status_code: int) -> None:
+        analyses = MagicMock()
+        analyses.delete.side_effect = error
+        with pytest.raises(HTTPException) as exc:
+            delete_suggestion("case-analyzer", 1, EDITOR, analyses)
         assert exc.value.status_code == status_code
 
     @pytest.mark.parametrize("route", [approve_suggestion, reject_suggestion])

@@ -25,7 +25,7 @@ from app.schemas.case_analyzer import (
     SubmitForApprovalRequest,
     UploadDocumentRequest,
 )
-from app.services.suggestions import AnalysisSubmittedError
+from app.services.case_analysis_store import AnalysisSubmittedError
 
 
 def _decode_stream_chunk(chunk: str | bytes | memoryview) -> str:
@@ -51,8 +51,8 @@ def _pdf_data_url(content: bytes) -> str:
 
 @pytest.mark.asyncio
 async def test_analyze_rejects_draft_owned_by_another_user() -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {
+    store = MagicMock()
+    store.get.return_value = {
         "id": 7,
         "user_email": "owner@example.com",
         "data": {"pdf_url": "https://storage.example/decision.pdf"},
@@ -62,24 +62,23 @@ async def test_analyze_rejects_draft_owned_by_another_user() -> None:
         await analyze_document(
             ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
             user={EMAIL_CLAIM: "attacker@example.com"},
-            service=service,
+            store=store,
         )
 
     assert exc_info.value.status_code == 403
-    service.update_moderation_status.assert_not_called()
-    service.clear_analyzer_steps.assert_not_called()
+    store.start.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_analyze_requires_identifiable_user() -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {"id": 7, "user_email": "owner@example.com"}
+    store = MagicMock()
+    store.get.return_value = {"id": 7, "user_email": "owner@example.com"}
 
     with pytest.raises(HTTPException) as exc_info:
         await analyze_document(
             ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
             user={},
-            service=service,
+            store=store,
         )
 
     assert exc_info.value.status_code == 401
@@ -87,14 +86,14 @@ async def test_analyze_requires_identifiable_user() -> None:
 
 @pytest.mark.asyncio
 async def test_analyze_fails_closed_when_draft_has_no_owner() -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {"id": 7, "user_email": None}
+    store = MagicMock()
+    store.get.return_value = {"id": 7, "user_email": None}
 
     with pytest.raises(HTTPException) as exc_info:
         await analyze_document(
             ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
             user={EMAIL_CLAIM: "owner@example.com"},
-            service=service,
+            store=store,
         )
 
     assert exc_info.value.status_code == 403
@@ -103,21 +102,21 @@ async def test_analyze_fails_closed_when_draft_has_no_owner() -> None:
 @pytest.mark.asyncio
 async def test_upload_rejects_oversized_pdf_before_storage_and_extraction() -> None:
     body = UploadDocumentRequest(file_name="large.pdf", blob_url=_pdf_data_url(b"x" * 11))
-    service = MagicMock()
+    store = MagicMock()
 
     with (
         patch("app.routes.case_analyzer.upload_blob_with_managed_identity") as upload_blob,
         patch("app.routes.case_analyzer.MAX_PDF_SIZE_BYTES", 10),
         patch("app.routes.case_analyzer.extract_text_from_pdf") as extract_text,
     ):
-        response = await upload_document(body, MagicMock(), user={EMAIL_CLAIM: "owner@example.com"}, service=service)
+        response = await upload_document(body, user={EMAIL_CLAIM: "owner@example.com"}, store=store)
         body_chunks = [chunk async for chunk in response.body_iterator]
 
     response_text = "".join(_decode_stream_chunk(chunk) for chunk in body_chunks)
     assert "PDF file too large" in response_text
     upload_blob.assert_not_called()
     extract_text.assert_not_called()
-    service.save_suggestion.assert_not_called()
+    store.create_draft.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -132,20 +131,19 @@ async def test_upload_rejects_oversized_pdf_before_storage_and_extraction() -> N
     ids=["empty", "other content", "malformed base64", "non-ASCII text"],
 )
 async def test_upload_stores_nothing_when_the_content_is_not_a_pdf(blob_url: str) -> None:
-    service = MagicMock()
+    store = MagicMock()
 
     with patch("app.routes.case_analyzer.upload_blob_with_managed_identity") as upload_blob:
         response = await upload_document(
             UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url),
-            MagicMock(),
             user={EMAIL_CLAIM: "owner@example.com"},
-            service=service,
+            store=store,
         )
         response_text = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert NOT_A_PDF_MESSAGE in response_text
     upload_blob.assert_not_called()
-    service.save_suggestion.assert_not_called()
+    store.create_draft.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -156,8 +154,8 @@ async def test_upload_stores_nothing_when_the_content_is_not_a_pdf(blob_url: str
 )
 async def test_upload_stores_the_sent_pdf_and_saves_its_address(blob_url: str) -> None:
     stored_url = "https://storage.example/case-analysis/decision.pdf"
-    service = MagicMock()
-    service.save_suggestion.return_value = 7
+    store = MagicMock()
+    store.create_draft.return_value = 7
 
     with (
         patch("app.routes.case_analyzer.upload_blob_with_managed_identity", return_value=stored_url) as upload_blob,
@@ -165,15 +163,14 @@ async def test_upload_stores_the_sent_pdf_and_saves_its_address(blob_url: str) -
     ):
         response = await upload_document(
             UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url),
-            MagicMock(),
             user={EMAIL_CLAIM: "owner@example.com"},
-            service=service,
+            store=store,
         )
         response_text = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert "upload_complete" in response_text
     upload_blob.assert_called_once_with(PDF, "decision.pdf")
-    assert service.save_suggestion.call_args.kwargs["payload"]["pdf_url"] == stored_url
+    assert store.create_draft.call_args.args == ("decision.pdf", stored_url, {EMAIL_CLAIM: "owner@example.com"})
 
 
 @pytest.mark.parametrize(
@@ -208,42 +205,42 @@ OWNER = {EMAIL_CLAIM: "owner@example.com"}
     ],
 )
 async def test_only_the_recorded_owner_reaches_a_draft(owner: str | None, user: dict[str, Any], status_code: int) -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {"id": 7, "user_email": owner, "moderation_status": "completed"}
+    store = MagicMock()
+    store.get.return_value = {"id": 7, "user_email": owner, "moderation_status": "completed"}
 
     with pytest.raises(HTTPException) as recovery:
-        await get_draft_for_recovery(7, user=user, service=service)
+        await get_draft_for_recovery(7, user=user, store=store)
     with pytest.raises(HTTPException) as submission:
-        submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=user, service=service)
+        submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=user, store=store)
 
     assert recovery.value.status_code == status_code
     assert submission.value.status_code == status_code
-    service.set_submitted_data.assert_not_called()
+    store.submit.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_owner_recovers_and_submits_a_draft_without_stored_error_text() -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {
+    store = MagicMock()
+    store.get.return_value = {
         "id": 7,
         "user_email": "owner@example.com",
         "moderation_status": "failed",
         "analyzer": {"error": {"message": "connection to db-internal refused"}, "abstract": {"abstract": "Text"}},
     }
 
-    recovered = await get_draft_for_recovery(7, user=OWNER, service=service)
-    submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, service=service)
+    recovered = await get_draft_for_recovery(7, user=OWNER, store=store)
+    submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, store=store)
 
     assert recovered.analyzer_data == {"abstract": {"abstract": "Text"}}
-    service.set_submitted_data.assert_called_once()
+    store.submit.assert_called_once()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["pending", "approved", "rejected"])
 @pytest.mark.parametrize("resume", [True, False])
 async def test_a_submitted_draft_is_not_analyzed_again(status: str, resume: bool) -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {
+    store = MagicMock()
+    store.get.return_value = {
         "id": 7,
         "user_email": "owner@example.com",
         "moderation_status": status,
@@ -254,7 +251,7 @@ async def test_a_submitted_draft_is_not_analyzed_again(status: str, resume: bool
         await analyze_document(
             ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=resume),
             user=OWNER,
-            service=service,
+            store=store,
         )
 
     assert exc_info.value.status_code == 400
@@ -263,14 +260,14 @@ async def test_a_submitted_draft_is_not_analyzed_again(status: str, resume: bool
 
 @pytest.mark.asyncio
 async def test_a_draft_submitted_while_its_document_loads_is_not_analyzed() -> None:
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {
+    store = MagicMock()
+    store.get.return_value = {
         "id": 7,
         "user_email": "owner@example.com",
         "moderation_status": "completed",
         "data": {"pdf_url": "https://storage.example/decision.pdf"},
     }
-    service.update_moderation_status.side_effect = AnalysisSubmittedError("pending")
+    store.start.side_effect = AnalysisSubmittedError("pending")
 
     with (
         patch("app.routes.case_analyzer.analyze_case_streaming") as analysis,
@@ -279,13 +276,12 @@ async def test_a_draft_submitted_while_its_document_loads_is_not_analyzed() -> N
         response = await analyze_document(
             ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
             user=OWNER,
-            service=service,
+            store=store,
         )
         body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert "already submitted" in body
     analysis.assert_not_called()
-    service.clear_analyzer_steps.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -294,8 +290,8 @@ async def test_failed_analysis_hides_the_internal_error() -> None:
         raise RuntimeError("connection to db-internal refused")
         yield {}
 
-    service = MagicMock()
-    service.get_case_analyzer_full.return_value = {
+    store = MagicMock()
+    store.get.return_value = {
         "id": 7,
         "user_email": "owner@example.com",
         "data": {"full_text": "Decision text", "pdf_url": "https://storage.example/decision.pdf"},
@@ -307,10 +303,48 @@ async def test_failed_analysis_hides_the_internal_error() -> None:
         response = await analyze_document(
             ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
             user=OWNER,
-            service=service,
+            store=store,
         )
         body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert ANALYSIS_FAILED_MESSAGE in body
     assert "db-internal" not in body
-    assert "db-internal" not in str(service.update_analyzer_step.call_args_list)
+    assert "db-internal" not in str(store.fail.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_submitting_a_draft_stops_its_running_analysis() -> None:
+    closed = False
+
+    async def analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+        nonlocal closed
+        try:
+            yield {"step": "abstract", "status": "completed", "data": {"abstract": "Late result"}}
+            yield {"step": "analysis_complete", "status": "completed", "data": {"done": True}}
+        finally:
+            closed = True
+
+    store = MagicMock()
+    store.get.return_value = {
+        "id": 7,
+        "user_email": "owner@example.com",
+        "data": {"pdf_url": "https://storage.example/decision.pdf"},
+    }
+    store.save_step.side_effect = AnalysisSubmittedError("pending")
+    with (
+        patch("app.routes.case_analyzer.analyze_case_streaming", analysis),
+        patch("app.routes.case_analyzer.get_text_from_blob", return_value="Decision text"),
+    ):
+        response = await analyze_document(
+            ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=False),
+            user=OWNER,
+            store=store,
+        )
+        body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
+
+    assert "already submitted" in body
+    assert "Late result" not in body
+    assert closed
+    store.save_step.assert_called_once()
+    store.complete.assert_not_called()
+    store.fail.assert_not_called()

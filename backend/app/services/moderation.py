@@ -8,10 +8,10 @@ from uuid import uuid4
 
 import requests
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 
 from app.config import config
 from app.services.azure_storage import download_blob_with_managed_identity
+from app.services.case_analysis_store import CaseAnalysisStore, LockedAnalysis
 from app.services.court_decision_update import (
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
@@ -36,7 +36,7 @@ from app.services.suggestion_approval import (
     propose_court_decision,
     submitted_pdf,
 )
-from app.services.suggestions import StaleReconciliationError, SuggestionNotFoundError, SuggestionService
+from app.services.suggestions import SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,13 @@ class SuggestedEditError(Exception):
         )
 
 
+class StaleReconciliationError(Exception):
+    """The verified outcome does not belong to the update that is waiting for one."""
+
+    def __init__(self) -> None:
+        super().__init__("This interrupted update was already resolved or replaced. Reload the analysis.")
+
+
 class SubmittedPdfMissingError(LookupError):
     """Raised when a case analysis has no submitted PDF."""
 
@@ -188,10 +195,12 @@ class ModerationService:
     def __init__(
         self,
         suggestions: SuggestionService,
+        analyses: CaseAnalysisStore,
         writer_factory: Callable[[], MainDBWriter] = MainDBWriter,
         nocodb_factory: Callable[[], NocoDBService] = nocodb_from_config,
     ) -> None:
         self._suggestions = suggestions
+        self._analyses = analyses
         self._writer_factory = writer_factory
         self._nocodb_factory = nocodb_factory
 
@@ -203,35 +212,23 @@ class ModerationService:
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
             SuggestedEditError: the suggestion edits an existing record.
         """
+        if category.target_table is None:
+            with self._analyses.lock_for_decision(suggestion_id) as analysis:
+                merged_id = approve_case_analyzer(analysis, self._writer_factory(), self._nocodb_factory()).record_id
+                analysis.record_decision("approved", moderator, note=CASE_ANALYZER_APPROVAL_NOTE, merged_id=merged_id)
+            return merged_id
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
             item = self._suggestions.get_suggestion_by_id(category.table, suggestion_id, session=session)
             if item is None:
                 raise RuntimeError(f"Locked suggestion {suggestion_id} could not be read")
-            if category.target_table is None:
-                merged_id = approve_case_analyzer(
-                    self._suggestions,
-                    self._writer_factory(),
-                    self._nocodb_factory(),
-                    item,
-                    session=session,
-                ).record_id
-                note = CASE_ANALYZER_APPROVAL_NOTE
-            else:
-                merged_id = self._insert_into_target(category, category.target_table, item.get("payload") or {})
-                note = ""
+            merged_id = self._insert_into_target(category, category.target_table, item.get("payload") or {})
             self._suggestions.mark_status(
-                category.table,
-                suggestion_id,
-                "approved",
-                moderator,
-                note=note,
-                merged_id=merged_id,
-                session=session,
+                category.table, suggestion_id, "approved", moderator, merged_id=merged_id, session=session
             )
         return merged_id
 
     def _analysis(self, suggestion_id: int) -> dict[str, Any]:
-        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id)
+        item = self._analyses.get(suggestion_id)
         if item is None:
             raise SuggestionNotFoundError(f"Suggestion {suggestion_id} not found in {CASE_ANALYZER.table}")
         return item
@@ -268,28 +265,12 @@ class ModerationService:
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
             AnalysisChangedError: the analysis changed since the moderator chose the fields.
         """
-        table = CASE_ANALYZER.table
-        with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
-            created = approve_case_analyzer(
-                self._suggestions,
-                self._writer_factory(),
-                self._nocodb_factory(),
-                self._locked_analysis(session, suggestion_id),
-                session=session,
-                selection=selection,
-            )
+        with self._analyses.lock_for_decision(suggestion_id) as analysis:
+            created = approve_case_analyzer(analysis, self._writer_factory(), self._nocodb_factory(), selection=selection)
             note = f"Created a court decision with: {', '.join(selection.fields)}"
             if created.unsaved_fields:
                 note += f"; could not confirm: {', '.join(created.unsaved_fields)}"
-            self._suggestions.mark_status(
-                table,
-                suggestion_id,
-                "approved",
-                moderator,
-                note=note,
-                merged_id=created.record_id,
-                session=session,
-            )
+            analysis.record_decision("approved", moderator, note=note, merged_id=created.record_id)
         return created
 
     def find_same_date_decisions(self, suggestion_id: int) -> SameDateDecisions:
@@ -334,13 +315,11 @@ class ModerationService:
                 stays open until a moderator reconciles it.
         """
         updater = self._updater()
-        table = CASE_ANALYZER.table
         operation_id = str(uuid4())
-        with self._suggestions.lock_for_moderation(table, suggestion_id) as session:
-            item = self._locked_analysis(session, suggestion_id)
-            comparison = updater.compare(item, cold_id)
+        with self._analyses.lock_for_decision(suggestion_id) as analysis:
+            comparison = updater.compare(analysis.item, cold_id)
             chosen = comparison.select(fields, version)
-            data = dict(item["data"])
+            data = dict(analysis.item["data"])
             data["pending_court_decision"] = {
                 "operation_id": operation_id,
                 "record_id": comparison.record_id,
@@ -348,31 +327,25 @@ class ModerationService:
                 "moderator": moderator,
                 "changes": [asdict(change) for change in chosen],
             }
-            self._suggestions.save_decision_data(session, suggestion_id, data)
+            analysis.save_data(data)
 
         outcome: CourtDecisionUpdate | Exception
-        with self._suggestions.lock_for_moderation(table, suggestion_id, resume_update=True) as session:
-            item = self._locked_analysis(session, suggestion_id)
+        with self._analyses.lock_for_decision(suggestion_id, resume_update=True) as analysis:
+            item = analysis.item
             data = dict(item["data"])
             pending = self._pending_update(data, operation_id)
-            self._suggestions.lock_court_decision(session, pending["record_id"])
+            analysis.lock_court_decision(pending["record_id"])
             try:
                 outcome = updater.update(item, updater.compare(item, cold_id), fields, version)
             except NOTHING_WRITTEN_ERRORS as exc:
                 outcome = exc
                 del data["pending_court_decision"]
-                self._suggestions.save_decision_data(session, suggestion_id, data)
+                analysis.save_data(data)
             else:
-                self._finish_update(session, suggestion_id, data, outcome, moderator)
+                self._finish_update(analysis, data, outcome, moderator)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
-
-    def _locked_analysis(self, session: Session, suggestion_id: int) -> dict[str, Any]:
-        item = self._suggestions.get_suggestion_by_id(CASE_ANALYZER.table, suggestion_id, session=session)
-        if item is None:
-            raise SuggestionNotFoundError(str(suggestion_id))
-        return item
 
     @staticmethod
     def _pending_update(data: dict[str, Any], operation_id: str) -> dict[str, Any]:
@@ -389,8 +362,8 @@ class ModerationService:
         Raises:
             StaleReconciliationError: `operation_id` or a field is not part of the interrupted update.
         """
-        with self._suggestions.lock_for_moderation(CASE_ANALYZER.table, suggestion_id, resume_update=True) as session:
-            data = dict(self._locked_analysis(session, suggestion_id)["data"])
+        with self._analyses.lock_for_decision(suggestion_id, resume_update=True) as analysis:
+            data = dict(analysis.item["data"])
             pending = self._pending_update(data, operation_id)
             changes = {change["field"]: change["current"] for change in pending["changes"]}
             if not set(saved_fields) <= changes.keys():
@@ -408,11 +381,10 @@ class ModerationService:
             data.setdefault("reconciled_court_decisions", []).append(
                 {**pending, "verified_by": moderator, "saved_fields": update.updated_fields}
             )
-            self._finish_update(session, suggestion_id, data, update, moderator)
+            self._finish_update(analysis, data, update, moderator)
 
-    def _finish_update(
-        self, session: Session, suggestion_id: int, data: dict[str, Any], update: CourtDecisionUpdate, moderator: str
-    ) -> None:
+    @staticmethod
+    def _finish_update(analysis: LockedAnalysis, data: dict[str, Any], update: CourtDecisionUpdate, moderator: str) -> None:
         del data["pending_court_decision"]
         if update.updated_fields:
             data["updated_court_decision"] = {
@@ -420,16 +392,13 @@ class ModerationService:
                 "previous_values": update.previous_values,
                 "failed_fields": update.failed_fields,
             }
-        self._suggestions.save_decision_data(session, suggestion_id, data)
+        analysis.save_data(data)
         if update.updated_fields:
-            self._suggestions.mark_status(
-                CASE_ANALYZER.table,
-                suggestion_id,
+            analysis.record_decision(
                 "approved",
                 moderator,
                 note=f"Updated existing court decision {update.cold_id}: {', '.join(update.updated_fields)}",
                 merged_id=update.record_id,
-                session=session,
             )
 
     def _updater(self) -> CourtDecisionUpdater:
@@ -442,8 +411,12 @@ class ModerationService:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
         """
+        if category == CASE_ANALYZER:
+            with self._analyses.lock_for_decision(suggestion_id) as analysis:
+                analysis.record_decision("rejected", moderator)
+            return
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
-            self._suggestions.mark_status(category.table, suggestion_id, "rejected", moderator, note="", session=session)
+            self._suggestions.mark_status(category.table, suggestion_id, "rejected", moderator, session=session)
 
     def _insert_into_target(self, category: ModerationCategory, target_table: str, payload: dict[str, Any]) -> int:
         if payload.get("edit_entity_id"):

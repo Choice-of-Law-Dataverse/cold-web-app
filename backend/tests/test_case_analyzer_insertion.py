@@ -451,7 +451,7 @@ def test_approval_attaches_only_the_pdf_stored_with_the_draft(stored_url: str | 
     item = {"id": 7, "payload": submitted, "submitted_data": submitted, "data": {"pdf_url": stored_url}}
 
     with patch("app.services.suggestion_approval.download_blob_with_managed_identity", return_value=b"%PDF") as download:
-        approve_case_analyzer(MagicMock(), MainDBWriter.__new__(MainDBWriter), nocodb, item, session=MagicMock())
+        approve_case_analyzer(MagicMock(item=item), MainDBWriter.__new__(MainDBWriter), nocodb)
 
     assert [call.args[0] for call in download.call_args_list] == ([stored_url] if stored_url else [])
     assert nocodb.upload_file.call_count == len(download.call_args_list)
