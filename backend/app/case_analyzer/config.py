@@ -41,9 +41,9 @@ class TaskModel:
     effort: ReasoningEffort
 
 
-_EXTRACTION = TaskModel("gpt-5.4-nano", "none")
-_WRITING = TaskModel("gpt-5.4-mini", "none")
-_LEGAL_ANALYSIS = TaskModel("gpt-5.6-terra", "medium")
+_EXTRACTION = TaskModel("gpt-6-luna", "none")
+_WRITING = TaskModel("gpt-6.1-terra", "none")
+_LEGAL_ANALYSIS = TaskModel("gpt-6.2-sol", "medium")
 
 TASK_MODELS: dict[str, TaskModel] = {
     "abstract": _WRITING,
