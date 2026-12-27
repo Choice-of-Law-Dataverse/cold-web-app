@@ -132,6 +132,7 @@
 import { computed, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import InlineError from "@/components/ui/InlineError.vue";
+import { useLogoWait } from "@/composables/useLogoWait";
 import { useModerationApi } from "@/composables/useModerationApi";
 import { useSearch } from "@/composables/useSearch";
 import type { CourtDecisionSearchResult } from "@/types/search";
@@ -212,6 +213,8 @@ watch(comparison, (current) => {
     .filter((change) => change.current === null)
     .map((change) => change.field);
 });
+
+useLogoWait(() => searching.value || comparing.value || updating.value);
 
 function select(coldId: string) {
   updateError.value = null;

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { useLogoWaits } from "@/composables/useLogoWait";
 import CourtDecisionUpdatePanel from "./CourtDecisionUpdatePanel.vue";
 
 const api = vi.hoisted(() => ({
@@ -12,6 +13,11 @@ const api = vi.hoisted(() => ({
 vi.mock("@/composables/useApiClient", () => ({
   useApiClient: () => ({ client: { GET: api.search } }),
 }));
+vi.mock("#imports", async () => {
+  const { ref } = await import("vue");
+  const waits = ref(0);
+  return { useState: () => waits };
+});
 vi.mock("@/composables/useModerationApi", () => ({
   useModerationApi: () => api,
 }));
@@ -126,6 +132,22 @@ describe("CourtDecisionUpdatePanel", () => {
     expect(wrapper.get("[role='alert']").text()).toBe("Record has changed");
     expect(api.compareWithCourtDecision).toHaveBeenCalledTimes(2);
     expect(wrapper.emitted("updated")).toBeUndefined();
+  });
+
+  it("rolls the logo while it compares", async () => {
+    let finish = (_: typeof COMPARISON) => {};
+    api.compareWithCourtDecision.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const wrapper = await mountWithComparison();
+    expect(useLogoWaits().value).toBe(1);
+
+    finish(COMPARISON);
+    await flushPromises();
+    expect(useLogoWaits().value).toBe(0);
+    wrapper.unmount();
   });
 
   it("offers no update when the record already has everything", async () => {
