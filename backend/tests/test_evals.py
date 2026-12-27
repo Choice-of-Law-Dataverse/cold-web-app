@@ -6,10 +6,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx2
+import logfire
 import pytest
 
+from app.case_analyzer import jev
 from app.case_analyzer.jev import NoulAnswer, SystemOneResponse, Usage, jev_reasoning
+from app.case_analyzer.tools.document_nav import DocumentContext
 from app.case_analyzer.tools.models import StepResult, ThemeClassificationOutput
+from app.config import config
 from evals import budget, corpus, run, score
 
 
@@ -26,6 +31,12 @@ def _gold(**overrides: Any) -> dict[str, Any]:
         "courts_position": "",
         "abstract": "",
     } | overrides
+
+
+@pytest.fixture(autouse=True)
+def record_spans() -> None:
+    """The cache reads each case's spans, which pydantic-evals records only once a tracer provider is set."""
+    logfire.configure(send_to_logfire=False, console=False)
 
 
 def test_curated_themes_split_on_pipes_and_map_aliases() -> None:
@@ -84,6 +95,10 @@ def test_budget_stops_new_calls_at_the_limit() -> None:
     spend.spent = 1.0
     with pytest.raises(budget.BudgetExceeded):
         spend.check()
+
+
+def _cached_files(cache_dir: Path) -> list[Path]:
+    return list(cache_dir.iterdir())
 
 
 def _set_cached_cost(cache_dir: Path, cost: float) -> None:
@@ -399,3 +414,75 @@ def test_text_is_paired_with_the_excerpt_in_its_language() -> None:
         "Se aplica la ley peruana.",
     )
     assert corpus.text_and_excerpt({"id": "CD-X-1"}) == (None, "", "")
+
+
+@pytest.mark.asyncio
+async def test_calls_of_a_case_that_fails_count_towards_the_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "CACHE_DIR", tmp_path)
+    spend = budget.Budget()
+    logfire.configure(send_to_logfire=False, console=False, additional_span_processors=[budget.SpendProcessor(spend)])
+
+    calls: list[dict[str, Any]] = [
+        {"gen_ai.request.model": "gpt", "operation.cost": 0.2},
+        {"gen_ai.request.model": "gpt-new", "gen_ai.operation.name": "chat"},
+        {"gen_ai.request.model": "jev", "operation.cost": 0.5, "step": budget.JUDGE_STEP},
+    ]
+
+    async def paid_then_failing(_doc: Any, _up: run.Upstream) -> dict[str, Any]:
+        for attributes in calls:
+            with logfire.span("model call") as span:
+                span.set_attributes(attributes)
+        raise RuntimeError("invalid output")
+
+    step = replace(run.STEPS["themes"], run=paid_then_failing)
+    entries = [{"id": "CD-CHE-1", "text": "Decision text", "gold": _gold()}]
+    report = await run.build_dataset("themes", step, entries, spend).evaluate(
+        run.make_task("themes", step, spend), progress=False
+    )
+
+    assert len(report.failures) == 1
+    assert (spend.spent, spend.judge_spent, spend.unpriced_calls) == (0.2, 0.0, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "cached"), [(500, 0), (200, 1)])
+async def test_a_case_with_a_failed_jev_request_is_not_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, cached: int
+) -> None:
+    monkeypatch.setattr(run, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "test-key")
+    answer = {"model": "jev-1", "answers": {"q": {"type": "noul", "noul": 0.9}}}
+    transport = httpx2.MockTransport(lambda _request: httpx2.Response(status, json=answer))
+    monkeypatch.setattr(jev, "_client", httpx2.AsyncClient(base_url="https://jev.test", transport=transport))
+
+    async def asks_jev(_doc: Any, _up: run.Upstream) -> StepResult[ThemeClassificationOutput]:
+        await jev.ask_jev("themes", "text", {"q": jev.noul_question("?")})
+        return StepResult(ThemeClassificationOutput(themes=["Party autonomy"], confidence="high", reasoning="ok"))
+
+    step = replace(run.STEPS["themes"], run=asks_jev)
+    entries = [{"id": "CD-CHE-1", "text": "Decision text", "gold": _gold()}]
+    spend = budget.Budget()
+    report = await run.build_dataset("themes", step, entries, spend).evaluate(
+        run.make_task("themes", step, spend), progress=False
+    )
+
+    assert len(report.cases) == 1
+    assert len(_cached_files(tmp_path)) == cached
+
+
+def test_corpus_rows_survive_unicode_line_separators(tmp_path: Path) -> None:
+    path = tmp_path / "texts.jsonl"
+    path.write_text(json.dumps({"id": "CD-1", "text": "one\u2028two\x85three"}, ensure_ascii=False) + "\n\n")
+    assert corpus.load_pdf_texts(path) == {"CD-1": "one\u2028two\x85three"}
+
+
+@pytest.mark.asyncio
+async def test_jev_only_themes_reject_a_section_jev_cannot_read_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_probabilities(_col_section: str) -> tuple[str, dict[str, float]]:
+        return "jev-1", {"Party autonomy": 0.97}
+
+    monkeypatch.setattr(run.theme_classifier, "jev_theme_probabilities", fake_probabilities)
+    doc = DocumentContext(draft_id=0, text="")
+    for length, confidence in ((jev.JEV_STATE_MAX_CHARS, 0.97), (jev.JEV_STATE_MAX_CHARS + 1, 0.0)):
+        output = await run.JEV_ONLY_RUNS["themes"](doc, run.Upstream({"col_excerpt": "x" * length}))
+        assert output["jev_confidence"] == confidence

@@ -125,11 +125,15 @@ def split_of(entry_id: str, dev_share: float) -> str:
     return "dev" if bucket < dev_share else "test"
 
 
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    """The file's rows. Only a newline ends one: splitlines() would also cut at a U+2028 inside a decision's text."""
+    return [json.loads(line) for line in path.read_text().split("\n") if line.strip()]
+
+
 def load_pdf_texts(path: Path | None) -> dict[str, str]:
     if path is None:
         return {}
-    rows = (json.loads(line) for line in path.read_text().splitlines())
-    return {row["id"]: row["text"] for row in rows if row.get("text")}
+    return {row["id"]: row["text"] for row in read_jsonl(path) if row.get("text")}
 
 
 async def fetch_court_decisions(api_base: str) -> list[dict[str, Any]]:
@@ -143,7 +147,7 @@ def load(split: str) -> list[dict[str, Any]]:
     path = CORPUS_DIR / f"{split}.jsonl"
     if not path.exists():
         raise SystemExit(f"{path} not found; build it first with: uv run python -m evals.corpus")
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    return read_jsonl(path)
 
 
 async def main() -> None:

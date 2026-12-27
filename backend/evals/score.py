@@ -11,7 +11,7 @@ from rapidfuzz import fuzz
 
 from app.case_analyzer.jev import NoulAnswer, ask_jev, noul_question
 
-from .budget import Budget
+from .budget import JUDGE_STEP, Budget
 
 MATCH_SCORE = 80
 JUDGE_QUESTION = noul_question(
@@ -85,7 +85,7 @@ async def judge(candidate: str, reference: str, budget: Budget | None = None) ->
     """
     if budget is not None:
         budget.check()
-    response = await ask_jev("eval_judge", {"reference": reference, "candidate": candidate}, {"agrees": JUDGE_QUESTION})
+    response = await ask_jev(JUDGE_STEP, {"reference": reference, "candidate": candidate}, {"agrees": JUDGE_QUESTION})
     if budget is not None and response is not None:
         budget.add_judge_cost(response.usage.cost)
     answer = response.answers.get("agrees") if response else None

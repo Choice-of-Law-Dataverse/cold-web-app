@@ -75,10 +75,11 @@ Keeping cost down:
 - **Cache.** Outputs are cached by step, model, analyzer source, input and Jev setting, together
   with the cost they had. Re-runs only pay for what changed, while each report still shows the
   configuration's full cost; the run ends with what was actually spent, the steps' and the
-  judge's apart. Judgements are not cached: `relevant_facts`, `col_issue`, `courts_position` and
+  judge's apart. A case in which a Jev request failed or timed out is not cached, so an outage is
+  never replayed as a result; the next run asks again. Judgements are not cached: `relevant_facts`, `col_issue`, `courts_position` and
   `abstract` ask Jev to judge every case on every run, cached or not.
 - **Budget.** `--max-cost` stops starting new calls, the judge's included, once the run's new
-  spend (steps plus judge) passes the limit. Cases it keeps from running are reported as not run;
+  spend (steps plus judge, failed cases included) passes the limit. Cases it keeps from running are reported as not run;
   cases it keeps from being judged are reported as not judged and have no score.
 - **Dev first.** Iterate on `dev`; run `test` only to confirm a decision.
 

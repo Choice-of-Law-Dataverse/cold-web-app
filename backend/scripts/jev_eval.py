@@ -350,7 +350,8 @@ async def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     corpus = await fetch_corpus(args.api_base)
     if args.texts and args.texts.exists():
-        extracted = {row["id"]: row["text"] for row in map(json.loads, args.texts.read_text().splitlines()) if row["text"]}
+        rows = [json.loads(line) for line in args.texts.read_text().split("\n") if line.strip()]
+        extracted = {row["id"]: row["text"] for row in rows if row["text"]}
         for record in corpus:
             if record.get("id") in extracted and not _field(record, "originaltext"):
                 record["pdftext"] = extracted[record["id"]]

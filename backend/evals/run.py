@@ -24,25 +24,18 @@ from typing import Any, get_args, override
 from pydantic import BaseModel
 from pydantic_evals import Case, Dataset, increment_eval_metric, set_eval_attribute
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext, EvaluatorOutput
+from pydantic_evals.otel import SpanNode
 from pydantic_evals.reporting import EvaluationReport, EvaluationReportAdapter
 
 from app.case_analyzer.config import TASK_MODELS, get_model
-from app.case_analyzer.jev import JEV_MIN_CONFIDENCE, answered_by_jev, jev_reasoning
+from app.case_analyzer.jev import JEV_MIN_CONFIDENCE, JEV_REASONING_PREFIX, JEV_STATE_MAX_CHARS, jev_reasoning
 from app.case_analyzer.service import detect_jurisdiction
-from app.case_analyzer.tools import (
-    classify_themes,
-    col_extractor,
-    extract_abstract,
-    extract_case_citation,
-    extract_col_issue,
-    extract_col_section,
-    extract_courts_position,
-    extract_pil_provisions,
-    extract_relevant_facts,
-    jurisdiction_classifier,
-    jurisdiction_detector,
-    theme_classifier,
-)
+from app.case_analyzer.tools import col_extractor, jurisdiction_classifier, jurisdiction_detector, theme_classifier
+from app.case_analyzer.tools.abstract_generator import extract_abstract
+from app.case_analyzer.tools.case_citation_extractor import extract_case_citation
+from app.case_analyzer.tools.col_extractor import extract_col_section
+from app.case_analyzer.tools.col_issue_extractor import extract_col_issue
+from app.case_analyzer.tools.courts_position_extractor import extract_courts_position
 from app.case_analyzer.tools.document_nav import DocumentContext
 from app.case_analyzer.tools.hybrid_retrieval import retrieve_choice_of_law_candidates
 from app.case_analyzer.tools.jurisdiction_detector import detect_legal_system_by_jurisdiction, detect_legal_system_type
@@ -56,10 +49,13 @@ from app.case_analyzer.tools.models import (
     Theme,
     ThemeClassificationOutput,
 )
+from app.case_analyzer.tools.pil_provisions_extractor import extract_pil_provisions
+from app.case_analyzer.tools.relevant_facts_extractor import extract_relevant_facts
+from app.case_analyzer.tools.theme_classifier import classify_themes
 from app.config import config
 
 from . import corpus
-from .budget import Budget, BudgetExceeded, configure_logfire
+from .budget import JEV_SPAN_NAME, Budget, BudgetExceeded, configure_logfire
 from .score import excerpt_recall, score
 
 _jev_enabled = True
@@ -69,6 +65,7 @@ PRUNING_THRESHOLDS = (0.1, 0.3, 0.5, 0.7, 0.9)
 RUNS_DIR = corpus.EVAL_DIR / "runs"
 CACHE_DIR = corpus.EVAL_DIR / "cache"
 ANALYZER_DIR = Path(__file__).resolve().parent.parent / "app" / "case_analyzer"
+LEGAL_SYSTEM_ATTRIBUTES = ("legal_system", "legal_system_detected")
 METRICS = ("cost", "input_tokens", "output_tokens", "requests")
 
 
@@ -253,17 +250,18 @@ async def _jev_jurisdiction(doc: DocumentContext, _up: Upstream) -> dict[str, An
 
 
 async def _jev_themes(_doc: DocumentContext, up: Upstream) -> dict[str, Any]:
-    """Jev's themes; confidence 0 when no theme applies, since the analyzer never accepts that answer from Jev."""
+    """Jev's themes; confidence 0 when no theme applies or the section is too long for Jev to read whole, since the
+    analyzer never accepts those answers from Jev."""
     result = await theme_classifier.jev_theme_probabilities(up.col_excerpt)
     if result is None:
         raise RuntimeError("Jev gave no theme answers; see the logged request error")
     model, probabilities = result
-    selected = [theme for theme, p in probabilities.items() if p >= 0.5]
-    decisiveness = min(max(p, 1 - p) for p in probabilities.values())
+    selected, decisiveness = theme_classifier.select_themes(probabilities)
+    accepted = bool(selected) and len(up.col_excerpt) <= JEV_STATE_MAX_CHARS
     return {
         "themes": selected,
         "probabilities": probabilities,
-        "jev_confidence": decisiveness if selected else 0.0,
+        "jev_confidence": decisiveness if accepted else 0.0,
         "reasoning": jev_reasoning(model, ", ".join(f"{theme} ({p:.2f})" for theme, p in probabilities.items())),
     }
 
@@ -366,7 +364,7 @@ def _cache_path(name: str, step: Step, inputs: dict[str, Any]) -> Path:
 
 
 def _answered_by(output: dict[str, Any]) -> str:
-    return "jev" if answered_by_jev(str(output.get("reasoning", ""))) else "openai"
+    return "jev" if str(output.get("reasoning", "")).startswith(JEV_REASONING_PREFIX) else "openai"
 
 
 def _set_legal_system_attributes(legal_system: str | None, detected: bool) -> None:
@@ -376,7 +374,7 @@ def _set_legal_system_attributes(legal_system: str | None, detected: bool) -> No
 
 
 def make_task(name: str, step: Step, budget: Budget) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
-    """The experiment task: the cached output when there is one, else the step's output, cached.
+    """The experiment task: the cached output when there is one, else the step's output, which OutputCache stores.
 
     A legal system the curated family leaves open is resolved inside the task, so the case's cost includes it, and is
     cached with the output, so a replay neither asks for it again nor loses which system the step was given.
@@ -400,11 +398,6 @@ def make_task(name: str, step: Step, budget: Budget) -> Callable[[dict[str, Any]
         _set_legal_system_attributes(legal_system, detected)
         output = _dump(await step.run(DocumentContext(draft_id=0, text=inputs["text"]), upstream))
         set_eval_attribute("answered_by", _answered_by(output))
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        entry: dict[str, Any] = {"output": output}
-        if legal_system is not None:
-            entry |= {"legal_system": legal_system, "legal_system_detected": detected}
-        path.write_text(json.dumps(entry, ensure_ascii=False))
         return output
 
     return task
@@ -426,26 +419,33 @@ class CuratedMatch(Evaluator[dict[str, Any], dict[str, Any], dict[str, Any]]):
         return await score(self.step, ctx.output, ctx.expected_output or {}, self.budget)
 
 
+def _is_failed_jev_request(span: SpanNode) -> bool:
+    """Whether span is a Jev request that ended without an answer; only answers are given a response model."""
+    return span.name == JEV_SPAN_NAME and "gen_ai.response.model" not in span.attributes
+
+
 @dataclass
-class SpendTracker(Evaluator[dict[str, Any], dict[str, Any], dict[str, Any]]):
-    """Adds each new case's Logfire-priced cost to the budget and stores it with the cached output."""
+class OutputCache(Evaluator[dict[str, Any], dict[str, Any], dict[str, Any]]):
+    """Stores each new case's output with its Logfire-priced cost, for make_task to replay.
+
+    A case in which a Jev request failed or was cut off is not stored: its output came from a fallback the failure
+    forced, and replaying it would keep reporting an outage as the configuration's result.
+    """
 
     step: Step
     name: str
-    budget: Budget
 
     @override
     def evaluate(self, ctx: EvaluatorContext[dict[str, Any], dict[str, Any], dict[str, Any]]) -> EvaluatorOutput:
-        if ctx.attributes.get("cached"):
+        if ctx.attributes.get("cached") or ctx.span_tree.any(_is_failed_jev_request):
             return {}
-        metrics = {metric: ctx.metrics[metric] for metric in METRICS if metric in ctx.metrics}
-        self.budget.spent += metrics.get("cost", 0.0)
-        if metrics.get("requests") and "cost" not in metrics:
-            self.budget.unpriced_calls += int(metrics["requests"])
-        path = _cache_path(self.name, self.step, ctx.inputs)
-        if path.exists():
-            entry = json.loads(path.read_text()) | {"output": ctx.output, "metrics": metrics}
-            path.write_text(json.dumps(entry, ensure_ascii=False))
+        entry = {
+            "output": ctx.output,
+            "metrics": {metric: ctx.metrics[metric] for metric in METRICS if metric in ctx.metrics},
+            **{name: ctx.attributes[name] for name in LEGAL_SYSTEM_ATTRIBUTES if name in ctx.attributes},
+        }
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        _cache_path(self.name, self.step, ctx.inputs).write_text(json.dumps(entry, ensure_ascii=False))
         return {}
 
 
@@ -468,7 +468,7 @@ def build_dataset(name: str, step: Step, entries: list[dict[str, Any]], budget: 
         for entry in entries
         if all(entry["gold"][key] for key in (*step.uses, *step.target))
     ]
-    return Dataset(name=name, cases=cases, evaluators=[CuratedMatch(name, budget), SpendTracker(step, name, budget)])
+    return Dataset(name=name, cases=cases, evaluators=[CuratedMatch(name, budget), OutputCache(step, name)])
 
 
 def _report_path(run_name: str, step: str) -> Path:
@@ -652,11 +652,11 @@ async def main() -> None:
     TASK_MODELS.update(json.loads(args.models))
     if args.no_jev:
         disable_jev_in_analyzer()
-    configure_logfire()
+    budget = Budget(args.max_cost)
+    configure_logfire(budget)
 
     entries = corpus.load(args.split)
     entries = entries[: args.limit] if args.limit else entries
-    budget = Budget(args.max_cost)
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
 
     for name, step in steps.items():
