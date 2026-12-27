@@ -1,6 +1,7 @@
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import * as logfire from "@pydantic/logfire-node";
+import { resolveStorageKey } from "../../utils/storageKey";
 import { validateOrigin } from "../../utils/validateOrigin";
 
 function parseProxyUrl(proxyUrl: string): string {
@@ -13,8 +14,9 @@ export default defineEventHandler(async (event) => {
   validateOrigin(event, config);
 
   const path = decodeURIComponent(parseProxyUrl(event.path));
+  const key = resolveStorageKey(path, config.r2.bucketName);
 
-  if (!path.startsWith("nc/uploads/")) {
+  if (!key) {
     throw createError({
       statusCode: 403,
       message: "Forbidden: Invalid storage path",
@@ -51,7 +53,7 @@ export default defineEventHandler(async (event) => {
 
     const command = new GetObjectCommand({
       Bucket: config.r2.bucketName,
-      Key: path,
+      Key: key,
     });
 
     const PRESIGNED_URL_TTL_SECONDS = 900;
