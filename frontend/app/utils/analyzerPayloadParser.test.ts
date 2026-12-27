@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getAnalyzerFieldText } from "./analyzerPayloadParser";
+import {
+  getAnalyzerFieldText,
+  getCitationSearchText,
+} from "./analyzerPayloadParser";
 
 function step(result: Record<string, unknown>) {
   return {
@@ -35,4 +38,51 @@ describe("getAnalyzerFieldText", () => {
       expect(getAnalyzerFieldText("casePILProvisions", payload)).toBe("");
     },
   );
+});
+
+describe("getCitationSearchText", () => {
+  const CITATION = "Bundesgericht, BGE 140 III 473, 28.10.2014";
+
+  function submitted(citation: string, identifier?: string | null) {
+    return {
+      case_citation: citation,
+      raw_data: JSON.stringify({
+        analysisResults: { case_citation: { identifier } },
+      }),
+    };
+  }
+
+  it("prefers the identifier the analyzer extracted", () => {
+    expect(getCitationSearchText(submitted(CITATION, "BGE 140 III 473"))).toBe(
+      "BGE 140 III 473",
+    );
+  });
+
+  it("reads the identifier of an analysis that was not submitted", () => {
+    const payload = {
+      case_citation: { case_citation: CITATION, identifier: "BGE 140 III 473" },
+    };
+    expect(getCitationSearchText(payload)).toBe("BGE 140 III 473");
+  });
+
+  it("uses the citation when the submitter replaced the identifier", () => {
+    expect(
+      getCitationSearchText(submitted("BGE 141 III 1", "BGE 140 III 473")),
+    ).toBe("BGE 141 III 1");
+  });
+
+  it.each([undefined, null, "", "NA"])(
+    "uses the citation when the identifier is %s",
+    (identifier) => {
+      expect(getCitationSearchText(submitted("NATIONAL", identifier))).toBe(
+        "NATIONAL",
+      );
+    },
+  );
+
+  it("uses the citation when the snapshot cannot be read", () => {
+    expect(
+      getCitationSearchText({ case_citation: CITATION, raw_data: "{" }),
+    ).toBe(CITATION);
+  });
 });

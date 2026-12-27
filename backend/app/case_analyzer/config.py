@@ -43,6 +43,7 @@ class TaskModel:
 
 _EXTRACTION = TaskModel("gpt-6-luna", "low")
 _WRITING = TaskModel("gpt-6.1-terra", "none")
+_CANDIDATE_AUDIT = TaskModel("gpt-6.1-terra", "none")
 _LEGAL_ANALYSIS = TaskModel("gpt-6.2-sol", "medium")
 
 TASK_MODELS: dict[str, TaskModel] = {
@@ -50,7 +51,8 @@ TASK_MODELS: dict[str, TaskModel] = {
     "case_citation": _EXTRACTION,
     "col_issue": _LEGAL_ANALYSIS,
     "col_retrieval": _EXTRACTION,
-    "col_section": _LEGAL_ANALYSIS,
+    "col_section": _CANDIDATE_AUDIT,
+    "col_section_fallback": _LEGAL_ANALYSIS,
     "courts_position": _LEGAL_ANALYSIS,
     "dissenting_opinions": _LEGAL_ANALYSIS,
     "jurisdiction_classification": _EXTRACTION,

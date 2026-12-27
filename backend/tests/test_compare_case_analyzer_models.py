@@ -5,14 +5,16 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx2
 import openai
 import pytest
 from agents import Agent, Runner
 
-from app.case_analyzer.config import TaskModel
+from app.case_analyzer.config import TASK_MODELS, TaskModel
 from app.case_analyzer.tools.models import JurisdictionOutput
+from app.config import config
 from scripts import compare_case_analyzer_models as comparison
 
 RECORD: dict[str, Any] = {
@@ -29,13 +31,14 @@ RECORD: dict[str, Any] = {
     [
         ("jurisdiction_classification", {"jurisdiction_code": "CHE"}, 1.0),
         ("case_citation", {"case_citation": "4A_15/2024"}, 1.0),
+        ("case_citation", {"case_citation": "Federal Court, 4A_15/2024, 18.04.2024", "identifier": "4A_15/2024"}, 1.0),
         ("case_citation", {"case_citation": "NA"}, 0.0),
         ("themes", {"themes": ["Mandatory rules"]}, 1.0),
         ("themes", {"themes": ["Mandatory rules", "Party autonomy"]}, 2 / 3),
         ("pil_provisions", {"pil_provisions": ["Art. 116 IPRG"]}, 1.0),
         ("pil_provisions", {"pil_provisions": []}, 0.0),
-        ("col_section", {"col_sections": [RECORD["quote"].replace("fest,", "fest")]}, 1.0),
-        ("col_section", {"col_sections": ["Ein anderer Absatz über Kosten."]}, 0.0),
+        ("col_section_fallback", {"col_sections": [RECORD["quote"].replace("fest,", "fest")]}, 1.0),
+        ("col_section_fallback", {"col_sections": ["Ein anderer Absatz über Kosten."]}, 0.0),
         ("col_issue", {"col_issue": "Which law governs?"}, None),
     ],
 )
@@ -150,3 +153,27 @@ async def test_decisions_run_together_and_an_unreadable_one_is_skipped(monkeypat
     runs = await comparison.compare(["CD-1", "CD-2", "CD-3"], {}, tmp_path)
 
     assert [run.decision for run in runs] == ["CD-1", "CD-3"]
+
+
+def test_every_configured_task_but_the_audit_of_jev_candidates_is_compared() -> None:
+    compared = {task for tasks in comparison.TIERS.values() for task in tasks}
+    assert TASK_MODELS.keys() - compared == {"col_section", "legal_system"}
+
+
+def test_jev_is_off_while_models_are_compared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    keys: list[str | None] = []
+
+    async def compare(*_args: Any) -> list[comparison.TaskRun]:
+        keys.append(config.OPENROUTER_API_KEY)
+        return []
+
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "key")
+    monkeypatch.setattr(comparison, "compare", compare)
+    monkeypatch.setattr(comparison, "set_tracing_disabled", MagicMock())
+    monkeypatch.setattr(comparison.logfire, "configure", MagicMock())
+    monkeypatch.setattr("sys.argv", ["compare", "--output", str(tmp_path)])
+
+    comparison.main()
+
+    assert keys == [None]
+    assert config.OPENROUTER_API_KEY == "key"

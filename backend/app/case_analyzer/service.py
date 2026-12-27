@@ -60,7 +60,7 @@ STEP_FAILED_MESSAGE = "This analysis step failed. Please try again."
 _EVIDENCE_KEY = "_evidence"
 _NAVIGATION_TOOLS_KEY = "navigation_tools"
 _POLICY_VERSION_KEY = "policy_version"
-_EVIDENCE_POLICY_VERSION = 9
+_EVIDENCE_POLICY_VERSION = 10
 
 
 async def detect_jurisdiction(text: str) -> JurisdictionOutput:
@@ -193,56 +193,58 @@ async def analyze_case_streaming(
         if not col_cached:
             yield {"step": AnalysisStep.COL_EXTRACTION, "status": "in_progress"}
 
-        jurisdiction_source = jurisdiction_override or asyncio.create_task(detect_jurisdiction(text))
+        jurisdiction_source = jurisdiction_override or asyncio.create_task(detect_jurisdiction(doc_ctx.text))
         col_task = asyncio.create_task(extract_col_section(doc_ctx)) if not col_cached else None
 
-        if isinstance(jurisdiction_source, JurisdictionOutput):
-            jurisdiction_data = jurisdiction_source
-        else:
-            try:
-                jurisdiction_data = await jurisdiction_source
-                yield {
-                    "step": AnalysisStep.JURISDICTION_DETECTION,
-                    "status": "completed",
-                    "data": jurisdiction_data.model_dump(),
-                }
-            except Exception as e:
-                logger.exception("Jurisdiction detection failed: %s", str(e))
-                yield {"step": AnalysisStep.JURISDICTION_DETECTION, "status": "error", "error": STEP_FAILED_MESSAGE}
-                if col_task is not None:
-                    col_task.cancel()
-                return
+        try:
+            if isinstance(jurisdiction_source, JurisdictionOutput):
+                jurisdiction_data = jurisdiction_source
+            else:
+                try:
+                    jurisdiction_data = await jurisdiction_source
+                    yield {
+                        "step": AnalysisStep.JURISDICTION_DETECTION,
+                        "status": "completed",
+                        "data": jurisdiction_data.model_dump(),
+                    }
+                except Exception as e:
+                    logger.exception("Jurisdiction detection failed: %s", str(e))
+                    yield {"step": AnalysisStep.JURISDICTION_DETECTION, "status": "error", "error": STEP_FAILED_MESSAGE}
+                    return
 
-        legal_system = jurisdiction_data.legal_system_type
-        jurisdiction = jurisdiction_data.precise_jurisdiction
-        run_common_law_branches = requires_common_law_steps(legal_system, jurisdiction)
+            legal_system = jurisdiction_data.legal_system_type
+            jurisdiction = jurisdiction_data.precise_jurisdiction
+            run_common_law_branches = requires_common_law_steps(legal_system, jurisdiction)
 
-        if col_task is not None:
-            try:
-                col_step = await col_task
-                col_result = col_step.output
-            except Exception as e:
-                logger.exception("COL extraction failed: %s", str(e))
-                yield {"step": AnalysisStep.COL_EXTRACTION, "status": "error", "error": STEP_FAILED_MESSAGE}
-                return
-            if not any(section.strip() for section in col_result.col_sections):
-                logger.error("COL extraction returned no sections for draft %d", draft_id)
+            if col_task is not None:
+                try:
+                    col_step = await col_task
+                    col_result = col_step.output
+                except Exception as e:
+                    logger.exception("COL extraction failed: %s", str(e))
+                    yield {"step": AnalysisStep.COL_EXTRACTION, "status": "error", "error": STEP_FAILED_MESSAGE}
+                    return
+                if not any(section.strip() for section in col_result.col_sections):
+                    logger.error("COL extraction returned no sections for draft %d", draft_id)
+                    yield {
+                        "step": AnalysisStep.COL_EXTRACTION,
+                        "status": "error",
+                        "error": "No choice-of-law sections could be extracted from this document.",
+                    }
+                    return
                 yield {
                     "step": AnalysisStep.COL_EXTRACTION,
-                    "status": "error",
-                    "error": "No choice-of-law sections could be extracted from this document.",
+                    "status": "completed",
+                    "data": _step_data(col_step),
                 }
-                return
-            yield {
-                "step": AnalysisStep.COL_EXTRACTION,
-                "status": "completed",
-                "data": _step_data(col_step),
-            }
-            col_section_text = str(col_result)
-        else:
-            col_result = _restore_from_cache(ColSectionOutput, cached[AnalysisStep.COL_EXTRACTION], "col_sections", [])
-            yield {"step": AnalysisStep.COL_EXTRACTION, "status": "completed", "data": cached[AnalysisStep.COL_EXTRACTION]}
-            col_section_text = str(col_result)
+                col_section_text = str(col_result)
+            else:
+                col_result = _restore_from_cache(ColSectionOutput, cached[AnalysisStep.COL_EXTRACTION], "col_sections", [])
+                yield {"step": AnalysisStep.COL_EXTRACTION, "status": "completed", "data": cached[AnalysisStep.COL_EXTRACTION]}
+                col_section_text = str(col_result)
+        finally:
+            if col_task is not None:
+                col_task.cancel()
 
         need_theme = not _cache_is_valid(
             cached,

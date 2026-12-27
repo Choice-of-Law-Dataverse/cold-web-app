@@ -2,9 +2,10 @@
 
 Runs each task with its configured model and every candidate on the same upstream results, so a
 difference in a task's answer comes from that task's model. The configured model's answer feeds the
-next task, or the first candidate's when the configured model fails. Candidates are written as
-``model@effort``; a name with a slash runs through OpenRouter and needs OPENROUTER_API_KEY in
-``backend/.env``.
+next task, or the first candidate's when the configured model fails. Jev is switched off, because the
+decisions it answers never reach the models being compared; ``evals.run`` measures the analyzer with it.
+Candidates are written as ``model@effort``; a name with a slash runs through OpenRouter and needs
+OPENROUTER_API_KEY in ``backend/.env``.
 
 Example, run from ``backend/``:
     uv run python scripts/compare_case_analyzer_models.py --output ../.context/models \
@@ -31,7 +32,6 @@ import requests
 from agents import ItemHelpers, ModelResponse, ModelSettings, TResponseInputItem, set_tracing_disabled
 from agents.models.openai_responses import OpenAIResponsesModel
 from openai.types.shared import ReasoningEffort
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from rapidfuzz import fuzz
 
 from app.case_analyzer import agent_factory
@@ -52,6 +52,7 @@ from app.case_analyzer.tools.theme_classifier import classify_themes
 from app.case_analyzer.utils.legal_system import requires_common_law_steps
 from app.case_analyzer.utils.pdf_handler import extract_text_from_pdf
 from app.case_analyzer.validation import is_placeholder_text
+from app.config import config
 
 RECORD_URL = "https://api.cold.global/api/v1/search/details"
 STORAGE_URL = "https://cold.global/api/storage"
@@ -75,7 +76,7 @@ DEFAULT_DECISIONS = (
 TIERS: dict[str, tuple[str, ...]] = {
     "extraction": ("jurisdiction_classification", "col_retrieval", "themes", "case_citation", "pil_provisions"),
     "writing": ("relevant_facts", "abstract"),
-    "legal": ("col_section", "col_issue", "courts_position", "obiter_dicta", "dissenting_opinions"),
+    "legal": ("col_section_fallback", "col_issue", "courts_position", "obiter_dicta", "dissenting_opinions"),
 }
 
 REVIEWED_TASKS: dict[str, tuple[str, str]] = {
@@ -107,14 +108,6 @@ PRICES: dict[str, Price] = {
     "gpt-6.2-sol": Price(2.00, 0.10, 2.50, 10.00),
     "gpt-6.3-astra": Price(8.00, 0.40, 10.00, 40.00),
 }
-
-
-class ComparisonSettings(BaseSettings):
-    """Settings only the comparison needs, kept out of the application's config."""
-
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-    OPENROUTER_API_KEY: str | None = None
 
 
 @dataclass
@@ -290,9 +283,9 @@ def score(task: str, output: dict[str, Any], record: dict[str, Any]) -> float | 
     if task == "jurisdiction_classification":
         return float(output["jurisdiction_code"] == record["jurisdictionsAlpha3Code"])
     if task == "case_citation":
-        citation = output["case_citation"]
+        citation = output.get("identifier") or output["case_citation"]
         return float(not is_placeholder_text(citation) and _words(citation) in _words(record["caseCitation"]))
-    if task in {"col_section", "col_retrieval"}:
+    if task in {"col_section_fallback", "col_retrieval"}:
         passages = [_words(part) for part in re.split(r"\n+", record.get("quote") or "") if len(_words(part)) >= 60]
         extracted = _words(" ".join(output["col_sections"]))
         if not passages:
@@ -363,7 +356,7 @@ async def compare_decision(
     try:
         jurisdiction_result, sections = await asyncio.gather(
             step("jurisdiction_classification", lambda: detect_precise_jurisdiction_with_confidence(document.text)),
-            step("col_section", lambda: extract_col_section(document)),
+            step("col_section_fallback", lambda: extract_col_section(document)),
         )
         system = jurisdiction_result.legal_system_type
         jurisdiction = jurisdiction_result.precise_jurisdiction
@@ -445,7 +438,7 @@ def parse_args() -> argparse.Namespace:
 
 def openrouter_client(names: set[str]) -> openai.AsyncOpenAI:
     """Load the prices of the OpenRouter models and return a client for them."""
-    api_key = ComparisonSettings().OPENROUTER_API_KEY
+    api_key = config.OPENROUTER_API_KEY
     if not api_key:
         raise SystemExit("OPENROUTER_API_KEY must be set in backend/.env to compare OpenRouter models")
     PRICES.update(fetch_openrouter_prices(names))
@@ -492,7 +485,11 @@ def main() -> None:
     logfire.configure(send_to_logfire=False, console=False)
     set_tracing_disabled(True)
     output.mkdir(parents=True, exist_ok=True)
-    with patch.object(agent_factory, "build_model", build_model), patch.object(agent_factory, "get_task_model", task_model):
+    with (
+        patch.object(config, "OPENROUTER_API_KEY", None),
+        patch.object(agent_factory, "build_model", build_model),
+        patch.object(agent_factory, "get_task_model", task_model),
+    ):
         runs = asyncio.run(compare(args.decisions, candidates, output))
     (output / "runs.json").write_text(json.dumps([asdict(run) for run in runs], indent=2, ensure_ascii=False))
     summary = summarize(runs)

@@ -11,6 +11,7 @@ dependencies = [
     "email-validator==2.4.0",
     "fastapi==0.168.4",
     "griffe>=2.5.0",
+    "httpx2>=2.13.0",
     "logfire[fastapi,httpx,psycopg2,requests,sqlalchemy]>=6.3.0",
     "openai>=3.76.1",
     "openai-agents>=0.30.0",
@@ -46,6 +47,7 @@ dev = [
     "ruff>=0.17.8",
     "pyright>=1.1.414",
     "vulture>=2.16",
+    "pydantic-evals>=2.51.0",
     "sqlfluff>=4.6.1",
 ]
 
@@ -121,9 +123,10 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends", "fastapi.
 "tests/**" = ["ANN", "ARG", "S", "SLF"]
 "alembic_views/**" = ["S608"]
 "scripts/**" = ["S608", "T20"]
+"evals/**" = ["T20"]
 
 [tool.pyright]
-include = ["app", "scripts", "tests", "alembic_suggestions", "alembic_views"]
+include = ["app", "evals", "scripts", "tests", "alembic_suggestions", "alembic_views"]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
