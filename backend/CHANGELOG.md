@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.5.0...backend-v1.6.0) (2026-12-27)
+
+
+### Features
+
+* **case-analyzer:** move to the GPT-6 models ([#608](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/608)) ([27dd2cf](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/27dd2cfbe6b1f7e097bbf3f390b4295eea7c90e0))
+* **case-analyzer:** use Jev for closed-set decisions and faster choice-of-law extraction ([#569](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/569)) ([8080a05](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/8080a05e2e6e7d595aab667437759dbe77781f4d))
+
 ## [1.5.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.4...backend-v1.5.0) (2026-12-27)
 
 
