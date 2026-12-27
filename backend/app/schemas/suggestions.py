@@ -292,7 +292,9 @@ class CourtDecisionFieldChange(BaseModel):
     )
     current: str | None = Field(..., description="Value the record has now, or null when it is empty.")
     proposed: str = Field(
-        ..., description="Value the record gets when this field is chosen. A part is added to the Court's Position."
+        ...,
+        description="Value the record gets when this field is chosen. "
+        "Parts of the Court's Position that are not chosen stay as they are.",
     )
 
 

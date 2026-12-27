@@ -6055,7 +6055,7 @@
           },
           "proposed": {
             "type": "string",
-            "description": "Value the record gets when this field is chosen. A part is added to the Court's Position."
+            "description": "Value the record gets when this field is chosen. Parts of the Court's Position that are not chosen stay as they are."
           }
         },
         "type": "object",
@@ -15485,7 +15485,8 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "Result status (e.g. 'success', 'partial', 'ok')."
+            "enum": ["success", "partial", "pending", "ok"],
+            "description": "Result status: 'partial' when something may be missing from a saved record, 'pending' when a suggestion is back in review."
           },
           "message": {
             "type": "string",

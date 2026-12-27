@@ -1358,7 +1358,7 @@ export interface components {
       field: string;
       /** @description Value the record has now, or null when it is empty. */
       current: string | null;
-      /** @description Value the record gets when this field is chosen. A part is added to the Court's Position. */
+      /** @description Value the record gets when this field is chosen. Parts of the Court's Position that are not chosen stay as they are. */
       proposed: string;
     };
     /** CourtDecisionMatch */
@@ -3240,8 +3240,11 @@ export interface components {
     };
     /** StatusMessage */
     StatusMessage: {
-      /** @description Result status (e.g. 'success', 'partial', 'ok'). */
-      status: string;
+      /**
+       * @description Result status: 'partial' when something may be missing from a saved record, 'pending' when a suggestion is back in review.
+       * @enum {string}
+       */
+      status: "success" | "partial" | "pending" | "ok";
       /** @description Human-readable description of the outcome. */
       message: string;
     };

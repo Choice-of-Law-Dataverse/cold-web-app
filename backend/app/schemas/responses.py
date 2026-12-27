@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -88,7 +88,11 @@ class ModerationSummaryItem(BaseModel):
 class StatusMessage(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
-    status: str = Field(..., description="Result status (e.g. 'success', 'partial', 'ok').")
+    status: Literal["success", "partial", "pending", "ok"] = Field(
+        ...,
+        description="Result status: 'partial' when something may be missing from a saved record, "
+        "'pending' when a suggestion is back in review.",
+    )
     message: str = Field(..., description="Human-readable description of the outcome.")
 
 
