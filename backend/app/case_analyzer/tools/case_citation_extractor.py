@@ -83,7 +83,7 @@ def compose_case_citation(
 
     Common law: parties followed by the neutral or report citation. Civil law: court, identifier, decision date. The
     court, parties and date are optional: one that is not written in the decision is dropped rather than failing the
-    step, and one already contained in the identifier is not repeated.
+    step, and one already contained in the identifier is not repeated. Line breaks within a part become spaces.
     """
     identifier = evidence.case_citation.strip()
     document = _as_written(text).casefold()
@@ -91,7 +91,7 @@ def compose_case_citation(
     def verified(part: str | None) -> str | None:
         if part is None or is_placeholder_text(part) or _as_written(part).casefold() not in document:
             return None
-        return part.strip()
+        return _as_written(part)
 
     parts = {name: verified(getattr(evidence, name)) for name in ("court", "case_name", "decision_date")}
     output = CaseCitationOutput.model_validate(evidence.model_dump() | parts | {"identifier": identifier})

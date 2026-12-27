@@ -359,3 +359,11 @@ def test_missing_citation_stays_na() -> None:
         case_citation="NA", source_text=None, source_location=None, identifier_type=None, confidence="low", reasoning="x"
     )
     assert compose_case_citation(evidence, "Civil-law jurisdiction", "Brazil", _HEADER).case_citation == "NA"
+
+
+def test_line_breaks_within_a_part_become_spaces() -> None:
+    evidence = _evidence(identifier="[1929] 1 KB 470", case_name="FOSTER\nv\nDRISCOLL")
+    header = "KING'S BENCH\nFOSTER\nv\nDRISCOLL\n[1929] 1 KB 470"
+    output = compose_case_citation(evidence, "Common-law jurisdiction", "United Kingdom", header)
+    assert output.case_citation == "FOSTER v DRISCOLL [1929] 1 KB 470"
+    assert output.case_name == "FOSTER v DRISCOLL"
