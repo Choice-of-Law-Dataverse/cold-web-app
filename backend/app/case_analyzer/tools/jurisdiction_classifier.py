@@ -8,10 +8,9 @@ import logging
 from pathlib import Path
 
 import logfire
-from agents import Agent, Runner
-from agents.models.openai_responses import OpenAIResponsesModel
+from agents import Runner
 
-from ..config import get_model, get_openai_client
+from ..agent_factory import build_agent
 from ..prompts import PRECISE_JURISDICTION_DETECTION_PROMPT
 from .jurisdiction_detector import (
     detect_legal_system_by_jurisdiction,
@@ -82,14 +81,11 @@ async def detect_precise_jurisdiction_with_confidence(text: str) -> Jurisdiction
         try:
             system_prompt = "You are an expert in legal systems and court jurisdictions worldwide. Analyze the court decision and identify the precise jurisdiction, legal system type, and provide your confidence level and reasoning."
 
-            agent = Agent(
+            agent = build_agent(
+                "jurisdiction_classification",
                 name="JurisdictionDetector",
                 instructions=system_prompt,
                 output_type=JurisdictionOutput,
-                model=OpenAIResponsesModel(
-                    model=get_model("jurisdiction_classification"),
-                    openai_client=get_openai_client(),
-                ),
             )
 
             run_result = await Runner.run(agent, prompt)
