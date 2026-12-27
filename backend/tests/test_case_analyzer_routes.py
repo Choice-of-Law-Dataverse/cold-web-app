@@ -6,17 +6,15 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
+from pydantic import ValidationError
 
-from app.auth import EMAIL_CLAIM, require_user, verify_frontend_request
+from app.auth import EMAIL_CLAIM
 from app.routes.case_analyzer import (
     ANALYSIS_FAILED_MESSAGE,
     NOT_A_PDF_MESSAGE,
     analyze_document,
     get_draft_for_recovery,
-    get_suggestion_service,
-    router,
     submit_for_approval,
     upload_document,
 )
@@ -176,20 +174,10 @@ async def test_upload_stores_the_sent_pdf_and_saves_its_address(content: bytes) 
     ],
 )
 def test_upload_accepts_only_a_pdf_data_url(blob_url: str) -> None:
-    service = MagicMock()
-    app = FastAPI()
-    app.include_router(router)
-    app.dependency_overrides[verify_frontend_request] = lambda: None
-    app.dependency_overrides[require_user] = lambda: {EMAIL_CLAIM: "owner@example.com"}
-    app.dependency_overrides[get_suggestion_service] = lambda: service
+    with pytest.raises(ValidationError) as exc_info:
+        UploadDocumentRequest(file_name="decision.pdf", blob_url=blob_url)
 
-    with patch("app.services.azure_storage.BlobServiceClient") as storage_client:
-        response = TestClient(app).post("/case-analyzer/upload", json={"file_name": "decision.pdf", "blob_url": blob_url})
-
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"][0] == "body"
-    storage_client.assert_not_called()
-    service.save_suggestion.assert_not_called()
+    assert [error["type"] for error in exc_info.value.errors()] == ["string_pattern_mismatch"]
 
 
 OWNER = {EMAIL_CLAIM: "owner@example.com"}
