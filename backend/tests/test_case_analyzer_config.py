@@ -20,7 +20,7 @@ def test_writing_tasks_run_without_reasoning(task: str) -> None:
     ["case_citation", "col_retrieval", "jurisdiction_classification", "legal_system", "pil_provisions", "themes", "unknown"],
 )
 def test_extraction_and_unknown_tasks_run_on_the_cheapest_tier(task: str) -> None:
-    assert get_task_model(task) == TaskModel("gpt-6-luna", "none")
+    assert get_task_model(task) == TaskModel("gpt-6-luna", "low")
 
 
 def test_every_task_sets_its_reasoning_effort() -> None:

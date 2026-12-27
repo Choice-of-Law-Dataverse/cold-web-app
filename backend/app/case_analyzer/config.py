@@ -41,7 +41,7 @@ class TaskModel:
     effort: ReasoningEffort
 
 
-_EXTRACTION = TaskModel("gpt-6-luna", "none")
+_EXTRACTION = TaskModel("gpt-6-luna", "low")
 _WRITING = TaskModel("gpt-6.1-terra", "none")
 _LEGAL_ANALYSIS = TaskModel("gpt-6.2-sol", "medium")
 
