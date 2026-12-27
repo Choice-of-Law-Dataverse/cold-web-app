@@ -125,6 +125,15 @@
         </div>
       </UCard>
 
+      <CourtDecisionUpdatePanel
+        v-if="isCaseAnalyzer && isActionable"
+        v-model:updating="updating"
+        :suggestion-id="suggestionId"
+        :citation="caseCitation"
+        :disabled="approving || rejecting || deleting"
+        @updated="handleUpdated"
+      />
+
       <div class="action-bar">
         <template v-if="isActionable">
           <UButton
@@ -132,13 +141,13 @@
             color="success"
             size="lg"
             :loading="approving"
-            :disabled="rejecting || deleting"
+            :disabled="rejecting || deleting || updating"
             @click="showApproveConfirm = true"
           >
             <template #leading>
               <UIcon name="i-heroicons-check-16-solid" class="h-4 w-4" />
             </template>
-            Approve
+            {{ isCaseAnalyzer ? "Approve as new decision" : "Approve" }}
           </UButton>
           <UAlert
             v-else
@@ -154,7 +163,7 @@
             size="lg"
             variant="subtle"
             :loading="rejecting"
-            :disabled="approving || deleting"
+            :disabled="approving || deleting || updating"
             @click="handleReject"
           >
             <template #leading>
@@ -179,7 +188,7 @@
             size="lg"
             variant="ghost"
             :loading="deleting"
-            :disabled="approving || rejecting"
+            :disabled="approving || rejecting || updating"
             @click="showDeleteConfirm = true"
           >
             <template #leading>
@@ -231,7 +240,10 @@
           </template>
           <p class="text-cold-slate">
             Are you sure you want to approve this submission? It will be
-            published to the database.
+            published to the database<template v-if="isCaseAnalyzer">
+              as a new court decision, even if the decision is already
+              there</template
+            >.
           </p>
           <template #footer>
             <div class="flex justify-end gap-2">
@@ -290,9 +302,13 @@ import { getCategoryLabel } from "@/config/moderationConfig";
 import { useModerationApi } from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
+import CourtDecisionUpdatePanel from "@/components/moderation/CourtDecisionUpdatePanel.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
-import { extractStringFromPayload } from "@/utils/analyzerPayloadParser";
+import {
+  extractStringFromPayload,
+  getAnalyzerFieldText,
+} from "@/utils/analyzerPayloadParser";
 import {
   getBasePathForCollection,
   getEntityConfig,
@@ -345,6 +361,7 @@ const {
 const approving = ref(false);
 const rejecting = ref(false);
 const deleting = ref(false);
+const updating = ref(false);
 const showSuccessModal = ref(false);
 const showErrorModal = ref(false);
 const showApproveConfirm = ref(false);
@@ -450,6 +467,10 @@ const analyzerFields = computed(() => {
   return results;
 });
 
+const caseCitation = computed(() =>
+  getAnalyzerFieldText("caseCitation", suggestion.value?.payload ?? {}),
+);
+
 const formatFieldName = (key: string): string => {
   return key.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 };
@@ -482,6 +503,11 @@ const handleApprove = async () => {
   } finally {
     approving.value = false;
   }
+};
+
+const handleUpdated = (message: string) => {
+  successMessage.value = message;
+  showSuccessModal.value = true;
 };
 
 const handleReject = async () => {

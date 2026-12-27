@@ -1,0 +1,303 @@
+<template>
+  <section class="update-panel" aria-labelledby="update-panel-title">
+    <h2 id="update-panel-title" class="text-cold-night text-lg font-semibold">
+      Is this decision already in CoLD?
+    </h2>
+    <p class="text-cold-slate mt-1 text-sm">
+      Search for it first. If it is there, add this analysis to the existing
+      record instead of approving a duplicate.
+    </p>
+
+    <form class="mt-4 flex gap-2" @submit.prevent="search">
+      <UInput
+        v-model="searchText"
+        class="flex-1"
+        icon="i-heroicons-magnifying-glass"
+        placeholder="Case name or citation"
+        aria-label="Search existing court decisions"
+      />
+      <UButton type="submit" variant="outline" color="neutral">Search</UButton>
+    </form>
+
+    <p v-if="searching" class="text-cold-slate mt-4 text-sm">Searching…</p>
+    <InlineError v-else-if="searchError" class="mt-4" :error="searchError" />
+    <p
+      v-else-if="submittedText && matches.length === 0"
+      class="text-cold-slate mt-4 text-sm"
+    >
+      No existing decision contains all of these words. Try fewer, such as the
+      name of one party.
+    </p>
+    <ul v-else-if="matches.length > 0" class="mt-4 flex flex-col gap-2">
+      <li v-for="match in matches" :key="match.coldId">
+        <button
+          type="button"
+          class="match"
+          :class="{ 'match--selected': match.coldId === selectedId }"
+          :aria-pressed="match.coldId === selectedId"
+          :disabled="updating"
+          @click="select(match.coldId)"
+        >
+          <span class="text-cold-night text-sm font-medium">
+            {{ match.title }}
+          </span>
+          <span class="text-cold-slate text-xs">{{ match.details }}</span>
+        </button>
+      </li>
+    </ul>
+
+    <div v-if="selectedId" class="mt-6">
+      <p v-if="comparing" class="text-cold-slate text-sm">Comparing…</p>
+      <InlineError v-else-if="comparisonError" :error="comparisonError" />
+      <p
+        v-else-if="comparison && comparison.changes.length === 0"
+        class="text-cold-slate text-sm"
+      >
+        {{ selectedId }} already contains everything in this analysis. You can
+        reject this submission.
+      </p>
+      <template v-else-if="comparison">
+        <h3 class="text-cold-night text-sm font-semibold">
+          Choose what to write to {{ selectedId }}
+        </h3>
+        <p class="text-cold-slate mt-1 text-sm">
+          Empty fields are selected for you. Selecting a field that has a value
+          replaces it; unselected fields stay as they are.
+        </p>
+
+        <div class="mt-3 flex flex-col gap-3">
+          <label
+            v-for="change in comparison.changes"
+            :key="change.field"
+            class="change"
+          >
+            <span class="flex items-center gap-2">
+              <input
+                v-model="selectedFields"
+                type="checkbox"
+                :value="change.field"
+                :disabled="updating"
+              />
+              <span class="text-cold-night text-sm font-medium">
+                {{ change.field }}
+              </span>
+              <UBadge
+                v-if="change.current !== null"
+                color="warning"
+                variant="subtle"
+                size="sm"
+              >
+                Has a value
+              </UBadge>
+            </span>
+            <span class="mt-2 grid gap-4 sm:grid-cols-2">
+              <span>
+                <span class="value-label">In CoLD now</span>
+                <span class="value">{{ change.current ?? "Empty" }}</span>
+              </span>
+              <span>
+                <span class="value-label">From this analysis</span>
+                <span class="value">{{ change.proposed }}</span>
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <UAlert
+          v-if="updateError"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          :title="updateError"
+        />
+
+        <UButton
+          class="mt-4"
+          color="success"
+          size="lg"
+          data-testid="update-court-decision"
+          :loading="updating"
+          :disabled="disabled || selectedFields.length === 0"
+          @click="update"
+        >
+          Update {{ selectedId }}
+        </UButton>
+      </template>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { useQuery } from "@tanstack/vue-query";
+import InlineError from "@/components/ui/InlineError.vue";
+import { useModerationApi } from "@/composables/useModerationApi";
+import { useSearch } from "@/composables/useSearch";
+import type { CourtDecisionSearchResult } from "@/types/search";
+import { courtDecisionTitle } from "@/utils/courtDecisionTitle";
+
+const props = defineProps<{
+  suggestionId: number;
+  citation: string;
+  disabled?: boolean;
+}>();
+
+const emit = defineEmits<{ updated: [message: string] }>();
+
+const updating = defineModel<boolean>("updating", { default: false });
+
+const { compareWithCourtDecision, updateCourtDecision } = useModerationApi();
+
+const searchText = ref(props.citation);
+const submittedText = ref(props.citation.trim());
+const selectedId = ref<string | null>(null);
+const selectedFields = ref<string[]>([]);
+const updateError = ref<string | null>(null);
+
+const {
+  data: searchPages,
+  isLoading: searching,
+  error: searchError,
+} = useSearch(
+  computed(() => ({
+    query: submittedText.value,
+    filters: { type: "Court Decisions" },
+    pageSize: 5,
+    enabledOverride: Boolean(submittedText.value),
+  })),
+);
+
+const matches = computed(() =>
+  (searchPages.value?.pages[0]?.results ?? []).flatMap((result) => {
+    const decision = result as CourtDecisionSearchResult;
+    if (!decision.coldId) return [];
+    const title = courtDecisionTitle(decision.caseTitle, decision.caseCitation);
+    const citation =
+      decision.caseCitation === title ? null : decision.caseCitation;
+    return [
+      {
+        coldId: decision.coldId,
+        title: title || decision.coldId,
+        details: [decision.coldId, citation, decision.jurisdictions]
+          .filter(Boolean)
+          .join(" · "),
+      },
+    ];
+  }),
+);
+
+const {
+  data: comparison,
+  isFetching: comparing,
+  error: comparisonError,
+  refetch: compareAgain,
+} = useQuery({
+  queryKey: computed(() => [
+    "court-decision-comparison",
+    props.suggestionId,
+    selectedId.value,
+  ]),
+  queryFn: () =>
+    compareWithCourtDecision(props.suggestionId, selectedId.value ?? ""),
+  enabled: computed(() => selectedId.value !== null),
+  staleTime: 0,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+});
+
+watch(comparison, (current) => {
+  selectedFields.value = (current?.changes ?? [])
+    .filter((change) => change.current === null)
+    .map((change) => change.field);
+});
+
+function select(coldId: string) {
+  updateError.value = null;
+  selectedId.value = coldId;
+}
+
+function search() {
+  updateError.value = null;
+  selectedId.value = null;
+  submittedText.value = searchText.value.trim();
+}
+
+async function update() {
+  if (!selectedId.value || !comparison.value) return;
+  updating.value = true;
+  updateError.value = null;
+  try {
+    const result = await updateCourtDecision(
+      props.suggestionId,
+      selectedId.value,
+      {
+        fields: selectedFields.value,
+        version: comparison.value.version,
+      },
+    );
+    emit("updated", result.message);
+  } catch (err: unknown) {
+    updateError.value =
+      err instanceof Error ? err.message : "Failed to update court decision";
+    await compareAgain();
+  } finally {
+    updating.value = false;
+  }
+}
+</script>
+
+<style scoped>
+.update-panel {
+  margin-bottom: 2rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--color-cold-gray);
+  border-radius: 12px;
+}
+
+.match {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--color-cold-gray);
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.match:hover,
+.match--selected {
+  border-color: var(--color-cold-purple);
+}
+
+.match--selected {
+  background: var(--gradient-subtle);
+}
+
+.change {
+  display: block;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--color-cold-gray);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.value-label,
+.value {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--color-cold-slate);
+}
+
+.value {
+  margin-top: 0.25rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  font-size: 0.875rem;
+  color: var(--color-cold-night);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>

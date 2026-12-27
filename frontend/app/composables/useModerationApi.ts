@@ -5,6 +5,10 @@ import type { components } from "@/types/api-schema";
 type StatusMessage = components["schemas"]["StatusMessage"];
 type PendingSuggestionItem = components["schemas"]["PendingSuggestionItem"];
 type SuggestionDetailItem = components["schemas"]["SuggestionDetailItem"];
+type CourtDecisionComparison =
+  components["schemas"]["CourtDecisionComparisonResponse"];
+type CourtDecisionUpdateRequest =
+  components["schemas"]["CourtDecisionUpdateRequest"];
 
 export type PendingSuggestion = PendingSuggestionItem | SuggestionDetailItem;
 
@@ -76,6 +80,33 @@ export function useModerationApi() {
     return data;
   };
 
+  const compareWithCourtDecision = async (
+    id: number,
+    coldId: string,
+  ): Promise<CourtDecisionComparison> => {
+    const { data, error } = await client.GET(
+      "/suggestions/case-analyzer/{suggestion_id}/court-decisions/{cold_id}",
+      { params: { path: { suggestion_id: id, cold_id: coldId } } },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to compare with the court decision");
+    return data;
+  };
+
+  const updateCourtDecision = async (
+    id: number,
+    coldId: string,
+    body: CourtDecisionUpdateRequest,
+  ): Promise<StatusMessage> => {
+    const { data, error } = await client.PATCH(
+      "/suggestions/case-analyzer/{suggestion_id}/court-decisions/{cold_id}",
+      { params: { path: { suggestion_id: id, cold_id: coldId } }, body },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to update court decision");
+    return data;
+  };
+
   const rejectSuggestion = async (
     category: string,
     id: number,
@@ -113,6 +144,8 @@ export function useModerationApi() {
     listPendingSuggestions,
     getSuggestionDetail,
     approveSuggestion,
+    compareWithCourtDecision,
+    updateCourtDecision,
     rejectSuggestion,
     deleteSuggestion,
   };
