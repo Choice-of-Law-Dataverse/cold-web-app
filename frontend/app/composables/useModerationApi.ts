@@ -7,6 +7,9 @@ type PendingSuggestionItem = components["schemas"]["PendingSuggestionItem"];
 type SuggestionDetailItem = components["schemas"]["SuggestionDetailItem"];
 type CourtDecisionComparison =
   components["schemas"]["CourtDecisionComparisonResponse"];
+type NewCourtDecision = components["schemas"]["NewCourtDecisionResponse"];
+type CourtDecisionCreateRequest =
+  components["schemas"]["CourtDecisionCreateRequest"];
 type CourtDecisionUpdateRequest =
   components["schemas"]["CourtDecisionUpdateRequest"];
 
@@ -77,6 +80,31 @@ export function useModerationApi() {
       },
     );
     if (error || !data) throw toApiError(error, "Failed to approve suggestion");
+    return data;
+  };
+
+  const previewCourtDecision = async (
+    id: number,
+  ): Promise<NewCourtDecision> => {
+    const { data, error } = await client.GET(
+      "/suggestions/case-analyzer/{suggestion_id}/court-decisions",
+      { params: { path: { suggestion_id: id } } },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to load the fields of this analysis");
+    return data;
+  };
+
+  const createCourtDecision = async (
+    id: number,
+    body: CourtDecisionCreateRequest,
+  ): Promise<StatusMessage> => {
+    const { data, error } = await client.POST(
+      "/suggestions/case-analyzer/{suggestion_id}/court-decisions",
+      { params: { path: { suggestion_id: id } }, body },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to create the court decision");
     return data;
   };
 
@@ -167,6 +195,8 @@ export function useModerationApi() {
     listPendingSuggestions,
     getSuggestionDetail,
     approveSuggestion,
+    previewCourtDecision,
+    createCourtDecision,
     compareWithCourtDecision,
     findCourtDecisions,
     reconcileCourtDecision,

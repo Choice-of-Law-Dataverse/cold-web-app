@@ -6,6 +6,8 @@ import { computed, defineComponent, ref } from "vue";
 const api = vi.hoisted(() => ({
   getSuggestionDetail: vi.fn(),
   approveSuggestion: vi.fn(),
+  previewCourtDecision: vi.fn(),
+  createCourtDecision: vi.fn(),
   rejectSuggestion: vi.fn(),
   deleteSuggestion: vi.fn(),
   findCourtDecisions: vi.fn(),
@@ -125,6 +127,13 @@ describe("case analysis moderation page", () => {
       totalMatches: 1,
       results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
     });
+    api.previewCourtDecision.mockResolvedValue({
+      version: "p1",
+      fields: [
+        { field: "Abstract", value: "New" },
+        { field: "Quote", value: "Generated quote" },
+      ],
+    });
     api.compareWithCourtDecision.mockResolvedValue({
       coldId: "CD-AUS-12",
       version: "v1",
@@ -159,7 +168,7 @@ describe("case analysis moderation page", () => {
   });
 
   it.each([
-    ["Approve", api.approveSuggestion, ["Approve as New Decision"]],
+    ["Approve", api.createCourtDecision, ["Approve as New Decision"]],
     ["Reject", api.rejectSuggestion, ["Reject"]],
     ["Delete", api.deleteSuggestion, ["Delete"]],
   ])(
@@ -183,6 +192,49 @@ describe("case analysis moderation page", () => {
       expect(wrapper.text()).toContain("Check the Interrupted Update");
     },
   );
+
+  it("publishes only the fields left selected as a new decision", async () => {
+    api.createCourtDecision.mockResolvedValue({ message: "Created" });
+    const { wrapper, click } = await mountPage();
+    await click("Approve as New Decision");
+
+    const dialog = wrapper.get("[role='dialog']");
+    const approve = dialog
+      .findAll("button")
+      .find((entry) => entry.text() === "Approve")!;
+    const [abstract, quote] = dialog.findAll("input[type='checkbox']");
+    expect(dialog.text()).toContain("2 of 2 selected");
+
+    await abstract!.setValue(false);
+    await quote!.setValue(false);
+    expect(approve.attributes("disabled")).toBeDefined();
+
+    await abstract!.setValue(true);
+    await approve.trigger("click");
+    await flushPromises();
+
+    expect(api.createCourtDecision).toHaveBeenCalledWith(1, {
+      fields: ["Abstract"],
+      version: "p1",
+    });
+    expect(api.approveSuggestion).not.toHaveBeenCalled();
+    expect(wrapper.get("[role='dialog']").text()).toContain("Created");
+  });
+
+  it("cannot approve an analysis whose fields did not load", async () => {
+    api.previewCourtDecision.mockRejectedValue(new Error("Not publishable"));
+    const { wrapper, click } = await mountPage();
+    await click("Approve as New Decision");
+
+    const dialog = wrapper.get("[role='dialog']");
+    expect(dialog.text()).toContain("Not publishable");
+    expect(
+      dialog
+        .findAll("button")
+        .find((entry) => entry.text() === "Approve")!
+        .attributes("disabled"),
+    ).toBeDefined();
+  });
 
   it("searches by the row's citation when the submission has none", async () => {
     api.getSuggestionDetail.mockResolvedValue({

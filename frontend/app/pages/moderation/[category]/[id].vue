@@ -250,16 +250,19 @@
 
     <UModal v-model:open="showApproveConfirm">
       <template #content>
-        <UCard>
+        <NewCourtDecisionForm
+          v-if="isCaseAnalyzer"
+          :suggestion-id="suggestionId"
+          @approve="handleApprove"
+          @cancel="showApproveConfirm = false"
+        />
+        <UCard v-else>
           <template #header>
             <h3 class="text-lg font-semibold">Confirm Approval</h3>
           </template>
           <p class="text-cold-slate">
             Are you sure you want to approve this submission? It will be
-            published to the database<template v-if="isCaseAnalyzer">
-              as a new court decision, even if the decision is already
-              there</template
-            >.
+            published to the database.
           </p>
           <template #footer>
             <div class="flex justify-end gap-2">
@@ -273,7 +276,7 @@
               <UButton
                 color="success"
                 :loading="approving"
-                @click="handleApprove"
+                @click="handleApprove()"
               >
                 Approve
               </UButton>
@@ -319,6 +322,7 @@ import { useModerationApi } from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
 import CourtDecisionUpdatePanel from "@/components/moderation/CourtDecisionUpdatePanel.vue";
+import NewCourtDecisionForm from "@/components/moderation/NewCourtDecisionForm.vue";
 import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
@@ -347,6 +351,7 @@ const categoryLabel = computed(() => getCategoryLabel(category.value));
 const {
   getSuggestionDetail,
   approveSuggestion,
+  createCourtDecision,
   rejectSuggestion,
   deleteSuggestion,
 } = useModerationApi();
@@ -511,11 +516,16 @@ const isLongText = (value: unknown): boolean => {
   return value.length > 100 || value.includes("\n");
 };
 
-const handleApprove = async () => {
+const handleApprove = async (selection?: {
+  fields: string[];
+  version: string;
+}) => {
   showApproveConfirm.value = false;
   approving.value = true;
   try {
-    const result = await approveSuggestion(category.value, suggestionId.value);
+    const result = selection
+      ? await createCourtDecision(suggestionId.value, selection)
+      : await approveSuggestion(category.value, suggestionId.value);
     await handleUpdated(result.message || "Suggestion approved successfully!");
   } catch (err: unknown) {
     errorMessage.value =

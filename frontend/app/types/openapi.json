@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.4.3"
+    "version": "1.4.4"
   },
   "paths": {
     "/search/": {
@@ -2140,6 +2140,132 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ReconcileCourtDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/case-analyzer/{suggestion_id}/court-decisions": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Preview the court decision a case analysis would create",
+        "description": "Returns every field that approving a case analysis as a new court decision can publish, with its value. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.",
+        "operationId": "preview_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewCourtDecisionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Suggestions"],
+        "summary": "Create a court decision from chosen fields of a case analysis",
+        "description": "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.",
+        "operationId": "create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourtDecisionCreateRequest"
               }
             }
           }
@@ -5602,6 +5728,25 @@
         "type": "object",
         "required": ["coldId", "caseCitation", "version", "changes"],
         "title": "CourtDecisionComparisonResponse"
+      },
+      "CourtDecisionCreateRequest": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "Fields to publish, from the preview's `fields`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The preview's `version`."
+          }
+        },
+        "type": "object",
+        "required": ["fields", "version"],
+        "title": "CourtDecisionCreateRequest"
       },
       "CourtDecisionDetail": {
         "properties": {
@@ -12960,6 +13105,39 @@
         "type": "object",
         "required": ["category", "label", "pendingCount"],
         "title": "ModerationSummaryItem"
+      },
+      "NewCourtDecisionField": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Field name, as shown in NocoDB (e.g. 'Abstract')."
+          },
+          "value": {
+            "type": "string",
+            "description": "Value the new court decision gets when this field is chosen."
+          }
+        },
+        "type": "object",
+        "required": ["field", "value"],
+        "title": "NewCourtDecisionField"
+      },
+      "NewCourtDecisionResponse": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "State of the analysis. Send it back when creating the court decision."
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/NewCourtDecisionField"
+            },
+            "type": "array",
+            "description": "Everything the analysis can publish."
+          }
+        },
+        "type": "object",
+        "required": ["version", "fields"],
+        "title": "NewCourtDecisionResponse"
       },
       "PendingCourtDecisionUpdate": {
         "properties": {
