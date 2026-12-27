@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from typing import Any, cast, get_args
 
 import logfire
@@ -146,23 +147,30 @@ async def jev_theme_probabilities(col_section: str) -> tuple[str, dict[Theme, fl
     return response.model, probabilities
 
 
+def select_themes(probabilities: Mapping[Theme, float]) -> tuple[list[Theme], float]:
+    """The themes Jev finds more likely than not, and how decisive its least certain answer is, from 0.5 to 1."""
+    selected: list[Theme] = [theme for theme, probability in probabilities.items() if probability >= 0.5]
+    return selected, min(max(probability, 1 - probability) for probability in probabilities.values())
+
+
 async def _classify_with_jev(col_section: str) -> StepResult[ThemeClassificationOutput] | None:
-    """Use Jev's themes only when every theme is decisive and at least one applies.
+    """Use Jev's themes only when it can read the whole section, every theme is decisive and at least one applies.
 
     An all-negative result falls back to the agent, which must navigate the decision before returning 'NA'.
     """
+    if len(col_section) > JEV_STATE_MAX_CHARS:
+        return None
     result = await jev_theme_probabilities(col_section)
     if result is None:
         return None
     model, probabilities = result
-    decisiveness = min(max(p, 1 - p) for p in probabilities.values())
-    selected = cast(list[ThemeWithNA], [theme for theme, p in probabilities.items() if p >= 0.5])
+    selected, decisiveness = select_themes(probabilities)
     if decisiveness < JEV_MIN_CONFIDENCE or not selected:
         return None
     output = ThemeClassificationOutput(
-        themes=selected,
+        themes=cast(list[ThemeWithNA], selected),
         confidence=confidence_level(decisiveness),
-        reasoning=jev_reasoning(model, ", ".join(f"{theme} ({p:.2f})" for theme, p in probabilities.items() if p >= 0.5)),
+        reasoning=jev_reasoning(model, ", ".join(f"{theme} ({probabilities[theme]:.2f})" for theme in selected)),
     )
     return StepResult(output=output, evidence={"jev_probabilities": probabilities})
 

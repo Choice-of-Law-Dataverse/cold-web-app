@@ -17,7 +17,7 @@ from app.case_analyzer.tools.jurisdiction_detector import (
     legal_system_from_family,
 )
 from app.case_analyzer.tools.models import StepResult, Theme, ThemeClassificationOutput
-from app.case_analyzer.tools.theme_classifier import classify_themes, jev_theme_probabilities
+from app.case_analyzer.tools.theme_classifier import classify_themes, jev_theme_probabilities, select_themes
 from app.config import config
 
 type InstallJev = Callable[[Callable[[httpx2.Request], httpx2.Response]], None]
@@ -121,7 +121,7 @@ async def test_jurisdiction_uses_csv_code_and_mapped_legal_system(use_jev: Insta
     assert result.jurisdiction_code == "CHE"
     assert result.legal_system_type == "Civil-law jurisdiction"
     assert result.confidence == "high"
-    assert jev.answered_by_jev(result.reasoning)
+    assert result.reasoning.startswith(jev.JEV_REASONING_PREFIX)
 
 
 @pytest.mark.asyncio
@@ -182,8 +182,30 @@ async def test_themes_selects_decisive_jev_answers(use_jev: InstallJev) -> None:
 
     agent.assert_not_awaited()
     assert step.output.themes == ["Party autonomy", "Tacit choice"]
-    assert jev.answered_by_jev(step.output.reasoning)
+    assert step.output.reasoning.startswith(jev.JEV_REASONING_PREFIX)
     assert step.evidence["jev_probabilities"]["Party autonomy"] == 0.91
+
+
+@pytest.mark.asyncio
+async def test_a_section_jev_cannot_read_whole_goes_to_the_agent(use_jev: InstallJev) -> None:
+    requests: list[dict[str, Any]] = []
+    use_jev(_respond(_theme_answers({"Tacit choice": 0.99}), requests))
+    fallback = StepResult(ThemeClassificationOutput(themes=["Public policy"], confidence="high", reasoning="ok"))
+    section = "x" * (jev.JEV_STATE_MAX_CHARS + 1)
+
+    with patch("app.case_analyzer.tools.theme_classifier.run_extractor", new=AsyncMock(return_value=fallback)):
+        step = await classify_themes(
+            DocumentContext(draft_id=1, text=DECISION_TEXT), section, "Civil-law jurisdiction", "Switzerland"
+        )
+
+    assert step is fallback
+    assert requests == []
+
+
+def test_select_themes_reports_the_least_certain_answer() -> None:
+    selected, decisiveness = select_themes({"Tacit choice": 0.9, "Public policy": 0.3, "Arbitration": 0.05})
+    assert selected == ["Tacit choice"]
+    assert decisiveness == pytest.approx(0.7)
 
 
 @pytest.mark.asyncio
