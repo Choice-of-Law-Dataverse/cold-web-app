@@ -28,6 +28,7 @@ from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
     ModerationService,
+    SuggestedEditError,
     UnknownCategoryError,
     category_for_slug,
 )
@@ -596,6 +597,19 @@ class TestDefaultCategoryDecisions:
 
         assert suggestions.calls == [("lock", "literature")]
 
+    def test_a_suggested_edit_creates_no_second_record_but_can_be_rejected(self) -> None:
+        suggestions = FakeSuggestions({"edit_entity_id": "LIT-12", "title": "Corrected title"})
+        writer = FakeWriter()
+        moderation = _default_moderation(suggestions, writer)
+
+        with pytest.raises(SuggestedEditError, match="LIT-12"):
+            moderation.approve(LITERATURE, 3, MODERATOR)
+
+        assert writer.inserted == []
+        assert suggestions.calls == [("lock", "literature")]
+        moderation.reject(LITERATURE, 3, MODERATOR)
+        assert ("mark", ("rejected", None, "locked-session")) in suggestions.calls
+
     def test_already_decided_suggestion_is_not_inserted(self) -> None:
         writer = FakeWriter()
 
@@ -643,6 +657,7 @@ class TestDecisionRoutes:
         [
             (SuggestionNotFoundError("missing"), 404),
             (SuggestionAlreadyModeratedError("approved"), 409),
+            (SuggestedEditError("LIT-12"), 409),
             (RuntimeError("boom"), 500),
         ],
     )

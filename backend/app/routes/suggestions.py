@@ -40,6 +40,7 @@ from app.services.moderation import (
     ModerationCategory,
     ModerationService,
     SubmittedPdfMissingError,
+    SuggestedEditError,
     UnknownCategoryError,
     category_for_slug,
     wake_nocodb,
@@ -198,8 +199,8 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 @contextmanager
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
-    """Map a moderation decision's failures to 404 (missing), 409 (already decided, record changed or
-    CoLD ID shared), 422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did
+    """Map a moderation decision's failures to 404 (missing), 409 (already decided, suggested edit,
+    record changed or CoLD ID shared), 422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did
     not confirm the change) or 500."""
     try:
         yield
@@ -207,7 +208,12 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found") from e
     except SubmittedPdfMissingError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    except (SuggestionAlreadyModeratedError, PendingDecisionUpdateError, StaleReconciliationError) as e:
+    except (
+        SuggestionAlreadyModeratedError,
+        SuggestedEditError,
+        PendingDecisionUpdateError,
+        StaleReconciliationError,
+    ) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except CourtDecisionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No court decision found for {e}") from e
@@ -372,7 +378,8 @@ async def get_suggestion_detail(
         "Mark a suggestion as approved and insert its data into the main CoLD database. "
         "For case-analyzer suggestions, this runs the full approval pipeline. "
         "For other categories, the payload is written directly to the target table. "
-        "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected; "
+        "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
+        "or when it edits an existing record, which has to be changed in NocoDB; "
         "a failed approval leaves the suggestion pending. Requires editor or admin role."
     ),
 )

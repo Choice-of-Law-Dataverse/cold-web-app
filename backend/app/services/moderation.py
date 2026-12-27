@@ -113,6 +113,16 @@ class UnknownCategoryError(LookupError):
     """Raised when a slug names no moderation category."""
 
 
+class SuggestedEditError(Exception):
+    """Raised when approving a suggested edit of a record, which would create a second record instead."""
+
+    def __init__(self, entity_id: str) -> None:
+        super().__init__(
+            f"This suggestion edits {entity_id}. Approving it would create a second record, "
+            "so make the change in NocoDB and reject the suggestion to close it."
+        )
+
+
 class SubmittedPdfMissingError(LookupError):
     """Raised when a case analysis has no submitted PDF."""
 
@@ -191,6 +201,7 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
+            SuggestedEditError: the suggestion edits an existing record.
         """
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
             item = self._suggestions.get_suggestion_by_id(category.table, suggestion_id, session=session)
@@ -435,6 +446,8 @@ class ModerationService:
             self._suggestions.mark_status(category.table, suggestion_id, "rejected", moderator, note="", session=session)
 
     def _insert_into_target(self, category: ModerationCategory, target_table: str, payload: dict[str, Any]) -> int:
+        if payload.get("edit_entity_id"):
+            raise SuggestedEditError(str(payload["edit_entity_id"]))
         record = {key: value for key, value in payload.items() if key not in RESERVED_PAYLOAD_FIELDS}
         category.normalize_record(record)
         writer = self._writer_factory()
