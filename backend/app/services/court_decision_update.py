@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.database import Database
-from app.services.moderation_writer import MainDBWriter, parse_day
+from app.services.moderation_writer import PUBLISHED_DATE_FORMAT, MainDBWriter, parse_day
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
 from app.services.suggestion_approval import (
     COURTS_POSITION_FIELD,
@@ -128,6 +128,19 @@ class CourtDecisionUpdate:
     failed_fields: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class SameDateDecisions:
+    """Existing court decisions that may be the analyzed one, by its jurisdiction and judgment date.
+
+    `jurisdiction` is None when CoLD does not know it, and `date` when the analysis names no full day.
+    Without both, nothing was looked up.
+    """
+
+    jurisdiction: str | None
+    date: str | None
+    results: list[dict[str, Any]] = field(default_factory=list)
+
+
 def case_number_pattern(query: str) -> str | None:
     """Return a pattern for the case numbers in a query, to match against text without `NUMBER_SEPARATORS`.
 
@@ -173,6 +186,47 @@ def search_court_decisions(query: str, page: int, page_size: int) -> dict[str, A
         },
     )
     return {"total_matches": rows[0]["total"] if rows else 0, "results": rows}
+
+
+def find_same_date_decisions(jurisdiction: Any, decision_date: Any) -> SameDateDecisions:
+    """Look up the live court decisions of a jurisdiction with a judgment date, however they are cited.
+
+    A decision's general date stands in for a missing judgment date. Decisions with only the year follow
+    those of the same day. January 1 counts as only a year, because CoLD also records years that way.
+    """
+    known = Database().execute_query(
+        """
+        SELECT name, alpha_3_code FROM data_views.base_jurisdictions
+        WHERE lower(name) = lower(:jurisdiction) OR lower(alpha_3_code) = lower(:jurisdiction)
+        LIMIT 1
+        """,
+        {"jurisdiction": _text(jurisdiction)},
+    )
+    name = known[0]["name"] if known else None
+    day = parse_day(decision_date)
+    if name is None or day is None:
+        return SameDateDecisions(name, day.strftime(PUBLISHED_DATE_FORMAT) if day else None)
+    published = day.strftime(PUBLISHED_DATE_FORMAT)
+    year = published[-4:]
+    rows = Database().execute_query(
+        """
+        SELECT cold_id, case_title, case_citation, dated.date
+        FROM data_views.base_court_decisions
+        CROSS JOIN LATERAL (
+            SELECT left(COALESCE(CAST(date_of_judgment AS text), CAST(base_court_decisions.date AS text)), 10) AS date
+        ) AS dated
+        WHERE cold_id IS NOT NULL
+            AND jurisdictions_alpha_3_code = :alpha_3_code
+            AND (dated.date = ANY(:same_day) OR dated.date = ANY(:only_year))
+        ORDER BY (dated.date = ANY(:same_day)) DESC, id
+        """,
+        {
+            "alpha_3_code": known[0]["alpha_3_code"],
+            "same_day": [day.isoformat(), published],
+            "only_year": [year, f"{year}-01-01", f"01.01.{year}"],
+        },
+    )
+    return SameDateDecisions(name, published, rows)
 
 
 def find_court_decision_id(cold_id: str) -> int:

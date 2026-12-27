@@ -562,6 +562,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/suggestions/case-analyzer/{suggestion_id}/same-date-decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find live court decisions with the jurisdiction and judgment date of a case analysis
+     * @description Suggests existing court decisions that may be the analyzed one, however they are cited. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.
+     */
+    get: operations["find_same_date_decisions_api_v1_suggestions_case_analyzer__suggestion_id__same_date_decisions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
     parameters: {
       query?: never;
@@ -3132,6 +3152,15 @@ export interface components {
       themes?: string | null;
       instrument?: string | null;
     };
+    /** SameDateDecisionsResponse */
+    SameDateDecisionsResponse: {
+      /** @description Jurisdiction looked up, or null when CoLD does not know it. */
+      jurisdiction: string | null;
+      /** @description Judgment date looked up (dd.mm.yyyy), or null without a full day. */
+      date: string | null;
+      /** @description Decisions of that day, then those with only its year. Empty when either value is null. */
+      results: components["schemas"]["CourtDecisionMatch"][];
+    };
     /** SearchResultBase */
     SearchResultBase: {
       /** @description CoLD unique identifier (e.g. 'CD-CHE-42', 'DI-FRA-3'). */
@@ -4565,6 +4594,40 @@ export interface operations {
         };
         content: {
           "application/pdf": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  find_same_date_decisions_api_v1_suggestions_case_analyzer__suggestion_id__same_date_decisions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SameDateDecisionsResponse"];
         };
       };
       /** @description Validation Error */

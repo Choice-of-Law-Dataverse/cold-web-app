@@ -330,6 +330,16 @@ class CourtDecisionMatches(BaseModel):
     results: list[CourtDecisionMatch]
 
 
+class SameDateDecisionsResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+    jurisdiction: str | None = Field(..., description="Jurisdiction looked up, or null when CoLD does not know it.")
+    date: str | None = Field(..., description="Judgment date looked up (dd.mm.yyyy), or null without a full day.")
+    results: list[CourtDecisionMatch] = Field(
+        ..., description="Decisions of that day, then those with only its year. Empty when either value is null."
+    )
+
+
 class CourtDecisionComparisonResponse(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
 

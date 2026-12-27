@@ -18,7 +18,9 @@ from app.services.court_decision_update import (
     CourtDecisionComparison,
     CourtDecisionUpdate,
     CourtDecisionUpdater,
+    SameDateDecisions,
     current_cold_id,
+    find_same_date_decisions,
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
@@ -278,6 +280,15 @@ class ModerationService:
                 session=session,
             )
         return created
+
+    def find_same_date_decisions(self, suggestion_id: int) -> SameDateDecisions:
+        """Return the existing court decisions with the jurisdiction and judgment date of a case analysis.
+
+        Raises:
+            SuggestionNotFoundError: the suggestion does not exist.
+        """
+        normalized, _ = normalize_for_approval(self._analysis(suggestion_id))
+        return find_same_date_decisions(normalized.get("jurisdiction"), normalized.get("date"))
 
     def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
         """Return how a case analysis differs from an existing court decision, without changing either.

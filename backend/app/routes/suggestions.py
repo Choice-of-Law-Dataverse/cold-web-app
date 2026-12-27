@@ -22,6 +22,7 @@ from app.schemas.suggestions import (
     NewCourtDecisionResponse,
     ReconcileCourtDecisionRequest,
     RegionalInstrumentSuggestion,
+    SameDateDecisionsResponse,
     SuggestionPayload,
     SuggestionResponse,
 )
@@ -424,6 +425,24 @@ def open_submitted_pdf(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get(
+    "/case-analyzer/{suggestion_id}/same-date-decisions",
+    summary="Find live court decisions with the jurisdiction and judgment date of a case analysis",
+    description=(
+        "Suggests existing court decisions that may be the analyzed one, however they are cited. "
+        "Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role."
+    ),
+)
+def find_same_date_decisions(
+    suggestion_id: int,
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> SameDateDecisionsResponse:
+    with _decision_errors("find decisions like", CASE_ANALYZER.slug, suggestion_id):
+        decisions = moderation.find_same_date_decisions(suggestion_id)
+    return SameDateDecisionsResponse.model_validate(decisions)
 
 
 @router.post("/case-analyzer/{suggestion_id}/reconcile", summary="Record the verified outcome of an interrupted update")

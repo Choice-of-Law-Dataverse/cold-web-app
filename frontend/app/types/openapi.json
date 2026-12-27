@@ -2160,6 +2160,65 @@
         }
       }
     },
+    "/suggestions/case-analyzer/{suggestion_id}/same-date-decisions": {
+      "get": {
+        "tags": ["Suggestions"],
+        "summary": "Find live court decisions with the jurisdiction and judgment date of a case analysis",
+        "description": "Suggests existing court decisions that may be the analyzed one, however they are cited. Changes nothing. Returns 404 when the suggestion does not exist. Requires editor or admin role.",
+        "operationId": "find_same_date_decisions_api_v1_suggestions_case_analyzer__suggestion_id__same_date_decisions_get",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SameDateDecisionsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
       "post": {
         "tags": ["Suggestions"],
@@ -14947,6 +15006,42 @@
         },
         "type": "object",
         "title": "RegionalLegalProvisionSearchResult"
+      },
+      "SameDateDecisionsResponse": {
+        "properties": {
+          "jurisdiction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jurisdiction looked up, or null when CoLD does not know it."
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Judgment date looked up (dd.mm.yyyy), or null without a full day."
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CourtDecisionMatch"
+            },
+            "type": "array",
+            "description": "Decisions of that day, then those with only its year. Empty when either value is null."
+          }
+        },
+        "type": "object",
+        "required": ["jurisdiction", "date", "results"],
+        "title": "SameDateDecisionsResponse"
       },
       "SearchResultBase": {
         "properties": {

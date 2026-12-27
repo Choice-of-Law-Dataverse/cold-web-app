@@ -17,6 +17,7 @@ from app.auth import require_editor_or_admin
 from app.routes.suggestions import (
     compare_with_court_decision,
     find_decisions_for_moderation,
+    find_same_date_decisions,
     get_suggestion_detail,
     open_submitted_pdf,
     reconcile_court_decision,
@@ -721,6 +722,54 @@ class TestSubmittedPdf:
         assert "blob.example" not in exc.value.detail
 
 
+class TestSameDateDecisions:
+    def _find(self, date: str | None, *, known: bool = True, suggestion_id: int = 1) -> tuple[dict[str, Any], list[Any]]:
+        suggestions = FakeSuggestions()
+        suggestions.decision_date = date
+        row = {"cold_id": COLD_ID, "case_title": "Ice Cream", "case_citation": None, "date": "2018"}
+        jurisdictions = [{"name": "Australia", "alpha_3_code": "AUS"}] if known else []
+        with patch.object(Database, "execute_query", side_effect=[jurisdictions, [row]]) as query:
+            found = find_same_date_decisions(suggestion_id, EDITOR, _moderation(FakeNocoDB(), suggestions))
+        return found.model_dump(by_alias=True), [call.args[1] for call in query.call_args_list]
+
+    @pytest.mark.parametrize("date", ["2018-07-13", "13.07.2018"])
+    def test_looks_up_the_jurisdiction_and_every_way_the_date_is_written(self, date: str) -> None:
+        found, params = self._find(date)
+
+        assert params == [
+            {"jurisdiction": "Australia"},
+            {
+                "alpha_3_code": "AUS",
+                "same_day": ["2018-07-13", "13.07.2018"],
+                "only_year": ["2018", "2018-01-01", "01.01.2018"],
+            },
+        ]
+        assert found == {
+            "jurisdiction": "Australia",
+            "date": "13.07.2018",
+            "results": [{"coldId": COLD_ID, "caseCitation": None, "caseTitle": "Ice Cream", "date": "2018"}],
+        }
+
+    @pytest.mark.parametrize(
+        ("date", "known", "looked_up"),
+        [(None, True, ("Australia", None)), ("2018", True, ("Australia", None)), ("2018-07-13", False, (None, "13.07.2018"))],
+    )
+    def test_says_what_is_missing_instead_of_guessing(
+        self, date: str | None, known: bool, looked_up: tuple[str | None, str | None]
+    ) -> None:
+        found, params = self._find(date, known=known)
+
+        assert (found["jurisdiction"], found["date"]) == looked_up
+        assert found["results"] == []
+        assert len(params) == 1
+
+    def test_unknown_suggestion(self) -> None:
+        with pytest.raises(HTTPException) as exc:
+            self._find("2018-07-13", suggestion_id=2)
+
+        assert exc.value.status_code == 404
+
+
 class FakeModeration:
     def __init__(self, error: Exception | None = None, failed_fields: list[str] | None = None) -> None:
         self.error = error
@@ -827,6 +876,7 @@ class TestRoutes:
             compare_with_court_decision,
             update_court_decision,
             find_decisions_for_moderation,
+            find_same_date_decisions,
             reconcile_court_decision,
             open_submitted_pdf,
         ],

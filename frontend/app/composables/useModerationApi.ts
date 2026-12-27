@@ -13,6 +13,8 @@ type CourtDecisionCreateRequest =
 type CourtDecisionUpdateRequest =
   components["schemas"]["CourtDecisionUpdateRequest"];
 
+export type CourtDecisionMatch = components["schemas"]["CourtDecisionMatch"];
+
 export type PendingSuggestion = PendingSuggestionItem | SuggestionDetailItem;
 
 export interface ModerationSummaryItem {
@@ -131,6 +133,19 @@ export function useModerationApi() {
     return data;
   };
 
+  const findSameDateDecisions = async (id: number) => {
+    const { data, error } = await client.GET(
+      "/suggestions/case-analyzer/{suggestion_id}/same-date-decisions",
+      { params: { path: { suggestion_id: id } } },
+    );
+    if (error || !data)
+      throw toApiError(
+        error,
+        "Failed to look up decisions with the same jurisdiction and date",
+      );
+    return data;
+  };
+
   const reconcileCourtDecision = async (
     id: number,
     body: components["schemas"]["ReconcileCourtDecisionRequest"],
@@ -199,6 +214,7 @@ export function useModerationApi() {
     createCourtDecision,
     compareWithCourtDecision,
     findCourtDecisions,
+    findSameDateDecisions,
     reconcileCourtDecision,
     updateCourtDecision,
     rejectSuggestion,

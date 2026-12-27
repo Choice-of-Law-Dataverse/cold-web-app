@@ -7,6 +7,7 @@ import CourtDecisionRecovery from "./CourtDecisionRecovery.vue";
 
 const api = vi.hoisted(() => ({
   findCourtDecisions: vi.fn(),
+  findSameDateDecisions: vi.fn(),
   reconcileCourtDecision: vi.fn(),
   compareWithCourtDecision: vi.fn(),
   updateCourtDecision: vi.fn(),
@@ -80,6 +81,97 @@ describe("CourtDecisionReviewPanel", () => {
       results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
     });
     api.compareWithCourtDecision.mockResolvedValue(COMPARISON);
+    api.findSameDateDecisions.mockResolvedValue({
+      jurisdiction: "Australia",
+      date: "13.07.2018",
+      results: [],
+    });
+  });
+
+  describe("decisions with the same jurisdiction and date", () => {
+    const sameDate = (results: { coldId: string; caseTitle: string }[]) =>
+      api.findSameDateDecisions.mockResolvedValue({
+        jurisdiction: "Australia",
+        date: "13.07.2018",
+        results,
+      });
+
+    it("offers those the search does not list", async () => {
+      sameDate([
+        { coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" },
+        { coldId: "CD-AUS-30", caseTitle: "McNabb" },
+      ]);
+      const wrapper = await mountPanel();
+      const suggested = wrapper.get("[data-testid='same-date']");
+      expect(api.findSameDateDecisions).toHaveBeenCalledWith(1);
+      expect(suggested.text()).toContain("From Australia and dated 13.07.2018");
+      expect(suggested.findAll(".match")).toHaveLength(1);
+
+      await suggested.get(".match").trigger("click");
+      await flushPromises();
+
+      expect(api.compareWithCourtDecision).toHaveBeenCalledWith(1, "CD-AUS-30");
+      expect(wrapper.get("[data-testid='review']").text()).toContain(
+        "McNabb is changed in CoLD",
+      );
+    });
+
+    it("offers them when the search finds nothing", async () => {
+      api.findCourtDecisions.mockResolvedValue({
+        totalMatches: 0,
+        results: [],
+      });
+      sameDate([{ coldId: "CD-AUS-30", caseTitle: "McNabb" }]);
+      const wrapper = await mountPanel();
+
+      expect(wrapper.get("li .match").text()).toContain("McNabb");
+      expect(wrapper.get("[data-testid='choose-new']").text()).toContain(
+        "None of these",
+      );
+    });
+
+    it("adds nothing when the search already lists them all", async () => {
+      sameDate([{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }]);
+      const wrapper = await mountPanel();
+
+      expect(wrapper.get("[data-testid='same-date']").text()).toBe("");
+    });
+
+    it("says when there are none", async () => {
+      const wrapper = await mountPanel();
+
+      expect(wrapper.get("[data-testid='same-date']").text()).toContain(
+        "CoLD has no decision from Australia dated 13.07.2018",
+      );
+    });
+
+    it.each([
+      ["Australia", null, "a full judgment date"],
+      [null, "13.07.2018", "a jurisdiction that CoLD knows"],
+      [null, null, "a jurisdiction that CoLD knows or a full judgment date"],
+    ])(
+      "says what the analysis lacks to look them up (%s, %s)",
+      async (jurisdiction, date, missing) => {
+        api.findSameDateDecisions.mockResolvedValue({
+          jurisdiction,
+          date,
+          results: [],
+        });
+        const wrapper = await mountPanel();
+
+        expect(wrapper.get("[data-testid='same-date']").text()).toContain(
+          `does not have ${missing}, so`,
+        );
+      },
+    );
+
+    it("leaves the search usable when the lookup fails", async () => {
+      api.findSameDateDecisions.mockRejectedValue(new Error("Lookup failed"));
+      const wrapper = await mountPanel();
+
+      expect(wrapper.text()).toContain("Lookup failed");
+      expect(wrapper.findAll("li .match")).toHaveLength(1);
+    });
   });
 
   it("looks for the submitted citation among court decisions", async () => {

@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   rejectSuggestion: vi.fn(),
   deleteSuggestion: vi.fn(),
   findCourtDecisions: vi.fn(),
+  findSameDateDecisions: vi.fn(),
   compareWithCourtDecision: vi.fn(),
   updateCourtDecision: vi.fn(),
   reconcileCourtDecision: vi.fn(),

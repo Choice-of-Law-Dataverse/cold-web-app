@@ -51,19 +51,13 @@
       </p>
       <ul class="mt-2 flex flex-col gap-2">
         <li v-for="match in matches" :key="match.coldId">
-          <button
-            type="button"
-            class="match"
-            :class="{ 'match--selected': match.coldId === target }"
-            :aria-pressed="match.coldId === target"
+          <DecisionChoice
+            :title="match.title"
+            :details="match.details"
+            :selected="match.coldId === target"
             :disabled="updating"
             @click="select(match.coldId)"
-          >
-            <span class="text-cold-night text-sm font-medium">
-              {{ match.title }}
-            </span>
-            <span class="text-cold-slate text-xs">{{ match.details }}</span>
-          </button>
+          />
         </li>
       </ul>
       <InlineError v-if="searchError" class="mt-3" :error="searchError" />
@@ -79,26 +73,39 @@
       >
     </template>
 
-    <button
-      type="button"
-      class="match match--new"
-      :class="{ 'match--new-selected': target === NEW_DECISION }"
-      :aria-pressed="target === NEW_DECISION"
+    <div class="mt-4" data-testid="same-date">
+      <InlineError v-if="sameDateError" :error="sameDateError" />
+      <template v-else-if="sameDate">
+        <p v-if="sameDateNote" class="text-cold-slate text-sm">
+          {{ sameDateNote }}
+        </p>
+        <ul v-if="otherSameDate.length > 0" class="mt-2 flex flex-col gap-2">
+          <li v-for="match in otherSameDate" :key="match.coldId">
+            <DecisionChoice
+              :title="match.title"
+              :details="match.details"
+              :selected="match.coldId === target"
+              :disabled="updating"
+              @click="select(match.coldId)"
+            />
+          </li>
+        </ul>
+      </template>
+    </div>
+
+    <DecisionChoice
+      :title="
+        matches.length > 0 || otherSameDate.length > 0
+          ? 'None of these: create a new decision'
+          : 'Create a new decision'
+      "
+      details="Adds this analysis to CoLD as its own record"
+      :selected="isNew"
+      is-new
       :disabled="updating"
       data-testid="choose-new"
       @click="select(NEW_DECISION)"
-    >
-      <span class="text-cold-night text-sm font-medium">
-        {{
-          matches.length > 0
-            ? "None of these: create a new decision"
-            : "Create a new decision"
-        }}
-      </span>
-      <span class="text-cold-slate text-xs">
-        Adds this analysis to CoLD as its own record
-      </span>
-    </button>
+    />
 
     <div
       v-if="target"
@@ -243,10 +250,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
+import DecisionChoice from "@/components/moderation/DecisionChoice.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 import { useLogoWait } from "@/composables/useLogoWait";
 import {
   useModerationApi,
+  type CourtDecisionMatch,
   type ModerationResponse,
 } from "@/composables/useModerationApi";
 import { courtDecisionTitle } from "@/utils/courtDecisionTitle";
@@ -268,6 +277,7 @@ const {
   compareWithCourtDecision,
   createCourtDecision,
   findCourtDecisions,
+  findSameDateDecisions,
   previewCourtDecision,
   updateCourtDecision,
 } = useModerationApi();
@@ -310,29 +320,53 @@ const {
 });
 
 const matches = computed(() =>
-  (searchPages.value?.pages ?? [])
-    .flatMap((page) => page.results)
-    .map((decision) => {
-      const title = courtDecisionTitle(
-        decision.caseTitle,
-        decision.caseCitation,
-      );
-      const citation =
-        decision.caseCitation === title ? null : decision.caseCitation;
-      return {
-        coldId: decision.coldId,
-        title: title || decision.coldId,
-        details: [decision.coldId, citation, decision.date]
-          .filter(Boolean)
-          .join(" · "),
-      };
-    }),
+  (searchPages.value?.pages ?? []).flatMap((page) => page.results).map(choice),
 );
+
+const {
+  data: sameDate,
+  isFetching: findingSameDate,
+  error: sameDateError,
+} = useQuery({
+  queryKey: computed(() => ["same-date-decisions", props.suggestionId]),
+  queryFn: () => findSameDateDecisions(props.suggestionId),
+  staleTime: 0,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  throwOnError: false,
+});
+
+/** Decisions with the jurisdiction and date of the analysis that the search does not already list. */
+const otherSameDate = computed(() => {
+  const listed = new Set(matches.value.map((match) => match.coldId));
+  return (sameDate.value?.results ?? [])
+    .filter((decision) => !listed.has(decision.coldId))
+    .map(choice);
+});
+
+const sameDateNote = computed(() => {
+  if (!sameDate.value) return null;
+  const { jurisdiction, date, results } = sameDate.value;
+  if (!jurisdiction || !date) {
+    const missing = [
+      jurisdiction ? null : "a jurisdiction that CoLD knows",
+      date ? null : "a full judgment date",
+    ].filter(Boolean);
+    return `This analysis does not have ${missing.join(" or ")}, so decisions with the same jurisdiction and date could not be looked up.`;
+  }
+  const year = date.slice(-4);
+  if (results.length === 0)
+    return `CoLD has no decision from ${jurisdiction} dated ${date}, or with only the year ${year}.`;
+  if (otherSameDate.value.length === 0) return null;
+  return `From ${jurisdiction} and dated ${date}, or with only the year ${year}:`;
+});
 
 const selectedTitle = computed(
   () =>
-    matches.value.find((match) => match.coldId === target.value)?.title ??
-    target.value,
+    [...matches.value, ...otherSameDate.value].find(
+      (match) => match.coldId === target.value,
+    )?.title ?? target.value,
 );
 
 const {
@@ -361,7 +395,26 @@ watch(comparison, (current) => {
     .map((change) => change.field);
 });
 
-useLogoWait(() => searching.value || comparing.value || updating.value);
+useLogoWait(
+  () =>
+    searching.value ||
+    findingSameDate.value ||
+    comparing.value ||
+    updating.value,
+);
+
+function choice(decision: CourtDecisionMatch) {
+  const title = courtDecisionTitle(decision.caseTitle, decision.caseCitation);
+  const citation =
+    decision.caseCitation === title ? null : decision.caseCitation;
+  return {
+    coldId: decision.coldId,
+    title: title || decision.coldId,
+    details: [decision.coldId, citation, decision.date]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
 
 async function loadChanges(chosen: string) {
   if (chosen !== NEW_DECISION)
@@ -425,42 +478,6 @@ async function submit() {
   padding: 1.25rem 1.5rem;
   border: 1px solid var(--color-cold-gray);
   border-radius: 12px;
-}
-
-.match {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  gap: 0.125rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--color-cold-gray);
-  border-radius: 8px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.match:hover,
-.match--selected {
-  border-color: var(--color-cold-purple);
-}
-
-.match--selected {
-  background: var(--gradient-subtle);
-}
-
-.match--new {
-  margin-top: 0.5rem;
-  border-style: dashed;
-}
-
-.match--new:hover,
-.match--new-selected {
-  border-color: var(--color-cold-green);
-}
-
-.match--new-selected {
-  border-style: solid;
-  background: var(--color-cold-green-alpha-10);
 }
 
 .review {
