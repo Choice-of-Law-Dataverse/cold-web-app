@@ -25,7 +25,7 @@
       </div>
     </div>
 
-    <div v-if="pending" class="flex justify-center py-16">
+    <div v-if="pending && !suggestion" class="flex justify-center py-16">
       <UIcon name="i-heroicons-arrow-path" class="h-8 w-8 animate-spin" />
     </div>
 
@@ -125,20 +125,45 @@
         </div>
       </UCard>
 
-      <div class="action-bar">
+      <UAlert
+        v-if="lastUpdateError && !isActionable"
+        class="mb-4"
+        color="error"
+        :title="lastUpdateError"
+      />
+      <CourtDecisionRecovery
+        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
+        :key="suggestion.pendingCourtDecision.operationId"
+        :pending="suggestion.pendingCourtDecision"
+        :suggestion-id="suggestionId"
+        @resolved="handleUpdated"
+        @returned="handleReturnedToReview"
+        @failed="refreshSuggestion()"
+      />
+      <CourtDecisionUpdatePanel
+        v-else-if="isCaseAnalyzer && isActionable"
+        v-model:updating="updating"
+        :suggestion-id="suggestionId"
+        :citation="caseCitation"
+        :disabled="approving || rejecting || deleting"
+        @updated="handleUpdated"
+        @failed="handleUpdateFailure"
+      />
+
+      <div v-if="!suggestion.pendingCourtDecision" class="action-bar">
         <template v-if="isActionable">
           <UButton
             v-if="!isEditSuggestion"
             color="success"
             size="lg"
             :loading="approving"
-            :disabled="rejecting || deleting"
+            :disabled="rejecting || deleting || updating"
             @click="showApproveConfirm = true"
           >
             <template #leading>
               <UIcon name="i-heroicons-check-16-solid" class="h-4 w-4" />
             </template>
-            Approve
+            {{ isCaseAnalyzer ? "Approve as New Decision" : "Approve" }}
           </UButton>
           <UAlert
             v-else
@@ -154,7 +179,7 @@
             size="lg"
             variant="subtle"
             :loading="rejecting"
-            :disabled="approving || deleting"
+            :disabled="approving || deleting || updating"
             @click="handleReject"
           >
             <template #leading>
@@ -179,7 +204,7 @@
             size="lg"
             variant="ghost"
             :loading="deleting"
-            :disabled="approving || rejecting"
+            :disabled="approving || rejecting || updating"
             @click="showDeleteConfirm = true"
           >
             <template #leading>
@@ -231,7 +256,10 @@
           </template>
           <p class="text-cold-slate">
             Are you sure you want to approve this submission? It will be
-            published to the database.
+            published to the database<template v-if="isCaseAnalyzer">
+              as a new court decision, even if the decision is already
+              there</template
+            >.
           </p>
           <template #footer>
             <div class="flex justify-end gap-2">
@@ -290,9 +318,14 @@ import { getCategoryLabel } from "@/config/moderationConfig";
 import { useModerationApi } from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
+import CourtDecisionUpdatePanel from "@/components/moderation/CourtDecisionUpdatePanel.vue";
+import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
-import { extractStringFromPayload } from "@/utils/analyzerPayloadParser";
+import {
+  extractStringFromPayload,
+  getAnalyzerFieldText,
+} from "@/utils/analyzerPayloadParser";
 import {
   getBasePathForCollection,
   getEntityConfig,
@@ -334,6 +367,7 @@ const openOriginalEntity = (event: MouseEvent) => {
 
 const {
   data: suggestion,
+  refresh: refreshSuggestion,
   pending,
   error,
 } = await useAsyncData(
@@ -345,6 +379,8 @@ const {
 const approving = ref(false);
 const rejecting = ref(false);
 const deleting = ref(false);
+const updating = ref(false);
+const lastUpdateError = ref("");
 const showSuccessModal = ref(false);
 const showErrorModal = ref(false);
 const showApproveConfirm = ref(false);
@@ -355,6 +391,7 @@ const errorMessage = ref("");
 const isCaseAnalyzer = computed(() => category.value === "case-analyzer");
 
 const isActionable = computed(() => {
+  if (suggestion.value?.pendingCourtDecision) return false;
   const status = suggestion.value?.moderationStatus;
   if (!status || status === "pending") return true;
   if (isCaseAnalyzer.value && status === "completed") return true;
@@ -450,6 +487,13 @@ const analyzerFields = computed(() => {
   return results;
 });
 
+const caseCitation = computed(
+  () =>
+    getAnalyzerFieldText("caseCitation", suggestion.value?.payload ?? {}) ||
+    suggestion.value?.caseCitation ||
+    "",
+);
+
 const formatFieldName = (key: string): string => {
   return key.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 };
@@ -472,16 +516,34 @@ const handleApprove = async () => {
   approving.value = true;
   try {
     const result = await approveSuggestion(category.value, suggestionId.value);
-    successMessage.value =
-      result.message || "Suggestion approved successfully!";
-    showSuccessModal.value = true;
+    await handleUpdated(result.message || "Suggestion approved successfully!");
   } catch (err: unknown) {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to approve suggestion";
     showErrorModal.value = true;
+    await refreshSuggestion();
   } finally {
     approving.value = false;
   }
+};
+
+const handleUpdated = async (message: string) => {
+  lastUpdateError.value = "";
+  successMessage.value = message;
+  showSuccessModal.value = true;
+  await refreshSuggestion();
+};
+
+const handleReturnedToReview = async (message: string) => {
+  lastUpdateError.value = "";
+  toast.add({ title: "Back in Review", description: message, color: "info" });
+  await refreshSuggestion();
+};
+
+const handleUpdateFailure = async (message: string) => {
+  updating.value = false;
+  lastUpdateError.value = message;
+  await refreshSuggestion();
 };
 
 const handleReject = async () => {
@@ -495,6 +557,7 @@ const handleReject = async () => {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to reject suggestion";
     showErrorModal.value = true;
+    await refreshSuggestion();
   } finally {
     rejecting.value = false;
   }
@@ -516,6 +579,7 @@ const handleDelete = async () => {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to delete analysis";
     showErrorModal.value = true;
+    await refreshSuggestion();
     deleting.value = false;
     return;
   }

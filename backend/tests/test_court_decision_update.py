@@ -1,0 +1,655 @@
+"""Tests for updating an existing court decision with a case analysis."""
+
+import asyncio
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from typing import Any, override
+from unittest.mock import patch
+
+import pytest
+import requests
+from fastapi import BackgroundTasks, HTTPException
+from fastapi.routing import APIRoute
+from sqlalchemy.exc import OperationalError
+
+from app.auth import require_editor_or_admin
+from app.routes.suggestions import (
+    compare_with_court_decision,
+    find_decisions_for_moderation,
+    get_suggestion_detail,
+    reconcile_court_decision,
+    router,
+    update_court_decision,
+)
+from app.schemas.suggestions import CourtDecisionUpdateRequest
+from app.services import moderation, suggestion_approval
+from app.services.court_decision_update import (
+    CourtDecisionAmbiguousError,
+    CourtDecisionChangedError,
+    CourtDecisionComparison,
+    CourtDecisionNotFoundError,
+    CourtDecisionNotWrittenError,
+    CourtDecisionUpdate,
+    FieldChange,
+)
+from app.services.database import Database
+from app.services.moderation import ModerationService, wake_nocodb
+from app.services.moderation_writer import MainDBWriter
+from app.services.nocodb import NocoDBService, WriteOutcomeUnknownError
+from app.services.suggestion_approval import StructuredDataError
+from app.services.suggestions import (
+    PendingDecisionUpdateError,
+    StaleReconciliationError,
+    SuggestionAlreadyModeratedError,
+    SuggestionNotFoundError,
+)
+
+MODERATOR = "editor@cold.global"
+COLD_ID = "CD-AUS-12"
+RECORD_ID = 1048
+VERSION = "2026-01-01 00:00:00+00:00"
+UNCONFIRMED = WriteOutcomeUnknownError("NocoDB did not confirm whether the change was saved")
+
+
+class FakeDecisionViews:
+    """Answers the CoLD ID lookups: the records an ID has, and the ID a record has now."""
+
+    def __init__(self) -> None:
+        self.record_ids = [RECORD_ID]
+        self.cold_id_now: str | None = COLD_ID
+        self.unavailable = False
+
+    def execute_query(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        if "record_id" in params:
+            assert params["record_id"] == RECORD_ID
+            if self.unavailable:
+                raise OperationalError(query, params, Exception("unavailable"))
+            return [{"cold_id": self.cold_id_now}]
+        return [{"id": record_id} for record_id in self.record_ids] if params["cold_id"] == COLD_ID else []
+
+
+@pytest.fixture(autouse=True)
+def views(monkeypatch: pytest.MonkeyPatch) -> FakeDecisionViews:
+    fake = FakeDecisionViews()
+
+    def execute_query(_: Database, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        return fake.execute_query(query, params)
+
+    monkeypatch.setattr(Database, "execute_query", execute_query)
+    return fake
+
+
+class FakeNocoDB:
+    """Holds one court decision and records what is sent to it."""
+
+    def __init__(self, **values: Any) -> None:
+        self.row: dict[str, Any] = {
+            "Id": RECORD_ID,
+            "UpdatedAt": VERSION,
+            "Case Citation": "Home Ice Cream v McNabb [2018] FCA 1033",
+            "Abstract": None,
+            "Court's Position": "Curated position.",
+            "Internal Notes": "AI Model: gpt-test",
+            "Jurisdictions": ["Australia"],
+            "Official Source (PDF)": [{"title": "original.pdf"}],
+            **values,
+        }
+        self.updates: list[tuple[int, dict[str, Any]]] = []
+        self.links: list[dict[str, Any]] = []
+        self.uploads: list[str] = []
+        self.jurisdiction_ids = [5]
+        self.read_error: Exception | None = None
+        self.text_error: Exception | None = None
+        self.link_error: Exception | None = None
+        self.upload_error: Exception | None = None
+
+    def get_row(self, table_id: str, record_id: str, fields: Sequence[str]) -> dict[str, Any]:
+        assert record_id == str(RECORD_ID)
+        if self.read_error:
+            raise self.read_error
+        return {field: self.row[field] for field in fields if field in self.row}
+
+    def update_row(self, table_id: str, record_id: int, data: dict[str, Any]) -> dict[str, Any]:
+        if self.text_error:
+            raise self.text_error
+        self.updates.append((record_id, data))
+        return {"Id": record_id}
+
+    def create_row(self, table_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError("an update must not create a record")
+
+    def list_jurisdictions(self, name: str) -> list[int]:
+        return self.jurisdiction_ids
+
+    def link_records(self, **kwargs: Any) -> None:
+        if self.link_error:
+            raise self.link_error
+        self.links.append(kwargs)
+
+    def upload_file(self, **kwargs: Any) -> None:
+        if self.upload_error:
+            raise self.upload_error
+        self.uploads.append(kwargs["filename"])
+
+
+class FakeSuggestions:
+    """Holds one case analysis and records the decision made on it."""
+
+    def __init__(self, decided: str | None = None) -> None:
+        self.decided = decided
+        self.stored: dict[str, Any] = {}
+        self.marked: dict[str, Any] | None = None
+        self.committed = False
+        self.abstract = "New abstract."
+        self.decision_date: str | None = None
+        self.locked: list[int] = []
+        self.fail_final_commit = False
+
+    @contextmanager
+    def lock_for_moderation(self, table: str, suggestion_id: int, *, resume_update: bool = False) -> Generator[str]:
+        if self.decided is not None:
+            raise SuggestionAlreadyModeratedError(self.decided)
+        if not resume_update and self.stored.get("pending_court_decision"):
+            raise PendingDecisionUpdateError
+        previous = self.stored
+        yield "locked-session"
+        if resume_update and self.fail_final_commit:
+            self.stored = previous
+            self.marked = None
+            raise RuntimeError("commit failed")
+        self.committed = True
+
+    def lock_court_decision(self, session: str, record_id: int) -> None:
+        assert self.committed
+        self.locked.append(record_id)
+
+    def get_suggestion_by_id(self, table: str, suggestion_id: int, *, session: Any = None) -> dict[str, Any] | None:
+        if suggestion_id != 1:
+            return None
+        return {
+            "id": 1,
+            "model": "gpt-test",
+            "data": {"file_name": "decision.pdf", "pdf_url": "https://blob.example/decision.pdf", **self.stored},
+            "submitted_data": {
+                "abstract": self.abstract,
+                "courts_position": "Generated position.",
+                "jurisdiction": "Australia",
+                "decision_date": self.decision_date,
+            },
+        }
+
+    def save_decision_data(self, session: Any, suggestion_id: int, data: dict[str, Any]) -> None:
+        assert session == "locked-session"
+        self.stored = data
+
+    def mark_status(self, table: str, suggestion_id: int, status: str, moderator: str, **kwargs: Any) -> None:
+        assert kwargs.pop("session") == "locked-session"
+        self.marked = {"status": status, "moderator": moderator, **kwargs}
+
+
+@pytest.fixture(autouse=True)
+def submitted_pdf_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    def download(url: str) -> bytes:
+        assert url == "https://blob.example/decision.pdf"
+        return b"%PDF"
+
+    monkeypatch.setattr(suggestion_approval, "download_blob_with_managed_identity", download)
+
+
+def _moderation(nocodb: FakeNocoDB, suggestions: FakeSuggestions | None = None) -> ModerationService:
+    return ModerationService(
+        suggestions or FakeSuggestions(),  # type: ignore[arg-type]
+        writer_factory=lambda: MainDBWriter.__new__(MainDBWriter),
+        nocodb_factory=lambda: nocodb,  # type: ignore[arg-type, return-value]
+    )
+
+
+def _version(nocodb: FakeNocoDB) -> str:
+    return _moderation(nocodb).compare_with_court_decision(1, COLD_ID).version
+
+
+class TestCompare:
+    def test_lists_only_fields_that_would_change(self) -> None:
+        nocodb = FakeNocoDB()
+
+        comparison = _moderation(nocodb).compare_with_court_decision(1, COLD_ID)
+
+        assert comparison.version == _version(nocodb)
+        nocodb.row["UpdatedAt"] = "later"
+        assert comparison.version != _version(nocodb)
+        assert comparison.changes == [
+            FieldChange("Abstract", None, "New abstract."),
+            FieldChange("Court's Position", "Curated position.", "Generated position."),
+        ]
+        assert nocodb.updates == []
+
+    def test_internal_notes_are_added_to(self) -> None:
+        nocodb = FakeNocoDB(**{"Internal Notes": "Checked by hand."})
+
+        changes = _moderation(nocodb).compare_with_court_decision(1, COLD_ID).changes
+
+        assert FieldChange("Internal Notes", "Checked by hand.", "Checked by hand.\n\nAI Model: gpt-test") in changes
+
+    def test_jurisdiction_and_pdf_are_offered_when_the_record_has_none(self) -> None:
+        nocodb = FakeNocoDB(**{"Jurisdictions": [], "Official Source (PDF)": None})
+
+        changes = _moderation(nocodb).compare_with_court_decision(1, COLD_ID).changes
+
+        assert FieldChange("Jurisdictions", None, "Australia") in changes
+        assert FieldChange("Official Source (PDF)", None, "decision.pdf") in changes
+
+    def test_refuses_a_record_read_incompletely(self) -> None:
+        nocodb = FakeNocoDB()
+        del nocodb.row["Abstract"]
+
+        with pytest.raises(RuntimeError, match="did not return Abstract"):
+            _moderation(nocodb).compare_with_court_decision(1, COLD_ID)
+
+    @pytest.mark.parametrize(
+        ("current", "submitted", "proposed"),
+        [
+            (None, "2018-07-17", "2018-07-17"),
+            (None, "17.07.2018", "2018-07-17"),
+            ("2018-07-16", "17.07.2018", "2018-07-17"),
+            ("2018-07-17", "17.07.2018", None),
+            ("2018-07-17 00:00:00+00:00", "2018-07-17", None),
+            (None, "2018", None),
+            (None, "July 2018", None),
+        ],
+    )
+    def test_judgment_date_is_offered_when_it_names_another_full_day(
+        self, current: str | None, submitted: str, proposed: str | None
+    ) -> None:
+        nocodb = FakeNocoDB(**{"Date": "20.08.2018", "Date of Judgment": current})
+        suggestions = FakeSuggestions()
+        suggestions.decision_date = submitted
+
+        changes = _moderation(nocodb, suggestions).compare_with_court_decision(1, COLD_ID).changes
+
+        expected = [] if proposed is None else [FieldChange("Date of Judgment", current, proposed)]
+        assert [change for change in changes if "Date" in change.field] == expected
+
+    @pytest.mark.parametrize(
+        ("current", "submitted", "proposed"),
+        [
+            (None, "2018-07-17", "17.07.2018"),
+            ("", "2018", "2018"),
+            ("16.07.2018", "2018-07-17", None),
+            ("2018", "2018-07-17", None),
+        ],
+    )
+    def test_general_date_is_offered_only_when_the_record_has_none(
+        self, current: str | None, submitted: str, proposed: str | None
+    ) -> None:
+        nocodb = FakeNocoDB(**{"Date": current, "Date of Judgment": "2018-07-17"})
+        suggestions = FakeSuggestions()
+        suggestions.decision_date = submitted
+
+        changes = _moderation(nocodb, suggestions).compare_with_court_decision(1, COLD_ID).changes
+
+        expected = [] if proposed is None else [FieldChange("Date", None, proposed)]
+        assert [change for change in changes if "Date" in change.field] == expected
+
+    def test_refuses_a_cold_id_shared_by_several_records(self, views: FakeDecisionViews) -> None:
+        views.record_ids = [RECORD_ID, 2000]
+
+        with pytest.raises(CourtDecisionAmbiguousError, match=COLD_ID):
+            _moderation(FakeNocoDB()).compare_with_court_decision(1, COLD_ID)
+
+    def test_unknown_court_decision(self) -> None:
+        with pytest.raises(CourtDecisionNotFoundError):
+            _moderation(FakeNocoDB()).compare_with_court_decision(1, "CD-AUS-999")
+
+    def test_unknown_suggestion(self) -> None:
+        with pytest.raises(SuggestionNotFoundError):
+            _moderation(FakeNocoDB()).compare_with_court_decision(404, COLD_ID)
+
+
+class TestUpdate:
+    def test_writes_only_the_chosen_fields_and_approves(self) -> None:
+        nocodb = FakeNocoDB()
+        suggestions = FakeSuggestions()
+
+        _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Abstract"], _version(nocodb), MODERATOR)
+
+        assert suggestions.locked == [RECORD_ID]
+        assert nocodb.updates == [(RECORD_ID, {"Abstract": "New abstract."})]
+        assert (nocodb.links, nocodb.uploads) == ([], [])
+        assert suggestions.marked == {
+            "status": "approved",
+            "moderator": MODERATOR,
+            "note": f"Updated existing court decision {COLD_ID}: Abstract",
+            "merged_id": RECORD_ID,
+        }
+        assert suggestions.committed
+
+    def test_keeps_the_values_it_replaces(self) -> None:
+        suggestions = FakeSuggestions()
+
+        nocodb = FakeNocoDB()
+        _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Court's Position"], _version(nocodb), MODERATOR)
+
+        assert "pending_court_decision" not in suggestions.stored
+        assert suggestions.stored["updated_court_decision"] == {
+            "cold_id": COLD_ID,
+            "previous_values": {"Court's Position": "Curated position."},
+            "failed_fields": [],
+        }
+
+    def test_changed_submission_cannot_publish_unreviewed_text(self) -> None:
+        nocodb = FakeNocoDB()
+        suggestions = FakeSuggestions()
+        service = _moderation(nocodb, suggestions)
+        version = service.compare_with_court_decision(1, COLD_ID).version
+        suggestions.abstract = "Edited after comparison"
+        with pytest.raises(CourtDecisionChangedError):
+            service.update_court_decision(1, COLD_ID, ["Abstract"], version, MODERATOR)
+        assert not nocodb.updates
+        assert not suggestions.stored
+
+    def test_rechecks_after_taking_target_lock(self) -> None:
+        nocodb = FakeNocoDB()
+
+        class ConcurrentEdit(FakeSuggestions):
+            @override
+            def lock_court_decision(self, session: str, record_id: int) -> None:
+                super().lock_court_decision(session, record_id)
+                nocodb.row["Abstract"] = "Saved by another moderator"
+
+        suggestions = ConcurrentEdit()
+        with pytest.raises(CourtDecisionChangedError):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Abstract"], _version(nocodb), MODERATOR)
+        assert not nocodb.updates
+        assert "pending_court_decision" not in suggestions.stored
+
+    @pytest.mark.parametrize("verified", [[], ["Court's Position"]])
+    def test_reconciles_interrupted_commit_without_replaying(self, verified: list[str]) -> None:
+        nocodb = FakeNocoDB()
+        suggestions = FakeSuggestions()
+        suggestions.fail_final_commit = True
+        service = _moderation(nocodb, suggestions)
+        version = _version(nocodb)
+        with pytest.raises(RuntimeError, match="commit failed"):
+            service.update_court_decision(1, COLD_ID, ["Court's Position"], version, MODERATOR)
+        pending = suggestions.stored["pending_court_decision"]
+        assert pending["changes"][0]["current"] == "Curated position."
+        suggestions.fail_final_commit = False
+        with pytest.raises(PendingDecisionUpdateError):
+            service.update_court_decision(1, COLD_ID, ["Court's Position"], version, MODERATOR)
+        with pytest.raises(StaleReconciliationError):
+            service.reconcile_court_decision(1, "stale", verified, MODERATOR)
+        with pytest.raises(StaleReconciliationError):
+            service.reconcile_court_decision(1, pending["operation_id"], ["Abstract"], MODERATOR)
+        service.reconcile_court_decision(1, pending["operation_id"], verified, MODERATOR)
+        assert len(nocodb.updates) == 1
+        assert "pending_court_decision" not in suggestions.stored
+        assert suggestions.stored["reconciled_court_decisions"][0]["saved_fields"] == verified
+        assert bool(suggestions.marked) == bool(verified)
+
+    def test_adds_missing_jurisdiction_and_pdf(self) -> None:
+        nocodb = FakeNocoDB(**{"Jurisdictions": [], "Official Source (PDF)": None})
+
+        update = _moderation(nocodb).update_court_decision(
+            1, COLD_ID, ["Jurisdictions", "Official Source (PDF)"], _version(nocodb), MODERATOR
+        )
+
+        assert update.failed_fields == []
+        assert nocodb.updates == []
+        assert nocodb.links[0]["record_id"] == RECORD_ID
+        assert nocodb.links[0]["linked_record_ids"] == [5]
+        assert nocodb.uploads == ["decision.pdf"]
+
+    def test_reports_what_could_not_be_added(self) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        nocodb.jurisdiction_ids = []
+        suggestions = FakeSuggestions()
+
+        update = _moderation(nocodb, suggestions).update_court_decision(
+            1, COLD_ID, ["Abstract", "Jurisdictions"], _version(nocodb), MODERATOR
+        )
+
+        assert update.updated_fields == ["Abstract"]
+        assert update.failed_fields == ["Jurisdictions"]
+        assert suggestions.committed
+
+    def test_records_no_decision_when_nothing_was_written(self) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        nocodb.jurisdiction_ids = []
+        suggestions = FakeSuggestions()
+
+        with pytest.raises(CourtDecisionNotWrittenError, match="could not be added: Jurisdictions"):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR)
+
+        assert suggestions.marked is None
+        assert "pending_court_decision" not in suggestions.stored
+
+    def test_a_refused_write_can_be_retried(self) -> None:
+        nocodb = FakeNocoDB()
+        suggestions = FakeSuggestions()
+        service = _moderation(nocodb, suggestions)
+        version = _version(nocodb)
+        nocodb.text_error = requests.HTTPError("422")
+
+        with pytest.raises(requests.HTTPError):
+            service.update_court_decision(1, COLD_ID, ["Abstract"], version, MODERATOR)
+        assert "pending_court_decision" not in suggestions.stored
+
+        nocodb.text_error = None
+        assert service.update_court_decision(1, COLD_ID, ["Abstract"], version, MODERATOR).updated_fields == ["Abstract"]
+
+    def test_a_failed_second_read_can_be_retried(self) -> None:
+        nocodb = FakeNocoDB()
+
+        class UnreadableAfterLock(FakeSuggestions):
+            @override
+            def lock_court_decision(self, session: str, record_id: int) -> None:
+                super().lock_court_decision(session, record_id)
+                nocodb.read_error = requests.ReadTimeout("no answer")
+
+        suggestions = UnreadableAfterLock()
+        with pytest.raises(requests.ReadTimeout):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, ["Abstract"], _version(nocodb), MODERATOR)
+
+        assert nocodb.updates == []
+        assert "pending_court_decision" not in suggestions.stored
+
+    @pytest.mark.parametrize(
+        ("unconfirmed", "field"),
+        [("text_error", "Abstract"), ("link_error", "Jurisdictions"), ("upload_error", "Official Source (PDF)")],
+    )
+    def test_an_unconfirmed_write_waits_for_a_moderator(self, unconfirmed: str, field: str) -> None:
+        nocodb = FakeNocoDB(**{"Jurisdictions": [], "Official Source (PDF)": None})
+        setattr(nocodb, unconfirmed, UNCONFIRMED)
+        suggestions = FakeSuggestions()
+
+        with pytest.raises(WriteOutcomeUnknownError):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, [field], _version(nocodb), MODERATOR)
+
+        assert suggestions.marked is None
+        assert [change["field"] for change in suggestions.stored["pending_court_decision"]["changes"]] == [field]
+
+    def test_reports_the_cold_id_a_new_jurisdiction_gives(self, views: FakeDecisionViews) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        suggestions = FakeSuggestions()
+        views.cold_id_now = "CD-CHE-12"
+
+        update = _moderation(nocodb, suggestions).update_court_decision(
+            1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR
+        )
+
+        assert update.cold_id == "CD-CHE-12"
+        assert suggestions.stored["updated_court_decision"]["cold_id"] == "CD-CHE-12"
+        assert suggestions.marked is not None
+        assert suggestions.marked["note"] == "Updated existing court decision CD-CHE-12: Jurisdictions"
+
+    def test_a_reconciled_jurisdiction_records_the_new_cold_id(self, views: FakeDecisionViews) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        nocodb.link_error = UNCONFIRMED
+        suggestions = FakeSuggestions()
+        service = _moderation(nocodb, suggestions)
+        with pytest.raises(WriteOutcomeUnknownError):
+            service.update_court_decision(1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR)
+        views.cold_id_now = "CD-CHE-12"
+
+        operation_id = suggestions.stored["pending_court_decision"]["operation_id"]
+        service.reconcile_court_decision(1, operation_id, ["Jurisdictions"], MODERATOR)
+
+        assert suggestions.stored["updated_court_decision"]["cold_id"] == "CD-CHE-12"
+
+    def test_a_saved_update_survives_an_unreadable_cold_id(self, views: FakeDecisionViews) -> None:
+        nocodb = FakeNocoDB(Jurisdictions=[])
+        suggestions = FakeSuggestions()
+        views.unavailable = True
+
+        update = _moderation(nocodb, suggestions).update_court_decision(
+            1, COLD_ID, ["Jurisdictions"], _version(nocodb), MODERATOR
+        )
+
+        assert update.cold_id == COLD_ID
+        assert suggestions.marked is not None
+
+    @pytest.mark.parametrize(
+        ("fields", "version"),
+        [(["Abstract"], "2025-12-31 00:00:00+00:00"), (["Abstract", "Case Rank"], VERSION)],
+        ids=["record changed since comparison", "field the analysis would not change"],
+    )
+    def test_refuses_what_the_moderator_did_not_compare(self, fields: list[str], version: str) -> None:
+        nocodb = FakeNocoDB()
+        suggestions = FakeSuggestions()
+
+        original = _version(nocodb) if version == VERSION else version
+        with pytest.raises(CourtDecisionChangedError):
+            _moderation(nocodb, suggestions).update_court_decision(1, COLD_ID, fields, original, MODERATOR)
+
+        assert nocodb.updates == []
+        assert not suggestions.committed
+
+    def test_refuses_a_decided_suggestion(self) -> None:
+        nocodb = FakeNocoDB()
+
+        with pytest.raises(SuggestionAlreadyModeratedError):
+            _moderation(nocodb, FakeSuggestions(decided="approved")).update_court_decision(
+                1, COLD_ID, ["Abstract"], VERSION, MODERATOR
+            )
+
+        assert nocodb.updates == []
+
+
+class TestOpeningAnAnalysis:
+    @pytest.mark.parametrize(
+        ("category", "status", "wakes"),
+        [
+            ("case-analyzer", None, True),
+            ("case-analyzer", "completed", True),
+            ("case-analyzer", "approved", False),
+            ("literature", None, False),
+        ],
+    )
+    def test_starts_nocodb_when_it_may_be_moderated(self, category: str, status: str | None, wakes: bool) -> None:
+        class Suggestions:
+            def get_suggestion_by_id(self, table: str, suggestion_id: int, **kwargs: Any) -> dict[str, Any]:
+                return {"id": suggestion_id, "payload": {}, "moderation_status": status, "case_citation": "Citation"}
+
+        background = BackgroundTasks()
+        user = {**EDITOR, "https://cold.global/roles": ["editor"]}
+
+        detail = asyncio.run(get_suggestion_detail(category, 1, background, user, Suggestions()))  # type: ignore[arg-type]
+
+        assert detail.model_dump(by_alias=True)["caseCitation"] == "Citation"
+        assert [task.func for task in background.tasks] == ([wake_nocodb] if wakes else [])
+
+    @pytest.mark.parametrize("error", [requests.ConnectionError("unavailable"), ValueError("not configured")])
+    def test_an_unavailable_nocodb_is_ignored(self, error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
+        def unavailable() -> NocoDBService:
+            raise error
+
+        monkeypatch.setattr(moderation, "nocodb_from_config", unavailable)
+
+        wake_nocodb()
+
+
+class FakeModeration:
+    def __init__(self, error: Exception | None = None, failed_fields: list[str] | None = None) -> None:
+        self.error = error
+        self.failed_fields = failed_fields or []
+
+    def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
+        if self.error:
+            raise self.error
+        return CourtDecisionComparison(RECORD_ID, cold_id, "Citation", VERSION, [FieldChange("Abstract", None, "New")])
+
+    def update_court_decision(self, suggestion_id: int, cold_id: str, *args: Any) -> CourtDecisionUpdate:
+        if self.error:
+            raise self.error
+        return CourtDecisionUpdate(RECORD_ID, cold_id, ["Abstract"], {"Abstract": None}, self.failed_fields)
+
+
+EDITOR = {"https://cold.global/email": MODERATOR}
+
+
+def _call_compare(moderation: FakeModeration) -> Any:
+    return compare_with_court_decision(1, COLD_ID, EDITOR, moderation)  # type: ignore[arg-type]
+
+
+def _call_update(moderation: FakeModeration) -> Any:
+    body = CourtDecisionUpdateRequest(fields=["Abstract"], version=VERSION)
+    return update_court_decision(1, COLD_ID, body, EDITOR, moderation)  # type: ignore[arg-type]
+
+
+class TestRoutes:
+    def test_live_search_pages_by_title_and_citation(self) -> None:
+        row = {"cold_id": COLD_ID, "case_title": "Ice Cream", "case_citation": None, "date": "2018", "total": 6}
+        with patch.object(Database, "execute_query", return_value=[row]) as query:
+            matches = find_decisions_for_moderation(" Ice Cream ", 2, 5, EDITOR)
+        sql, params = query.call_args.args
+        assert "data_views.rel_court_decisions" in sql
+        assert "case_title, case_citation" in sql
+        assert params == {"query": "Ice Cream", "offset": 5, "limit": 5}
+        assert matches.total_matches == 6
+        assert matches.results[0].cold_id == COLD_ID
+
+    @pytest.mark.parametrize("call", [_call_compare, _call_update])
+    @pytest.mark.parametrize(
+        ("error", "status_code"),
+        [
+            (SuggestionNotFoundError("missing"), 404),
+            (CourtDecisionNotFoundError(COLD_ID), 404),
+            (SuggestionAlreadyModeratedError("approved"), 409),
+            (StaleReconciliationError(), 409),
+            (CourtDecisionChangedError(COLD_ID), 409),
+            (CourtDecisionAmbiguousError(COLD_ID), 409),
+            (CourtDecisionNotWrittenError(COLD_ID, ["Jurisdictions"]), 502),
+            (UNCONFIRMED, 502),
+            (StructuredDataError("theme"), 422),
+            (RuntimeError("boom"), 500),
+        ],
+    )
+    def test_errors_map_to_status_codes(
+        self, call: Callable[[FakeModeration], Any], error: Exception, status_code: int
+    ) -> None:
+        with pytest.raises(HTTPException) as exc:
+            call(FakeModeration(error))
+        assert exc.value.status_code == status_code
+
+    def test_comparison_is_serialized_in_camel_case(self) -> None:
+        assert _call_compare(FakeModeration()).model_dump(by_alias=True) == {
+            "coldId": COLD_ID,
+            "caseCitation": "Citation",
+            "version": VERSION,
+            "changes": [{"field": "Abstract", "current": None, "proposed": "New"}],
+        }
+
+    def test_partial_update_names_what_is_missing(self) -> None:
+        result = _call_update(FakeModeration(failed_fields=["Official Source (PDF)"]))
+
+        assert result.status == "partial"
+        assert "Official Source (PDF)" in result.message
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [compare_with_court_decision, update_court_decision, find_decisions_for_moderation, reconcile_court_decision],
+    )
+    def test_requires_a_moderator(self, endpoint: Callable[..., Any]) -> None:
+        route = next(r for r in router.routes if isinstance(r, APIRoute) and r.endpoint is endpoint)
+
+        assert require_editor_or_admin in [dependency.call for dependency in route.dependant.dependencies]

@@ -2,7 +2,8 @@
 
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from typing import Any
+from inspect import iscoroutinefunction
+from typing import Any, override
 
 import pytest
 import sqlalchemy as sa
@@ -10,7 +11,8 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.routes.suggestions import approve_suggestion, reject_suggestion
+from app.routes.case_analyzer import submit_for_approval
+from app.routes.suggestions import approve_suggestion, delete_suggestion, reject_suggestion
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
@@ -19,7 +21,9 @@ from app.services.moderation import (
     category_for_slug,
 )
 from app.services.moderation_writer import MainDBWriter
+from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.suggestions import (
+    PendingDecisionUpdateError,
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
     SuggestionService,
@@ -119,6 +123,37 @@ def _moderation(service: SuggestionService, nocodb: FakeNocoDB) -> ModerationSer
 
 
 class TestCaseAnalyzerDecisions:
+    def test_interrupted_update_preserves_status_and_blocks_decisions(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table]
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status="completed")
+        suggestions = _service_with(table)
+        with suggestions.lock_for_moderation("case_analyzer", 1) as session:
+            suggestions.save_decision_data(session, 1, {"pending_court_decision": {"operation_id": "test"}})
+        assert _row(engine, table)["moderation_status"] == "completed"
+        service = _moderation(suggestions, FakeNocoDB())
+        with pytest.raises(PendingDecisionUpdateError):
+            service.approve(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(PendingDecisionUpdateError):
+            service.reject(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(PendingDecisionUpdateError):
+            suggestions.delete_case_analyzer(1)
+        with pytest.raises(PendingDecisionUpdateError):
+            suggestions.set_submitted_data(1, {"abstract": "late edit"})
+        assert _row(engine, table)["data"]["pending_court_decision"]["operation_id"] == "test"
+
+    def test_a_decided_draft_cannot_be_submitted_again(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table, moderation_status="approved")
+
+        with pytest.raises(SuggestionAlreadyModeratedError, match="already approved"):
+            _service_with(table).set_submitted_data(1, {"abstract": "late edit"})
+
+    @pytest.mark.parametrize("endpoint", [submit_for_approval, delete_suggestion])
+    def test_waiting_for_an_update_does_not_block_other_requests(self, endpoint: Callable[..., Any]) -> None:
+        assert not iscoroutinefunction(endpoint)
+
     def test_approve_creates_record_and_marks_approved(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)
@@ -134,6 +169,18 @@ class TestCaseAnalyzerDecisions:
         assert row["data"]["moderated_by"] == MODERATOR
         assert row["data"]["merged_record_id"] == 77
         assert row["data"]["moderation_note"] == CASE_ANALYZER_APPROVAL_NOTE
+
+    def test_an_unconfirmed_link_does_not_undo_the_approval(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        class UnconfirmedLink(FakeNocoDB):
+            @override
+            def link_records(self, **kwargs: Any) -> None:
+                raise WriteOutcomeUnknownError("no answer")
+
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table)
+
+        assert _moderation(_service_with(table), UnconfirmedLink()).approve(CASE_ANALYZER, 1, MODERATOR) == 77
+        assert _row(engine, table)["moderation_status"] == "approved"
 
     def test_legacy_payload_is_normalized_inside_the_decision(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table

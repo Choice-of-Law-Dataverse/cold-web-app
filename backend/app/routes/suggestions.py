@@ -3,19 +3,30 @@ from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.auth import extract_user_identity, has_editor_access, require_editor_or_admin, require_user, verify_frontend_request
 from app.schemas.responses import ModerationSummaryItem, PendingSuggestionItem, StatusMessage, SuggestionDetailItem
 from app.schemas.suggestions import (
+    CourtDecisionComparisonResponse,
+    CourtDecisionMatches,
     CourtDecisionSuggestion,
+    CourtDecisionUpdateRequest,
     DomesticInstrumentSuggestion,
     InternationalInstrumentSuggestion,
     LiteratureSuggestion,
+    ReconcileCourtDecisionRequest,
     RegionalInstrumentSuggestion,
     SuggestionPayload,
     SuggestionResponse,
+)
+from app.services.court_decision_update import (
+    CourtDecisionAmbiguousError,
+    CourtDecisionChangedError,
+    CourtDecisionNotFoundError,
+    CourtDecisionNotWrittenError,
+    search_court_decisions,
 )
 from app.services.email_notifications import send_new_suggestion_notification
 from app.services.moderation import (
@@ -25,8 +36,18 @@ from app.services.moderation import (
     ModerationService,
     UnknownCategoryError,
     category_for_slug,
+    wake_nocodb,
 )
-from app.services.suggestions import SuggestionAlreadyModeratedError, SuggestionNotFoundError, SuggestionService
+from app.services.nocodb import WriteOutcomeUnknownError
+from app.services.suggestion_approval import StructuredDataError
+from app.services.suggestions import (
+    TERMINAL_STATUSES,
+    PendingDecisionUpdateError,
+    StaleReconciliationError,
+    SuggestionAlreadyModeratedError,
+    SuggestionNotFoundError,
+    SuggestionService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -165,13 +186,29 @@ def _category_or_404(slug: str) -> ModerationCategory:
 
 @contextmanager
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
-    """Map a moderation decision's failures to 404 (missing), 409 (already decided) or 500."""
+    """Map a moderation decision's failures to 404 (missing), 409 (already decided, record changed or
+    CoLD ID shared), 422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did
+    not confirm the change) or 500."""
     try:
         yield
     except SuggestionNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found") from e
-    except SuggestionAlreadyModeratedError as e:
+    except (SuggestionAlreadyModeratedError, PendingDecisionUpdateError, StaleReconciliationError) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    except CourtDecisionNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No court decision found for {e}") from e
+    except CourtDecisionChangedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{e} or the analysis has changed. Compare them again before updating.",
+        ) from e
+    except CourtDecisionAmbiguousError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Correct them in NocoDB first.") from e
+    except (CourtDecisionNotWrittenError, WriteOutcomeUnknownError) as e:
+        logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"{e}.") from e
+    except StructuredDataError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"{e}. It cannot be published.") from e
     except Exception as e:
         logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
         raise HTTPException(
@@ -258,12 +295,14 @@ async def list_pending_suggestions(
     summary="Get specific suggestion details",
     description=(
         "Authenticated users can retrieve details for their own submissions. "
-        "Editors and admins can access any suggestion for moderation."
+        "Editors and admins can access any suggestion for moderation. "
+        "Opening an undecided case analysis also starts NocoDB, which its moderation needs."
     ),
 )
 async def get_suggestion_detail(
     category: str,
     suggestion_id: int,
+    background_tasks: BackgroundTasks,
     user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> SuggestionDetailItem:
@@ -293,6 +332,9 @@ async def get_suggestion_detail(
             )
         if not is_moderator:
             item.pop("token_sub", None)
+        if table == CASE_ANALYZER.table and item.get("moderation_status") not in TERMINAL_STATUSES:
+            item["pending_court_decision"] = (item.get("data") or {}).get("pending_court_decision")
+            background_tasks.add_task(wake_nocodb)
         return SuggestionDetailItem(**item)
     except HTTPException:
         raise
@@ -328,6 +370,82 @@ def approve_suggestion(
     return StatusMessage(status="success", message="Suggestion approved successfully")
 
 
+@router.get("/case-analyzer/court-decisions/search", summary="Find live court decisions by title, citation, or CoLD ID")
+def find_decisions_for_moderation(
+    query: str = Query(min_length=1),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=5, ge=1, le=100),
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+) -> CourtDecisionMatches:
+    return CourtDecisionMatches.model_validate(search_court_decisions(query, page, page_size))
+
+
+@router.post("/case-analyzer/{suggestion_id}/reconcile", summary="Record the verified outcome of an interrupted update")
+def reconcile_court_decision(
+    suggestion_id: int,
+    body: ReconcileCourtDecisionRequest,
+    user: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> StatusMessage:
+    with _decision_errors("reconcile", CASE_ANALYZER.slug, suggestion_id):
+        moderation.reconcile_court_decision(
+            suggestion_id, body.operation_id, body.saved_fields, extract_user_identity(user) or "unknown"
+        )
+    if not body.saved_fields:
+        return StatusMessage(status="pending", message="No fields were saved. The analysis is ready for review again.")
+    return StatusMessage(status="success", message="Verified changes recorded. The analysis is approved.")
+
+
+@router.get(
+    "/case-analyzer/{suggestion_id}/court-decisions/{cold_id}",
+    summary="Compare a case analysis with an existing court decision",
+    description=(
+        "Returns the fields in which a case analysis differs from an existing court decision, with the current "
+        "and the proposed value of each. Changes nothing. Returns 404 when the suggestion or the court decision "
+        "does not exist. Requires editor or admin role."
+    ),
+)
+def compare_with_court_decision(
+    suggestion_id: int,
+    cold_id: str,
+    _: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> CourtDecisionComparisonResponse:
+    with _decision_errors("compare", CASE_ANALYZER.slug, suggestion_id):
+        comparison = moderation.compare_with_court_decision(suggestion_id, cold_id)
+    return CourtDecisionComparisonResponse.model_validate(comparison)
+
+
+@router.patch(
+    "/case-analyzer/{suggestion_id}/court-decisions/{cold_id}",
+    summary="Update an existing court decision from a case analysis",
+    description=(
+        "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, "
+        "and marks the suggestion as approved. Other fields of the court decision stay unchanged. "
+        "Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was "
+        "already approved or rejected, the court decision changed since it was compared or several court "
+        "decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. "
+        "Requires editor or admin role."
+    ),
+)
+def update_court_decision(
+    suggestion_id: int,
+    cold_id: str,
+    body: CourtDecisionUpdateRequest,
+    user: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> StatusMessage:
+    moderator_email = extract_user_identity(user) or "unknown"
+    with _decision_errors("update a court decision from", CASE_ANALYZER.slug, suggestion_id):
+        update = moderation.update_court_decision(suggestion_id, cold_id, body.fields, body.version, moderator_email)
+    if update.failed_fields:
+        return StatusMessage(
+            status="partial",
+            message=f"{update.cold_id} was updated, but these could not be added: {', '.join(update.failed_fields)}. Add them in NocoDB.",
+        )
+    return StatusMessage(status="success", message=f"{update.cold_id} was updated successfully")
+
+
 @router.post(
     "/{category}/{suggestion_id}/reject",
     summary="Reject a suggestion",
@@ -355,7 +473,7 @@ def reject_suggestion(
     summary="Delete a suggestion",
     description="Permanently remove a suggestion. Only supported for the `case-analyzer` category. Requires editor or admin role.",
 )
-async def delete_suggestion(
+def delete_suggestion(
     category: str,
     suggestion_id: int,
     _: dict[str, Any] = Depends(require_editor_or_admin),
@@ -379,6 +497,8 @@ async def delete_suggestion(
 
     except HTTPException:
         raise
+    except PendingDecisionUpdateError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         logger.exception("Failed to delete suggestion id=%d", suggestion_id)
         raise HTTPException(
