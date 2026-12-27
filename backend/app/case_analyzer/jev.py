@@ -28,6 +28,9 @@ MAX_CHOICE_OPTIONS = 255
 
 _SYSTEM_ONE_PATH = "/v1/systemone"
 _TIMEOUT_SECONDS = 10.0
+_TOTAL_TIMEOUT_SECONDS = 12.0
+"""Limit for all attempts together: the OpenAI fallback answers sooner than three slow attempts would."""
+_MAX_ERROR_CHARS = 300
 _MAX_ATTEMPTS = 3
 _RETRY_STATUSES = frozenset({429, 502, 503, 529})
 _BACKOFF_BASE_SECONDS = 0.5
@@ -107,20 +110,37 @@ async def ask_jev(
     body = {"state": state, "model": config.JEV_MODEL, "questions": dict(questions)}
     with logfire.span("jev", step=step) as span:
         try:
-            response = await _post_with_retries(client, body)
+            async with asyncio.timeout(_TOTAL_TIMEOUT_SECONDS):
+                response = await _post_with_retries(client, body)
             response.raise_for_status()
             result = SystemOneResponse.model_validate_json(response.content)
             span.set_attributes(_usage_attributes(result))
             return result
         except httpx2.HTTPStatusError as e:
-            logger.warning("Jev %s request failed, falling back to OpenAI: %s %s", step, e, e.response.text[:4000])
+            logger.warning(
+                "Jev %s request failed, falling back to OpenAI: HTTP %d %s",
+                step,
+                e.response.status_code,
+                _error_message(e.response),
+            )
             return None
-        except (httpx2.HTTPError, ValidationError) as e:
-            logger.warning("Jev %s request failed, falling back to OpenAI: %s", step, e)
+        except (httpx2.HTTPError, ValidationError, TimeoutError) as e:
+            logger.warning("Jev %s request failed, falling back to OpenAI: %s: %s", step, type(e).__name__, e)
             return None
         except Exception as e:
             logger.warning("Jev %s request raised %s, falling back to OpenAI: %s", step, type(e).__name__, e, exc_info=True)
             return None
+
+
+def _error_message(response: httpx2.Response) -> str:
+    """The error's own message, shortened; the rest of the body can repeat the decision text that was sent."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    error = body.get("error", body.get("detail")) if isinstance(body, dict) else None
+    message = error.get("message") if isinstance(error, dict) else error
+    return message[:_MAX_ERROR_CHARS] if isinstance(message, str) else ""
 
 
 async def _post_with_retries(client: httpx2.AsyncClient, body: dict[str, Any]) -> httpx2.Response:
@@ -159,12 +179,8 @@ def _usage_attributes(response: SystemOneResponse) -> dict[str, Any]:
 
 
 def jev_reasoning(model: str, detail: str) -> str:
-    """Reasoning text for an answer Jev gave; answered_by_jev recognises it."""
+    """Reasoning text for an answer Jev gave, recognisable by JEV_REASONING_PREFIX."""
     return f"{JEV_REASONING_PREFIX} ({model}): {detail}"
-
-
-def answered_by_jev(reasoning: str) -> bool:
-    return reasoning.startswith(JEV_REASONING_PREFIX)
 
 
 def confident_choice(response: SystemOneResponse, name: str) -> ChoiceAnswer | None:

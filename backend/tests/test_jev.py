@@ -1,6 +1,8 @@
 """Tests for the Jev-first classification steps and their OpenAI fallback."""
 
+import asyncio
 import json
+import time
 from collections.abc import Callable
 from typing import Any, get_args
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -361,3 +363,33 @@ async def test_ask_jev_does_not_retry_a_rejected_request(use_jev: InstallJev) ->
 )
 def test_backoff_honours_retry_after_up_to_a_cap(retry_after: str | None, ceiling: float) -> None:
     assert jev._backoff_seconds(0, retry_after) <= ceiling
+
+
+@pytest.mark.asyncio
+async def test_ask_jev_limits_all_attempts_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow(_client: httpx2.AsyncClient, _body: dict[str, Any]) -> httpx2.Response:
+        await asyncio.sleep(5)
+        return httpx2.Response(200)
+
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(jev, "_TOTAL_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(jev, "_post_with_retries", slow)
+
+    started = time.monotonic()
+    assert await jev.ask_jev("step", "text", {"q": jev.noul_question("?")}) is None
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"error": {"message": "Input too long", "metadata": {"input": DECISION_TEXT}}}, "Input too long"),
+        ({"detail": "busy"}, "busy"),
+        ({"detail": [{"input": DECISION_TEXT}]}, ""),
+        ({"error": {"message": "x" * 5000}}, "x" * 300),
+        ([DECISION_TEXT], ""),
+    ],
+)
+def test_logged_error_message_leaves_out_the_decision_text(body: Any, expected: str) -> None:
+    assert jev._error_message(httpx2.Response(400, json=body)) == expected
+    assert jev._error_message(httpx2.Response(502, text="<html>Bad gateway</html>")) == ""
