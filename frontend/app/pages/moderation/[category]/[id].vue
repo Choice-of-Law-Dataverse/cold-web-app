@@ -347,7 +347,7 @@ import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
 import {
   extractStringFromPayload,
-  getAnalyzerFieldText,
+  getCitationSearchText,
 } from "@/utils/analyzerPayloadParser";
 import {
   getBasePathForCollection,
@@ -513,7 +513,7 @@ const analyzerFields = computed(() => {
 
 const caseCitation = computed(
   () =>
-    getAnalyzerFieldText("caseCitation", suggestion.value?.payload ?? {}) ||
+    getCitationSearchText(suggestion.value?.payload ?? {}) ||
     suggestion.value?.caseCitation ||
     "",
 );

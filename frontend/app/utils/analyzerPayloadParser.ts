@@ -221,6 +221,26 @@ export function getAnalyzerFieldText(
   return text ?? "";
 }
 
+/**
+ * Returns the text that finds an analysis among the existing court decisions:
+ * the bare identifier the analyzer extracted, since the full citation adds the
+ * court, date or parties in a form the stored record may not have. Falls back
+ * to the citation when the submitter replaced the identifier in it.
+ */
+export function getCitationSearchText(
+  payload: Record<string, unknown>,
+): string {
+  const citation = getAnalyzerFieldText("caseCitation", payload);
+  const results =
+    extractAnalysisResultsFromPayload(payload) ??
+    parseRawAnalyzerSnapshot(getSnapshotSource(payload))?.analysisResults;
+  const stored = results?.case_citation?.identifier;
+  const identifier = typeof stored === "string" ? stored.trim() : "";
+  return /\d/.test(identifier) && citation.includes(identifier)
+    ? identifier
+    : citation;
+}
+
 export function buildCaseAnalyzerPayload(
   editedPayload: EditedAnalysisValues,
   jurisdictionInfo: JurisdictionInfo | null,

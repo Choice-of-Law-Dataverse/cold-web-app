@@ -248,6 +248,21 @@ describe("case analysis moderation page", () => {
     expect(link.attributes("target")).toBe("_blank");
   });
 
+  it("searches by the identifier within the submitted citation", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: {
+        case_citation: "Bundesgericht, BGE 140 III 473, 28.10.2014",
+        raw_data: JSON.stringify({
+          analysisResults: { case_citation: { identifier: "BGE 140 III 473" } },
+        }),
+      },
+    });
+    await mountPage();
+
+    expect(api.findCourtDecisions).toHaveBeenCalledWith("BGE 140 III 473", 1);
+  });
+
   it("searches by the row's citation when the submission has none", async () => {
     api.getSuggestionDetail.mockResolvedValue({
       ...ANALYSIS,
