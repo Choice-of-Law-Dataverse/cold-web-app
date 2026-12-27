@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
+from app.case_analyzer.steps import AnalysisStep, persisted_key
+from app.case_analyzer.utils.legal_system import requires_common_law_steps
+from app.case_analyzer.validation import is_placeholder_text
 from app.services.azure_storage import download_blob_with_managed_identity
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import (
@@ -38,6 +41,64 @@ DECISION_DATE_KEYS = (
     "date_of_judgment",
     "date",
 )
+
+ANALYZER_STEP_FIELDS: dict[str, tuple[AnalysisStep, str, str]] = {
+    "case_citation": (AnalysisStep.CASE_CITATION, "case_citation", ", "),
+    "choice_of_law_sections": (AnalysisStep.COL_EXTRACTION, "col_sections", "\n\n"),
+    "themes": (AnalysisStep.THEME_CLASSIFICATION, "themes", ", "),
+    "abstract": (AnalysisStep.ABSTRACT, "abstract", "\n\n"),
+    "relevant_facts": (AnalysisStep.RELEVANT_FACTS, "relevant_facts", "\n\n"),
+    "legal_provisions": (AnalysisStep.PIL_PROVISIONS, "pil_provisions", ", "),
+    "choice_of_law_issue": (AnalysisStep.COL_ISSUE, "col_issue", "\n\n"),
+    "courts_position": (AnalysisStep.COURTS_POSITION, "courts_position", "\n\n"),
+    "obiter_dicta": (AnalysisStep.OBITER_DICTA, "obiter_dicta", "\n\n"),
+    "dissenting_opinions": (AnalysisStep.DISSENTING_OPINIONS, "dissenting_opinions", "\n\n"),
+}
+"""Submission field -> the analysis step that produces it, its key in that step's result, and the list separator."""
+
+
+def plain_text(value: Any, separator: str = ", ") -> Any:
+    """Return a value as it may be published: lists of texts joined, other plain values unchanged.
+
+    Raises:
+        ValueError: the value is structured data, which would be published as JSON.
+    """
+    if isinstance(value, list):
+        return separator.join(str(plain_text(entry)).strip() for entry in value if entry not in (None, "")) or None
+    if isinstance(value, dict):
+        raise ValueError(f"Expected text but got structured data with keys {sorted(value)}")
+    return value
+
+
+def is_analyzer_step_results(payload: Any) -> bool:
+    """Check if payload holds the analyzer's own step results, as it does until the analysis is submitted."""
+    if not isinstance(payload, dict) or "data" in payload or any(key.endswith("_edited") for key in payload):
+        return False
+    return any(isinstance(payload.get(step), dict) for step, _, _ in ANALYZER_STEP_FIELDS.values())
+
+
+def submitted_data_from_steps(steps: dict[str, Any]) -> dict[str, Any]:
+    """Return analyzer step results in the submitted_data format, without their reasoning and evidence.
+
+    Placeholders such as "NA" are left out: they mean the decision has no such content.
+
+    Raises:
+        ValueError: a step result does not have the expected key.
+    """
+    submitted: dict[str, Any] = {}
+    for field, (step, key, separator) in ANALYZER_STEP_FIELDS.items():
+        result = steps.get(step)
+        text = plain_text(result.get(key, result) if isinstance(result, dict) else result, separator)
+        if text is not None and not is_placeholder_text(str(text)):
+            submitted[field] = text
+
+    jurisdiction = steps.get(persisted_key(AnalysisStep.JURISDICTION_DETECTION))
+    if isinstance(jurisdiction, dict):
+        name = jurisdiction.get("precise_jurisdiction")
+        if name and not is_placeholder_text(name):
+            submitted["jurisdiction"] = name
+        submitted["raw_data"] = {"jurisdiction": {**jurisdiction, "precise_jurisdiction": submitted.get("jurisdiction")}}
+    return submitted
 
 
 def norm_key_map(d: dict[str, Any]) -> dict[str, Any]:
@@ -175,19 +236,19 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["choice_of_law_issue"] = submitted_data.get("choice_of_law_issue")
 
     # Court's Position - check if common law for assembly
-    is_common_law = jurisdiction_type and "common" in jurisdiction_type.lower() if jurisdiction_type else False
+    is_common_law = "common" in (jurisdiction_type or "").lower()
 
-    if is_common_law:
+    if is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]):
         parts: list[str] = []
         cp = submitted_data.get("courts_position")
         if cp:
-            parts.append(str(cp).strip())
+            parts.append(str(plain_text(cp)).strip())
         ob = submitted_data.get("obiter_dicta")
         if ob:
-            parts.append(f"Obiter Dicta: {str(ob).strip()}")
+            parts.append(f"Obiter Dicta: {str(plain_text(ob)).strip()}")
         ds = submitted_data.get("dissenting_opinions")
         if ds:
-            parts.append(f"Dissenting Opinions: {str(ds).strip()}")
+            parts.append(f"Dissenting Opinions: {str(plain_text(ds)).strip()}")
         result["courts_position"] = "\n\n".join([p for p in parts if p]) or None
     else:
         result["courts_position"] = submitted_data.get("courts_position")
@@ -342,13 +403,13 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         parts: list[str] = []
         cp = pref("courts_position_edited", "courts_position")
         if cp:
-            parts.append(str(cp).strip())
+            parts.append(str(plain_text(cp)).strip())
         ob = pref("obiter_dicta_edited", "obiter_dicta")
         if ob:
-            parts.append(f"Obiter Dicta: {str(ob).strip()}")
+            parts.append(f"Obiter Dicta: {str(plain_text(ob)).strip()}")
         ds = pref("dissenting_opinions_edited", "dissenting_opinions")
         if ds:
-            parts.append(f"Dissenting Opinions: {str(ds).strip()}")
+            parts.append(f"Dissenting Opinions: {str(plain_text(ds)).strip()}")
         result["courts_position"] = "\n\n".join([p for p in parts if p]) or None
     else:
         # Civil law (or unknown treated as civil per instruction): prefer courts_position_edited
@@ -485,12 +546,23 @@ def normalize_domestic_instruments(updated_fields: dict[str, Any]) -> None:
 def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     """Return the normalized analysis of a case analyzer row, and whether it came from the legacy data column.
 
-    Uses the submitted_data column if available (new records), otherwise the legacy payload.
+    Uses the submitted_data column if available (new records), then the analyzer's step results of an
+    analysis that was never submitted, otherwise the legacy payload.
+
+    Raises:
+        ValueError: a field holds structured data that cannot be published as text.
     """
     submitted_data = item.get("submitted_data")
+    payload = item.get("payload") or {}
+    is_legacy = False
     if submitted_data and is_new_submitted_data_format(submitted_data):
-        return normalize_submitted_data(submitted_data, item), False
-    return normalize_case_analyzer_payload(item.get("payload") or {}, item), True
+        normalized = normalize_submitted_data(submitted_data, item)
+    elif is_analyzer_step_results(payload):
+        normalized = normalize_submitted_data(submitted_data_from_steps(payload), item)
+    else:
+        normalized = normalize_case_analyzer_payload(payload, item)
+        is_legacy = True
+    return {key: value if key == "raw_data" else plain_text(value) for key, value in normalized.items()}, is_legacy
 
 
 def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:

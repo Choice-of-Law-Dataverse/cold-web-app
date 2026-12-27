@@ -13,7 +13,11 @@ import sqlalchemy as sa
 from sqlalchemy.orm import sessionmaker
 
 from app.services.moderation_writer import MainDBWriter
-from app.services.suggestion_approval import normalize_case_analyzer_payload, prepare_nocodb_data
+from app.services.suggestion_approval import (
+    normalize_case_analyzer_payload,
+    normalize_for_approval,
+    prepare_nocodb_data,
+)
 
 type PayloadBuilder = Callable[..., dict[str, Any]]
 
@@ -269,6 +273,91 @@ class TestCaseCitation:
         normalized = normalize_case_analyzer_payload(payload, {"id": 1, "case_citation": "Extracted"})
 
         assert normalized["case_citation"] == expected
+
+
+def _step(**result: Any) -> dict[str, Any]:
+    return {
+        **result,
+        "confidence": "high",
+        "reasoning": "Because.",
+        "_evidence": {"policy_version": 9, "navigation_tools": []},
+    }
+
+
+def _step_results(**overrides: Any) -> dict[str, Any]:
+    return {
+        "jurisdiction": {
+            "legal_system_type": "Common-law jurisdiction",
+            "precise_jurisdiction": "Australia",
+            "jurisdiction_code": "AU",
+            "confidence": "high",
+            "reasoning": "Because.",
+        },
+        "col_extraction": _step(col_sections=["First passage.", "Second passage."]),
+        "theme_classification": _step(themes=["Party autonomy", "Tacit choice"]),
+        "case_citation": _step(case_citation="[2015] NSWSC 468", source_text="Citation: [2015] NSWSC 468"),
+        "relevant_facts": _step(relevant_facts="Facts."),
+        "pil_provisions": _step(pil_provisions=["Art. 3", "Art. 4"]),
+        "col_issue": _step(col_issue="Issue?"),
+        "courts_position": _step(courts_position="Position."),
+        "obiter_dicta": _step(obiter_dicta="Aside."),
+        "dissenting_opinions": _step(dissenting_opinions="Dissent."),
+        "abstract": _step(abstract="Abstract."),
+        **overrides,
+    }
+
+
+def _approved_data_for(payload: dict[str, Any]) -> dict[str, Any]:
+    writer = MainDBWriter.__new__(MainDBWriter)
+    normalized, _ = normalize_for_approval({"id": 1, "model": "gpt-test", "payload": payload})
+    return writer.prepare_case_analyzer_for_court_decisions(normalized)
+
+
+class TestUnsubmittedAnalysis:
+    """An analysis that was never submitted holds step results; only their text is published."""
+
+    def test_every_step_is_published_as_text(self):
+        assert _approved_data_for(_step_results()) == {
+            "case_citation": "[2015] NSWSC 468",
+            "abstract": "Abstract.",
+            "relevant_facts": "Facts.",
+            "pil_provisions": "Art. 3, Art. 4",
+            "choice_of_law_issue": "Issue?",
+            "courts_position": "Position.\n\nObiter Dicta: Aside.\n\nDissenting Opinions: Dissent.",
+            "quote": "First passage.\n\nSecond passage.",
+            "jurisdiction": "Australia",
+            "internal_notes": (
+                "Jurisdiction Type: Common-law jurisdiction\nTheme: Party autonomy, Tacit choice\nAI Model: gpt-test"
+            ),
+        }
+
+    def test_indian_decisions_keep_obiter_dicta(self):
+        india = {"legal_system_type": "Indian jurisdiction", "precise_jurisdiction": "India"}
+
+        assert "Obiter Dicta: Aside." in _approved_data_for(_step_results(jurisdiction=india))["courts_position"]
+
+    def test_placeholders_are_not_published(self):
+        payload = _step_results(
+            case_citation=_step(case_citation="NA"),
+            theme_classification=_step(themes=["NA"]),
+            pil_provisions=_step(pil_provisions=[]),
+        )
+
+        data = _approved_data_for(payload)
+
+        assert "case_citation" not in data
+        assert "pil_provisions" not in data
+        assert "Theme" not in data["internal_notes"]
+
+    def test_an_incomplete_analysis_is_published_as_text(self):
+        payload = {"relevant_facts": _step(relevant_facts="Facts.")}
+
+        assert _approved_data_for(payload) == {"relevant_facts": "Facts.", "internal_notes": "AI Model: gpt-test"}
+
+    @pytest.mark.parametrize("payload", [_new_format(relevant_facts={"x": "y"}), _old_format(relevant_facts={"x": "y"})])
+    def test_unreadable_structured_data_is_refused(self, payload: dict[str, Any]):
+        with pytest.raises(ValueError, match="structured data"):
+            _approved_data_for(payload)
 
 
 if __name__ == "__main__":

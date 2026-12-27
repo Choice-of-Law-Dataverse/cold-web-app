@@ -62,7 +62,8 @@
         </h3>
         <p class="text-cold-slate mt-1 text-sm">
           Empty fields are selected for you. Selecting a field that has a value
-          replaces it; unselected fields stay as they are.
+          replaces it; unselected fields stay as they are. Not listed: fields
+          that already match, and a jurisdiction or PDF the record already has.
         </p>
 
         <div class="mt-3 flex flex-col gap-3">
