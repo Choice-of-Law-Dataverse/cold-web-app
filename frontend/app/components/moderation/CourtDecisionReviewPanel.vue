@@ -41,8 +41,8 @@
       v-else-if="submittedText && matches.length === 0"
       class="text-cold-slate mt-4 text-sm"
     >
-      No existing decision contains all of these words. Try fewer, such as the
-      name of one party.
+      No existing decision has this case number or all of these words. Try only
+      the number, or the name of one party.
     </p>
     <template v-else-if="matches.length > 0">
       <p class="text-cold-slate mt-4 text-sm">

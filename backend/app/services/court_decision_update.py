@@ -8,6 +8,7 @@ dicta and dissenting opinions are chosen separately but written into the Court's
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,6 +39,11 @@ DATE_FIELD = "Date"
 INTERNAL_NOTES_FIELD = "Internal Notes"
 JUDGMENT_DATE_FIELD = "Date of Judgment"
 VERSION_FIELD = "UpdatedAt"
+
+NUMBER_SEPARATORS = "(?<=[0-9])[./-](?=[0-9])"
+"""Punctuation within a case number, which courts and CoLD write differently. Valid in both Python and PostgreSQL."""
+
+MAX_CASE_NUMBERS = 10
 
 
 class CourtDecisionNotFoundError(LookupError):
@@ -122,21 +128,49 @@ class CourtDecisionUpdate:
     failed_fields: list[str] = field(default_factory=list)
 
 
+def case_number_pattern(query: str) -> str | None:
+    """Return a pattern for the case numbers in a query, to match against text without `NUMBER_SEPARATORS`.
+
+    Shorter numbers are left to the word search: years and page numbers would match unrelated decisions.
+    Only the first `MAX_CASE_NUMBERS` count, so that a long query cannot slow the search down.
+    """
+    numbers = re.findall("[0-9]{5,}", re.sub(NUMBER_SEPARATORS, "", query))
+    return f"(^|[^0-9])({'|'.join(list(dict.fromkeys(numbers))[:MAX_CASE_NUMBERS])})([^0-9]|$)" if numbers else None
+
+
 def search_court_decisions(query: str, page: int, page_size: int) -> dict[str, Any]:
-    """Look up live titles and citations, including decisions created since the last index refresh."""
+    """Look up live titles and citations, including decisions created since the last index refresh.
+
+    A decision matches when it has every word of the query, or one of its numbers of five or more digits,
+    however punctuated.
+    """
     rows = Database().execute_query(
         """
         SELECT cold_id, case_title, case_citation, date, count(*) OVER () AS total
         FROM data_views.rel_court_decisions
+        CROSS JOIN LATERAL (
+            SELECT COALESCE(
+                regexp_replace(concat_ws(' ', case_title, case_citation), CAST(:separators AS text), '', 'g')
+                    ~ CAST(:case_numbers AS text),
+                false
+            ) AS same_number
+        ) AS numbers
         WHERE cold_id IS NOT NULL AND (
             lower(cold_id) = lower(:query)
+            OR same_number
             OR to_tsvector('simple', concat_ws(' ', case_title, case_citation)) @@ plainto_tsquery('simple', :query)
         )
         ORDER BY (lower(cold_id) = lower(:query)) DESC,
-                 (lower(case_citation) = lower(:query)) DESC NULLS LAST, id
+                 (lower(case_citation) = lower(:query)) DESC NULLS LAST, same_number DESC, id
         LIMIT :limit OFFSET :offset
         """,
-        {"query": query.strip(), "limit": page_size, "offset": (page - 1) * page_size},
+        {
+            "query": query.strip(),
+            "separators": NUMBER_SEPARATORS,
+            "case_numbers": case_number_pattern(query),
+            "limit": page_size,
+            "offset": (page - 1) * page_size,
+        },
     )
     return {"total_matches": rows[0]["total"] if rows else 0, "results": rows}
 

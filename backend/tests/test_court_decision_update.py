@@ -1,6 +1,7 @@
 """Tests for updating an existing court decision with a case analysis."""
 
 import asyncio
+import re
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Any, override
@@ -24,6 +25,7 @@ from app.routes.suggestions import (
 from app.schemas.suggestions import CourtDecisionUpdateRequest
 from app.services import moderation, suggestion_approval
 from app.services.court_decision_update import (
+    NUMBER_SEPARATORS,
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
     CourtDecisionComparison,
@@ -31,6 +33,7 @@ from app.services.court_decision_update import (
     CourtDecisionNotWrittenError,
     CourtDecisionUpdate,
     FieldChange,
+    case_number_pattern,
 )
 from app.services.database import Database
 from app.services.moderation import ModerationService, wake_nocodb
@@ -661,6 +664,23 @@ def _call_update(moderation: FakeModeration) -> Any:
 
 
 class TestRoutes:
+    @pytest.mark.parametrize(
+        ("query", "citation", "matches"),
+        [
+            ("AgRg no AREsp Nº 250.873 - SP (2012/0229690-9)", "AgRg AREsp No 250873/SP", True),
+            ("250873", "AgRg AREsp No 250873/SP", True),
+            ("AREsp 250873", "REsp 1.250.873/SP", False),
+            ("Cass. 1re civ., n° 08-16.943", "Cass civ 1, 0816943", True),
+            ("[2018] FCA 1033", "[2018] FCA 1033", False),
+        ],
+    )
+    def test_case_numbers_match_however_punctuated(self, query: str, citation: str, matches: bool) -> None:
+        pattern = case_number_pattern(query)
+
+        found = pattern is not None and re.search(pattern, re.sub(NUMBER_SEPARATORS, "", citation)) is not None
+
+        assert found is matches
+
     def test_live_search_pages_by_title_and_citation(self) -> None:
         row = {"cold_id": COLD_ID, "case_title": "Ice Cream", "case_citation": None, "date": "2018", "total": 6}
         with patch.object(Database, "execute_query", return_value=[row]) as query:
@@ -668,7 +688,13 @@ class TestRoutes:
         sql, params = query.call_args.args
         assert "data_views.rel_court_decisions" in sql
         assert "case_title, case_citation" in sql
-        assert params == {"query": "Ice Cream", "offset": 5, "limit": 5}
+        assert params == {
+            "query": "Ice Cream",
+            "separators": NUMBER_SEPARATORS,
+            "case_numbers": None,
+            "offset": 5,
+            "limit": 5,
+        }
         assert matches.total_matches == 6
         assert matches.results[0].cold_id == COLD_ID
 
