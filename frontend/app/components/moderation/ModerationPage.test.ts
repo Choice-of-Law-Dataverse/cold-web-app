@@ -161,14 +161,14 @@ describe("case analysis moderation page", () => {
     expect(toast.add).toHaveBeenCalledWith(
       expect.objectContaining({ description: "None saved" }),
     );
-    for (const label of ["Approve as New Decision", "Reject", "Delete"]) {
+    for (const label of ["None of these", "Reject", "Delete"]) {
       expect(button(label).attributes("disabled")).toBeUndefined();
     }
     expect(wrapper.get(".match").attributes("disabled")).toBeUndefined();
   });
 
   it.each([
-    ["Approve", api.createCourtDecision, ["Approve as New Decision"]],
+    ["Create", api.createCourtDecision, ["None of these", "Create New"]],
     ["Reject", api.rejectSuggestion, ["Reject"]],
     ["Delete", api.deleteSuggestion, ["Delete"]],
   ])(
@@ -179,7 +179,7 @@ describe("case analysis moderation page", () => {
       api.getSuggestionDetail.mockResolvedValue(INTERRUPTED);
 
       for (const label of clicks) await click(label);
-      if (action !== "Reject") {
+      if (action === "Delete") {
         const dialog = wrapper.get("[role='dialog']");
         await dialog
           .findAll("button")
@@ -193,47 +193,16 @@ describe("case analysis moderation page", () => {
     },
   );
 
-  it("publishes only the fields left selected as a new decision", async () => {
-    api.createCourtDecision.mockResolvedValue({ message: "Created" });
-    const { wrapper, click } = await mountPage();
-    await click("Approve as New Decision");
-
-    const dialog = wrapper.get("[role='dialog']");
-    const approve = dialog
-      .findAll("button")
-      .find((entry) => entry.text() === "Approve")!;
-    const [abstract, quote] = dialog.findAll("input[type='checkbox']");
-    expect(dialog.text()).toContain("2 of 2 selected");
-
-    await abstract!.setValue(false);
-    await quote!.setValue(false);
-    expect(approve.attributes("disabled")).toBeDefined();
-
-    await abstract!.setValue(true);
-    await approve.trigger("click");
-    await flushPromises();
-
-    expect(api.createCourtDecision).toHaveBeenCalledWith(1, {
-      fields: ["Abstract"],
-      version: "p1",
+  it("asks whether the decision is in CoLD before showing the analysis", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: { abstract: "Submitted abstract" },
     });
-    expect(api.approveSuggestion).not.toHaveBeenCalled();
-    expect(wrapper.get("[role='dialog']").text()).toContain("Created");
-  });
+    const { wrapper } = await mountPage();
 
-  it("cannot approve an analysis whose fields did not load", async () => {
-    api.previewCourtDecision.mockRejectedValue(new Error("Not publishable"));
-    const { wrapper, click } = await mountPage();
-    await click("Approve as New Decision");
-
-    const dialog = wrapper.get("[role='dialog']");
-    expect(dialog.text()).toContain("Not publishable");
-    expect(
-      dialog
-        .findAll("button")
-        .find((entry) => entry.text() === "Approve")!
-        .attributes("disabled"),
-    ).toBeDefined();
+    expect(wrapper.text()).toMatch(
+      /Is This Decision Already in CoLD\?.*Submitted abstract/s,
+    );
   });
 
   it("searches by the row's citation when the submission has none", async () => {

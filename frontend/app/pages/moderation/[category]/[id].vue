@@ -39,6 +39,31 @@
     />
 
     <div v-else-if="suggestion">
+      <UAlert
+        v-if="lastUpdateError && !isActionable"
+        class="mb-4"
+        color="error"
+        :title="lastUpdateError"
+      />
+      <CourtDecisionRecovery
+        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
+        :key="suggestion.pendingCourtDecision.operationId"
+        :pending="suggestion.pendingCourtDecision"
+        :suggestion-id="suggestionId"
+        @resolved="handleUpdated"
+        @returned="handleReturnedToReview"
+        @failed="refreshSuggestion()"
+      />
+      <CourtDecisionReviewPanel
+        v-else-if="isCaseAnalyzer && isActionable"
+        v-model:updating="updating"
+        :suggestion-id="suggestionId"
+        :citation="caseCitation"
+        :disabled="approving || rejecting || deleting"
+        @updated="handleUpdated"
+        @failed="handleUpdateFailure"
+      />
+
       <div v-if="isEditSuggestion" class="edit-banner mb-6">
         <div class="flex items-center gap-2">
           <UIcon
@@ -125,35 +150,10 @@
         </div>
       </UCard>
 
-      <UAlert
-        v-if="lastUpdateError && !isActionable"
-        class="mb-4"
-        color="error"
-        :title="lastUpdateError"
-      />
-      <CourtDecisionRecovery
-        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
-        :key="suggestion.pendingCourtDecision.operationId"
-        :pending="suggestion.pendingCourtDecision"
-        :suggestion-id="suggestionId"
-        @resolved="handleUpdated"
-        @returned="handleReturnedToReview"
-        @failed="refreshSuggestion()"
-      />
-      <CourtDecisionUpdatePanel
-        v-else-if="isCaseAnalyzer && isActionable"
-        v-model:updating="updating"
-        :suggestion-id="suggestionId"
-        :citation="caseCitation"
-        :disabled="approving || rejecting || deleting"
-        @updated="handleUpdated"
-        @failed="handleUpdateFailure"
-      />
-
       <div v-if="!suggestion.pendingCourtDecision" class="action-bar">
         <template v-if="isActionable">
           <UButton
-            v-if="!isEditSuggestion"
+            v-if="!isEditSuggestion && !isCaseAnalyzer"
             color="success"
             size="lg"
             :loading="approving"
@@ -163,10 +163,10 @@
             <template #leading>
               <UIcon name="i-heroicons-check-16-solid" class="h-4 w-4" />
             </template>
-            {{ isCaseAnalyzer ? "Approve as New Decision" : "Approve" }}
+            Approve
           </UButton>
           <UAlert
-            v-else
+            v-else-if="isEditSuggestion"
             color="info"
             variant="subtle"
             icon="i-heroicons-information-circle"
@@ -250,13 +250,7 @@
 
     <UModal v-model:open="showApproveConfirm">
       <template #content>
-        <NewCourtDecisionForm
-          v-if="isCaseAnalyzer"
-          :suggestion-id="suggestionId"
-          @approve="handleApprove"
-          @cancel="showApproveConfirm = false"
-        />
-        <UCard v-else>
+        <UCard>
           <template #header>
             <h3 class="text-lg font-semibold">Confirm Approval</h3>
           </template>
@@ -276,7 +270,7 @@
               <UButton
                 color="success"
                 :loading="approving"
-                @click="handleApprove()"
+                @click="handleApprove"
               >
                 Approve
               </UButton>
@@ -321,8 +315,7 @@ import { getCategoryLabel } from "@/config/moderationConfig";
 import { useModerationApi } from "@/composables/useModerationApi";
 import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
-import CourtDecisionUpdatePanel from "@/components/moderation/CourtDecisionUpdatePanel.vue";
-import NewCourtDecisionForm from "@/components/moderation/NewCourtDecisionForm.vue";
+import CourtDecisionReviewPanel from "@/components/moderation/CourtDecisionReviewPanel.vue";
 import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
@@ -351,7 +344,6 @@ const categoryLabel = computed(() => getCategoryLabel(category.value));
 const {
   getSuggestionDetail,
   approveSuggestion,
-  createCourtDecision,
   rejectSuggestion,
   deleteSuggestion,
 } = useModerationApi();
@@ -516,16 +508,11 @@ const isLongText = (value: unknown): boolean => {
   return value.length > 100 || value.includes("\n");
 };
 
-const handleApprove = async (selection?: {
-  fields: string[];
-  version: string;
-}) => {
+const handleApprove = async () => {
   showApproveConfirm.value = false;
   approving.value = true;
   try {
-    const result = selection
-      ? await createCourtDecision(suggestionId.value, selection)
-      : await approveSuggestion(category.value, suggestionId.value);
+    const result = await approveSuggestion(category.value, suggestionId.value);
     await handleUpdated(result.message || "Suggestion approved successfully!");
   } catch (err: unknown) {
     errorMessage.value =
