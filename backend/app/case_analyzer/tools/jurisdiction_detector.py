@@ -6,10 +6,9 @@ Detects the jurisdiction type of a court decision: Civil-law, Common-law, or No 
 import logging
 
 import logfire
-from agents import Agent, Runner
-from agents.models.openai_responses import OpenAIResponsesModel
+from agents import Runner
 
-from ..config import get_model, get_openai_client
+from ..agent_factory import build_agent
 from ..prompts import LEGAL_SYSTEM_TYPE_DETECTION_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -206,14 +205,7 @@ async def detect_legal_system_type(jurisdiction_name: str, text: str) -> str:
 
         system_prompt = "You are an expert in legal systems and court decisions."
 
-        agent = Agent(
-            name="LegalSystemDetector",
-            instructions=system_prompt,
-            model=OpenAIResponsesModel(
-                model=get_model("legal_system"),
-                openai_client=get_openai_client(),
-            ),
-        )
+        agent = build_agent("legal_system", name="LegalSystemDetector", instructions=system_prompt)
 
         result_obj = await Runner.run(agent, prompt)
         result = result_obj.final_output.strip()

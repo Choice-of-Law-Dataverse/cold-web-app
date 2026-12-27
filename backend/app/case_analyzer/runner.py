@@ -5,9 +5,8 @@ from typing import Any
 
 from agents import Agent, Runner, Tool
 from agents.items import ToolCallItem
-from agents.models.openai_responses import OpenAIResponsesModel
 
-from .config import get_model, get_openai_client
+from .agent_factory import build_agent
 from .tools.document_nav import NAV_TOOLS, DocumentContext
 from .tools.models import StepResult
 from .validation import ValidatorFn
@@ -89,11 +88,5 @@ async def run_extractor(
     tools: list[Tool] = NAV_TOOLS,
 ) -> StepResult[Any]:
     """Build the standard extractor agent for a task and run it with evidence-aware validation."""
-    agent = Agent[DocumentContext](
-        name=name,
-        instructions=instructions,
-        output_type=output_type,
-        tools=tools,
-        model=OpenAIResponsesModel(model=get_model(task), openai_client=get_openai_client()),
-    )
+    agent = build_agent(task, name=name, instructions=instructions, output_type=output_type, tools=tools)
     return await run_agent(agent, agent_input=prompt, context=context, validate=validate)

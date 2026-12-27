@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from agents.items import ToolCallItem
 
-from app.case_analyzer.config import get_model
+from app.case_analyzer.config import get_task_model
 from app.case_analyzer.runner import run_extractor
 from app.case_analyzer.tools.document_nav import NAV_TOOLS, DocumentContext
 from app.case_analyzer.tools.models import CaseCitationOutput, ThemeClassificationOutput
@@ -35,7 +35,7 @@ async def test_builds_agent_from_task_and_runs_it() -> None:
 
     with (
         patch("app.case_analyzer.runner.Runner.run", runner),
-        patch("app.case_analyzer.runner.get_openai_client", return_value=MagicMock()),
+        patch("app.case_analyzer.agent_factory.get_openai_client", return_value=MagicMock()),
     ):
         result = await run_extractor(
             name="ThemeClassifier",
@@ -57,7 +57,8 @@ async def test_builds_agent_from_task_and_runs_it() -> None:
     assert agent.instructions == "system prompt"
     assert agent.output_type is ThemeClassificationOutput
     assert agent.tools == NAV_TOOLS
-    assert agent.model.model == get_model("themes")
+    assert agent.model.model == get_task_model("themes").name
+    assert agent.model_settings.reasoning.effort == get_task_model("themes").effort
     assert call.kwargs["input"] == "extract"
     assert call.kwargs["context"] is context
 
@@ -73,7 +74,7 @@ async def test_honours_custom_tools_and_validator() -> None:
 
     with (
         patch("app.case_analyzer.runner.Runner.run", runner),
-        patch("app.case_analyzer.runner.get_openai_client", return_value=MagicMock()),
+        patch("app.case_analyzer.agent_factory.get_openai_client", return_value=MagicMock()),
     ):
         result = await run_extractor(
             name="CaseCitationExtractor",
@@ -91,5 +92,5 @@ async def test_honours_custom_tools_and_validator() -> None:
     assert runner.await_count == 2
     agent = runner.await_args_list[0].args[0]
     assert agent.tools == []
-    assert agent.model.model == get_model("case_citation")
+    assert agent.model.model == get_task_model("case_citation").name
     assert runner.await_args_list[0].kwargs["input"] == [{"role": "user", "content": "extract"}]

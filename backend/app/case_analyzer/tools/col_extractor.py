@@ -1,10 +1,9 @@
 import logging
 
 import logfire
-from agents import Agent, Runner
-from agents.models.openai_responses import OpenAIResponsesModel
+from agents import Runner
 
-from ..config import get_model, get_openai_client
+from ..agent_factory import build_agent
 from ..prompts.col_section import COL_CANDIDATE_AUDIT_PROMPT, COL_RETRIEVAL_QUERY_PROMPT
 from ..runner import run_extractor
 from ..utils import generate_system_prompt
@@ -18,10 +17,6 @@ logger = logging.getLogger(__name__)
 _PLANNER_EXCERPT_CHARS = 6000
 
 
-def _responses_model(task: str) -> OpenAIResponsesModel:
-    return OpenAIResponsesModel(model=get_model(task), openai_client=get_openai_client())
-
-
 async def _generate_case_specific_queries(doc_ctx: DocumentContext) -> list[str]:
     headings = "\n".join(heading for heading, _index in doc_ctx.headings[:30]) or "[no headings detected]"
     planner_input = (
@@ -29,11 +24,11 @@ async def _generate_case_specific_queries(doc_ctx: DocumentContext) -> list[str]
         f"DOCUMENT HEADINGS:\n{headings}\n\n"
         f"DOCUMENT EXCERPT:\n{doc_ctx.text[:_PLANNER_EXCERPT_CHARS]}"
     )
-    planner = Agent[None](
+    planner = build_agent(
+        "col_retrieval",
         name="ColRetrievalQueryPlanner",
         instructions=generate_system_prompt(),
         output_type=ColRetrievalQueryPlan,
-        model=_responses_model("col_retrieval"),
     )
     try:
         result = await Runner.run(planner, input=planner_input)
