@@ -6,7 +6,6 @@ import logfire
 
 from ..jev import (
     JEV_MIN_CONFIDENCE,
-    JEV_STATE_MAX_CHARS,
     NoulAnswer,
     ask_jev,
     confidence_level,
@@ -124,6 +123,9 @@ def _theme_question(theme: Theme, definition: str | None) -> dict[str, Any]:
 async def jev_theme_probabilities(col_section: str) -> tuple[str, dict[Theme, float]] | None:
     """Jev's yes-probability for every theme, with the answering model; None when Jev is unavailable.
 
+    The section is sent whole. Jev rejects a request over its context limit rather than cutting it, so a section
+    too long for it returns None as well.
+
     A parent theme's probability is the highest of its own and its children's, so selecting every
     theme at 0.5 or above always yields a set consistent with the hierarchy.
     """
@@ -131,7 +133,7 @@ async def jev_theme_probabilities(col_section: str) -> tuple[str, dict[Theme, fl
     asked: list[Theme] = [theme for theme in get_args(Theme) if theme not in DERIVED_THEMES]
     response = await ask_jev(
         "themes",
-        col_section[:JEV_STATE_MAX_CHARS],
+        col_section,
         {theme: _theme_question(theme, definitions.get(theme)) for theme in asked},
     )
     if response is None:
@@ -154,12 +156,10 @@ def select_themes(probabilities: Mapping[Theme, float]) -> tuple[list[Theme], fl
 
 
 async def _classify_with_jev(col_section: str) -> StepResult[ThemeClassificationOutput] | None:
-    """Use Jev's themes only when it can read the whole section, every theme is decisive and at least one applies.
+    """Use Jev's themes only when every theme is decisive and at least one applies.
 
     An all-negative result falls back to the agent, which must navigate the decision before returning 'NA'.
     """
-    if len(col_section) > JEV_STATE_MAX_CHARS:
-        return None
     result = await jev_theme_probabilities(col_section)
     if result is None:
         return None

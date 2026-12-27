@@ -189,19 +189,32 @@ async def test_themes_selects_decisive_jev_answers(use_jev: InstallJev) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_section_jev_cannot_read_whole_goes_to_the_agent(use_jev: InstallJev) -> None:
+async def test_themes_send_jev_a_long_section_whole(use_jev: InstallJev) -> None:
     requests: list[dict[str, Any]] = []
     use_jev(_respond(_theme_answers({"Tacit choice": 0.99}), requests))
-    fallback = StepResult(ThemeClassificationOutput(themes=["Public policy"], confidence="high", reasoning="ok"))
-    section = "x" * (jev.JEV_STATE_MAX_CHARS + 1)
+    section = "x" * (jev.JEV_STATE_MAX_CHARS * 8)
 
-    with patch("app.case_analyzer.tools.theme_classifier.run_extractor", new=AsyncMock(return_value=fallback)):
+    with patch("app.case_analyzer.tools.theme_classifier.run_extractor", new=AsyncMock()) as agent:
         step = await classify_themes(
             DocumentContext(draft_id=1, text=DECISION_TEXT), section, "Civil-law jurisdiction", "Switzerland"
         )
 
+    agent.assert_not_awaited()
+    assert [body["state"] for body in requests] == [section]
+    assert step.output.themes == ["Party autonomy", "Tacit choice"]
+
+
+@pytest.mark.asyncio
+async def test_a_section_jev_rejects_as_too_long_goes_to_the_agent(use_jev: InstallJev) -> None:
+    use_jev(lambda _request: httpx2.Response(400, json={"error": {"message": "max_tokens_exceeded"}}))
+    fallback = StepResult(ThemeClassificationOutput(themes=["Public policy"], confidence="high", reasoning="ok"))
+
+    with patch("app.case_analyzer.tools.theme_classifier.run_extractor", new=AsyncMock(return_value=fallback)):
+        step = await classify_themes(
+            DocumentContext(draft_id=1, text=DECISION_TEXT), "x" * 500_000, "Civil-law jurisdiction", "Switzerland"
+        )
+
     assert step is fallback
-    assert requests == []
 
 
 def test_select_themes_reports_the_least_certain_answer() -> None:

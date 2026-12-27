@@ -479,15 +479,18 @@ def test_corpus_rows_survive_unicode_line_separators(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_jev_only_themes_reject_a_section_jev_cannot_read_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("probability", "confidence"), [(0.97, 0.97), (0.03, 0.0)])
+async def test_jev_only_themes_reject_an_answer_without_themes(
+    monkeypatch: pytest.MonkeyPatch, probability: float, confidence: float
+) -> None:
     async def fake_probabilities(_col_section: str) -> tuple[str, dict[str, float]]:
-        return "jev-1", {"Party autonomy": 0.97}
+        return "jev-1", {"Party autonomy": probability}
 
     monkeypatch.setattr(run.theme_classifier, "jev_theme_probabilities", fake_probabilities)
-    doc = DocumentContext(draft_id=0, text="")
-    for length, confidence in ((jev.JEV_STATE_MAX_CHARS, 0.97), (jev.JEV_STATE_MAX_CHARS + 1, 0.0)):
-        output = await run.JEV_ONLY_RUNS["themes"](doc, run.Upstream({"col_excerpt": "x" * length}))
-        assert output["jev_confidence"] == confidence
+    output = await run.JEV_ONLY_RUNS["themes"](
+        DocumentContext(draft_id=0, text=""), run.Upstream({"col_excerpt": "Art. 116 PILA"})
+    )
+    assert output["jev_confidence"] == confidence
 
 
 def test_model_overrides_name_a_task_and_a_reasoning_effort() -> None:

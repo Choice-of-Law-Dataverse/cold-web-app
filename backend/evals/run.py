@@ -28,7 +28,7 @@ from pydantic_evals.otel import SpanNode
 from pydantic_evals.reporting import EvaluationReport, EvaluationReportAdapter
 
 from app.case_analyzer.config import TASK_MODELS, TaskModel, get_task_model
-from app.case_analyzer.jev import JEV_MIN_CONFIDENCE, JEV_REASONING_PREFIX, JEV_STATE_MAX_CHARS, jev_reasoning
+from app.case_analyzer.jev import JEV_MIN_CONFIDENCE, JEV_REASONING_PREFIX, jev_reasoning
 from app.case_analyzer.service import detect_jurisdiction
 from app.case_analyzer.tools import col_extractor, jurisdiction_classifier, jurisdiction_detector, theme_classifier
 from app.case_analyzer.tools.abstract_generator import extract_abstract
@@ -251,18 +251,16 @@ async def _jev_jurisdiction(doc: DocumentContext, _up: Upstream) -> dict[str, An
 
 
 async def _jev_themes(_doc: DocumentContext, up: Upstream) -> dict[str, Any]:
-    """Jev's themes; confidence 0 when no theme applies or the section is too long for Jev to read whole, since the
-    analyzer never accepts those answers from Jev."""
+    """Jev's themes; confidence 0 when no theme applies, since the analyzer never accepts that answer from Jev."""
     result = await theme_classifier.jev_theme_probabilities(up.col_excerpt)
     if result is None:
         raise RuntimeError("Jev gave no theme answers; see the logged request error")
     model, probabilities = result
     selected, decisiveness = theme_classifier.select_themes(probabilities)
-    accepted = bool(selected) and len(up.col_excerpt) <= JEV_STATE_MAX_CHARS
     return {
         "themes": selected,
         "probabilities": probabilities,
-        "jev_confidence": decisiveness if accepted else 0.0,
+        "jev_confidence": decisiveness if selected else 0.0,
         "reasoning": jev_reasoning(model, ", ".join(f"{theme} ({p:.2f})" for theme, p in probabilities.items())),
     }
 
