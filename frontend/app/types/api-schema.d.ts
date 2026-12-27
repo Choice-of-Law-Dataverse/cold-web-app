@@ -490,7 +490,7 @@ export interface paths {
     };
     /**
      * Get specific suggestion details
-     * @description Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation.
+     * @description Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation. Opening an undecided case analysis also starts NocoDB, which its moderation needs.
      */
     get: operations["get_suggestion_detail_api_v1_suggestions__category___suggestion_id__get"];
     put?: never;

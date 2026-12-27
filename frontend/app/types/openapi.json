@@ -1820,7 +1820,7 @@
       "get": {
         "tags": ["Suggestions"],
         "summary": "Get specific suggestion details",
-        "description": "Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation.",
+        "description": "Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation. Opening an undecided case analysis also starts NocoDB, which its moderation needs.",
         "operationId": "get_suggestion_detail_api_v1_suggestions__category___suggestion_id__get",
         "parameters": [
           {

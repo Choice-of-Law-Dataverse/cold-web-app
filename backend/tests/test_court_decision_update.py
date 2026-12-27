@@ -1,17 +1,19 @@
 """Tests for updating an existing court decision with a case analysis."""
 
+import asyncio
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+import requests
+from fastapi import BackgroundTasks, HTTPException
 from fastapi.routing import APIRoute
 
 from app.auth import require_editor_or_admin
-from app.routes.suggestions import compare_with_court_decision, router, update_court_decision
+from app.routes.suggestions import compare_with_court_decision, get_suggestion_detail, router, update_court_decision
 from app.schemas.suggestions import CourtDecisionUpdateRequest
-from app.services import suggestion_approval
+from app.services import moderation, suggestion_approval
 from app.services.court_decision_update import (
     CourtDecisionChangedError,
     CourtDecisionComparison,
@@ -19,8 +21,9 @@ from app.services.court_decision_update import (
     CourtDecisionUpdate,
     FieldChange,
 )
-from app.services.moderation import ModerationService
+from app.services.moderation import ModerationService, wake_nocodb
 from app.services.moderation_writer import MainDBWriter
+from app.services.nocodb import NocoDBService
 from app.services.suggestions import SuggestionAlreadyModeratedError, SuggestionNotFoundError
 
 MODERATOR = "editor@cold.global"
@@ -261,6 +264,38 @@ class TestUpdate:
             )
 
         assert nocodb.updates == []
+
+
+class TestOpeningAnAnalysis:
+    @pytest.mark.parametrize(
+        ("category", "status", "wakes"),
+        [
+            ("case-analyzer", None, True),
+            ("case-analyzer", "completed", True),
+            ("case-analyzer", "approved", False),
+            ("literature", None, False),
+        ],
+    )
+    def test_starts_nocodb_when_it_may_be_moderated(self, category: str, status: str | None, wakes: bool) -> None:
+        class Suggestions:
+            def get_suggestion_by_id(self, table: str, suggestion_id: int, **kwargs: Any) -> dict[str, Any]:
+                return {"id": suggestion_id, "payload": {}, "moderation_status": status}
+
+        background = BackgroundTasks()
+        user = {**EDITOR, "https://cold.global/roles": ["editor"]}
+
+        asyncio.run(get_suggestion_detail(category, 1, background, user, Suggestions()))  # type: ignore[arg-type]
+
+        assert [task.func for task in background.tasks] == ([wake_nocodb] if wakes else [])
+
+    @pytest.mark.parametrize("error", [requests.ConnectionError("unavailable"), ValueError("not configured")])
+    def test_an_unavailable_nocodb_is_ignored(self, error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
+        def unavailable() -> NocoDBService:
+            raise error
+
+        monkeypatch.setattr(moderation, "nocodb_from_config", unavailable)
+
+        wake_nocodb()
 
 
 class FakeModeration:

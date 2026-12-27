@@ -28,8 +28,14 @@ from app.services.moderation import (
     ModerationService,
     UnknownCategoryError,
     category_for_slug,
+    wake_nocodb,
 )
-from app.services.suggestions import SuggestionAlreadyModeratedError, SuggestionNotFoundError, SuggestionService
+from app.services.suggestions import (
+    TERMINAL_STATUSES,
+    SuggestionAlreadyModeratedError,
+    SuggestionNotFoundError,
+    SuggestionService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -268,12 +274,14 @@ async def list_pending_suggestions(
     summary="Get specific suggestion details",
     description=(
         "Authenticated users can retrieve details for their own submissions. "
-        "Editors and admins can access any suggestion for moderation."
+        "Editors and admins can access any suggestion for moderation. "
+        "Opening an undecided case analysis also starts NocoDB, which its moderation needs."
     ),
 )
 async def get_suggestion_detail(
     category: str,
     suggestion_id: int,
+    background_tasks: BackgroundTasks,
     user: dict[str, Any] = Depends(require_user),
     service: SuggestionService = Depends(get_suggestion_service),
 ) -> SuggestionDetailItem:
@@ -303,6 +311,8 @@ async def get_suggestion_detail(
             )
         if not is_moderator:
             item.pop("token_sub", None)
+        if table == CASE_ANALYZER.table and item.get("moderation_status") not in TERMINAL_STATUSES:
+            background_tasks.add_task(wake_nocodb)
         return SuggestionDetailItem(**item)
     except HTTPException:
         raise

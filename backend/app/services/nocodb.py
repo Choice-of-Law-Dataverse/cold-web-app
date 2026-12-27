@@ -25,6 +25,10 @@ class NocoDBService:
         # Use singleton HTTP session manager for connection pooling
         self.session = http_session_manager.get_session()
 
+    def wake(self) -> None:
+        """Send NocoDB a request that reads no data, so that it starts if it was shut down for lack of use."""
+        self.session.get(f"{self.api_root}/api/v1/health").raise_for_status()
+
     def _records_url(self, table_id: str) -> str:
         return f"{self.api_root}/api/v2/tables/{table_id}/records"
 

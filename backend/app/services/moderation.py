@@ -5,6 +5,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import requests
+
 from app.config import config
 from app.services.court_decision_update import (
     CourtDecisionComparison,
@@ -98,6 +100,18 @@ def nocodb_from_config() -> NocoDBService:
     if not config.NOCODB_BASE_URL or not config.NOCODB_API_TOKEN:
         raise ValueError("NocoDB API credentials not configured")
     return NocoDBService(base_url=config.NOCODB_BASE_URL, api_token=config.NOCODB_API_TOKEN)
+
+
+def wake_nocodb() -> None:
+    """Start NocoDB ahead of a comparison or approval, which would otherwise wait for it.
+
+    Missing settings or an unanswered request are only logged: the comparison or approval
+    reports them, and its own request starts NocoDB too.
+    """
+    try:
+        nocodb_from_config().wake()
+    except (ValueError, requests.RequestException) as e:
+        logger.warning("Could not wake NocoDB: %s", e)
 
 
 class ModerationService:
