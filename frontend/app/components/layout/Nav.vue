@@ -23,7 +23,7 @@
           :class="{ 'max-sm:hidden': isMenuOpen }"
           aria-label="Home"
         >
-          <ColdLogo class="logo-img" :is-rolling="isLoading" />
+          <ColdLogo class="logo-img" :is-rolling="isLoading || waits > 0" />
         </NuxtLink>
 
         <NavMenu v-if="!isExpanded" ref="navMenu" />
@@ -36,6 +36,7 @@
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useLoadingIndicator } from "#imports";
+import { useLogoWaits } from "@/composables/useLogoWait";
 import eventBus from "@/eventBus";
 import ColdLogo from "@/components/logo/ColdLogo.vue";
 import NavSearchBar from "@/components/layout/NavSearchBar.vue";
@@ -43,6 +44,7 @@ import NavMenu from "@/components/layout/NavMenu.vue";
 
 const route = useRoute();
 const { isLoading } = useLoadingIndicator({ hideDelay: 0 });
+const waits = useLogoWaits();
 
 const searchText = ref("");
 const isExpanded = ref(false);

@@ -2,12 +2,17 @@
 
 import json
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
+from app.case_analyzer.steps import AnalysisStep, persisted_key
+from app.case_analyzer.utils.legal_system import requires_common_law_steps
+from app.case_analyzer.validation import is_placeholder_text
 from app.services.azure_storage import download_blob_with_managed_identity
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import (
@@ -15,6 +20,7 @@ from app.services.nocodb import (
     COURT_DECISIONS_PDF_FIELD_ID,
     COURT_DECISIONS_TABLE_ID,
     NocoDBService,
+    WriteOutcomeUnknownError,
 )
 from app.services.suggestions import SuggestionService
 
@@ -38,6 +44,71 @@ DECISION_DATE_KEYS = (
     "date_of_judgment",
     "date",
 )
+
+ANALYZER_STEP_FIELDS: dict[str, tuple[AnalysisStep, str, str]] = {
+    "case_citation": (AnalysisStep.CASE_CITATION, "case_citation", ", "),
+    "choice_of_law_sections": (AnalysisStep.COL_EXTRACTION, "col_sections", "\n\n"),
+    "themes": (AnalysisStep.THEME_CLASSIFICATION, "themes", ", "),
+    "abstract": (AnalysisStep.ABSTRACT, "abstract", "\n\n"),
+    "relevant_facts": (AnalysisStep.RELEVANT_FACTS, "relevant_facts", "\n\n"),
+    "legal_provisions": (AnalysisStep.PIL_PROVISIONS, "pil_provisions", ", "),
+    "choice_of_law_issue": (AnalysisStep.COL_ISSUE, "col_issue", "\n\n"),
+    "courts_position": (AnalysisStep.COURTS_POSITION, "courts_position", "\n\n"),
+    "obiter_dicta": (AnalysisStep.OBITER_DICTA, "obiter_dicta", "\n\n"),
+    "dissenting_opinions": (AnalysisStep.DISSENTING_OPINIONS, "dissenting_opinions", "\n\n"),
+}
+"""Submission field -> the analysis step that produces it, its key in that step's result, and the list separator."""
+
+
+class StructuredDataError(ValueError):
+    """Raised when a field of an analysis holds structured data, which would be published as JSON."""
+
+    def __init__(self, field: str) -> None:
+        super().__init__(f"{field.replace('_', ' ').capitalize()} holds structured data instead of text")
+
+
+def plain_text(field: str, value: Any, separator: str = ", ") -> Any:
+    """Return the value of a field as it may be published: lists of texts joined, other plain values unchanged.
+
+    Raises:
+        StructuredDataError: the value is structured data.
+    """
+    if isinstance(value, list):
+        return separator.join(str(plain_text(field, entry)).strip() for entry in value if entry not in (None, "")) or None
+    if isinstance(value, dict):
+        raise StructuredDataError(field)
+    return value
+
+
+def is_analyzer_step_results(payload: Any) -> bool:
+    """Check if payload holds the analyzer's own step results, as it does until the analysis is submitted."""
+    if not isinstance(payload, dict) or "data" in payload or any(key.endswith("_edited") for key in payload):
+        return False
+    return any(isinstance(payload.get(step), dict) for step, _, _ in ANALYZER_STEP_FIELDS.values())
+
+
+def submitted_data_from_steps(steps: dict[str, Any]) -> dict[str, Any]:
+    """Return analyzer step results in the submitted_data format, without their reasoning and evidence.
+
+    Placeholders such as "NA" are left out: they mean the decision has no such content.
+
+    Raises:
+        StructuredDataError: a step result does not have the expected key.
+    """
+    submitted: dict[str, Any] = {}
+    for field, (step, key, separator) in ANALYZER_STEP_FIELDS.items():
+        result = steps.get(step)
+        text = plain_text(field, result.get(key, result) if isinstance(result, dict) else result, separator)
+        if text is not None and not is_placeholder_text(str(text)):
+            submitted[field] = text
+
+    jurisdiction = steps.get(persisted_key(AnalysisStep.JURISDICTION_DETECTION))
+    if isinstance(jurisdiction, dict):
+        name = jurisdiction.get("precise_jurisdiction")
+        if name and not is_placeholder_text(name):
+            submitted["jurisdiction"] = name
+        submitted["raw_data"] = {"jurisdiction": {**jurisdiction, "precise_jurisdiction": submitted.get("jurisdiction")}}
+    return submitted
 
 
 def norm_key_map(d: dict[str, Any]) -> dict[str, Any]:
@@ -80,12 +151,30 @@ def is_new_submitted_data_format(payload: Any) -> bool:
     return ("abstract" in payload or "courts_position" in payload or "legal_provisions" in payload) and "data" not in payload
 
 
+def _courts_position(position: Any, obiter: Any, dissent: Any, *, include_opinions: bool) -> Any:
+    if not include_opinions:
+        return position
+    parts: list[str] = []
+    for field, label, value in (
+        ("courts_position", "", position),
+        ("obiter_dicta", "Obiter Dicta: ", obiter),
+        ("dissenting_opinions", "Dissenting Opinions: ", dissent),
+    ):
+        text = str(plain_text(field, value) or "").strip()
+        if text:
+            parts.append(f"{label}{text}")
+    return "\n\n".join(parts) or None
+
+
 def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     """Normalize the new submitted_data format for display and NocoDB submission.
 
     The new format has flat keys like 'jurisdiction', 'abstract', 'legal_provisions'
     directly at the top level, with a 'raw_data' JSON string containing original
     analysis results and jurisdiction info.
+
+    A submission that records its edited fields leaves out those the submitter cleared, so only
+    submissions without that record fall back to the analyzer's own sections and themes.
 
     Args:
         submitted_data: The submitted_data from the case_analyzer record
@@ -100,7 +189,7 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["username"] = item.get("username") or submitted_data.get("username")
     result["user_email"] = item.get("user_email") or submitted_data.get("user_email")
     result["model"] = item.get("model") or submitted_data.get("model")
-    result["case_citation"] = item.get("case_citation") or submitted_data.get("case_citation")
+    result["case_citation"] = submitted_data.get("case_citation") or item.get("case_citation")
 
     # Parse raw_data if available for additional context
     raw_data_parsed: dict[str, Any] = {}
@@ -139,34 +228,20 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     jurisdiction_type = jurisdiction_info.get("legal_system_type")
     result["jurisdiction_type"] = jurisdiction_type
 
-    # Sections - prefer direct field, fall back to raw_data.analysisResults
-    col_sections = submitted_data.get("choice_of_law_sections")
-    if not col_sections:
-        analysis_results = raw_data_parsed.get("analysisResults", {}) or {}
-        col_extraction = analysis_results.get("col_extraction", {}) or {}
-        col_sections = col_extraction.get("col_section") or col_extraction.get("col_sections")
-        if isinstance(col_sections, list) and col_sections:
-            col_sections = col_sections[-1] if col_sections else None
-    result["choice_of_law_sections"] = col_sections
-
-    # Theme - prefer direct field, fall back to raw_data.analysisResults
-    theme_val = submitted_data.get("themes")
-    if not theme_val:
-        analysis_results = raw_data_parsed.get("analysisResults", {}) or {}
-        theme_classification = analysis_results.get("theme_classification", {}) or {}
-        theme_val = (
-            theme_classification.get("classification")
-            or theme_classification.get("theme")
-            or theme_classification.get("themes")
-        )
-        if isinstance(theme_val, list) and theme_val:
-            theme_val = theme_val[-1]
-    if isinstance(theme_val, list | dict):
-        try:
-            theme_val = json.dumps(theme_val, ensure_ascii=False)
-        except TypeError, ValueError:
-            theme_val = str(theme_val)
-    result["theme"] = theme_val
+    analysis_results = {} if "editedFields" in raw_data_parsed else raw_data_parsed.get("analysisResults") or {}
+    col_extraction = analysis_results.get("col_extraction") or {}
+    result["choice_of_law_sections"] = plain_text(
+        "choice_of_law_sections",
+        submitted_data.get("choice_of_law_sections") or col_extraction.get("col_section") or col_extraction.get("col_sections"),
+        "\n\n",
+    )
+    theme_classification = analysis_results.get("theme_classification") or {}
+    result["theme"] = (
+        submitted_data.get("themes")
+        or theme_classification.get("classification")
+        or theme_classification.get("theme")
+        or theme_classification.get("themes")
+    )
 
     # Direct fields from new format
     result["abstract"] = submitted_data.get("abstract")
@@ -175,22 +250,14 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["choice_of_law_issue"] = submitted_data.get("choice_of_law_issue")
 
     # Court's Position - check if common law for assembly
-    is_common_law = jurisdiction_type and "common" in jurisdiction_type.lower() if jurisdiction_type else False
+    is_common_law = "common" in (jurisdiction_type or "").lower()
 
-    if is_common_law:
-        parts: list[str] = []
-        cp = submitted_data.get("courts_position")
-        if cp:
-            parts.append(str(cp).strip())
-        ob = submitted_data.get("obiter_dicta")
-        if ob:
-            parts.append(f"Obiter Dicta: {str(ob).strip()}")
-        ds = submitted_data.get("dissenting_opinions")
-        if ds:
-            parts.append(f"Dissenting Opinions: {str(ds).strip()}")
-        result["courts_position"] = "\n\n".join([p for p in parts if p]) or None
-    else:
-        result["courts_position"] = submitted_data.get("courts_position")
+    result["courts_position"] = _courts_position(
+        submitted_data.get("courts_position"),
+        submitted_data.get("obiter_dicta"),
+        submitted_data.get("dissenting_opinions"),
+        include_opinions=is_common_law or requires_common_law_steps(jurisdiction_type, result["jurisdiction"]),
+    )
 
     # Preserve raw data
     result["raw_data"] = submitted_data.get("raw_data")
@@ -245,7 +312,6 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
     result["username"] = item.get("username") or raw.get("username")
     result["user_email"] = item.get("user_email") or raw.get("user_email")
     result["model"] = item.get("model") or raw.get("model")
-    result["case_citation"] = item.get("case_citation") or raw.get("case_citation")
     # Load inner data
     data_obj: Any = raw.get("data") if "data" in raw else raw
     if isinstance(data_obj, str):
@@ -255,6 +321,10 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
             logger.warning("Ignoring malformed nested data on case analyzer record %s", item.get("id"))
     if not isinstance(data_obj, dict):
         data_obj = {}
+
+    result["case_citation"] = (
+        first_match(data_obj, "case_citation_edited") or item.get("case_citation") or raw.get("case_citation")
+    )
 
     # Helpers
     def pref(*names: str) -> Any:
@@ -290,14 +360,7 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
 
     # Sections and themes
     result["choice_of_law_sections"] = last_item(pref("col_section_edited", "col_section"))
-    theme_val = last_item(pref("classification_edited", "classification"))
-    # If list item is dict or list, stringify
-    if isinstance(theme_val, list | dict):
-        try:
-            theme_val = json.dumps(theme_val, ensure_ascii=False)
-        except TypeError, ValueError:
-            theme_val = str(theme_val)
-    result["theme"] = theme_val
+    result["theme"] = last_item(pref("classification_edited", "classification"))
 
     # Abstract and facts
     result["abstract"] = pref("abstract_edited", "abstract", "summary_edited", "summary")
@@ -334,22 +397,12 @@ def normalize_case_analyzer_payload(raw: Any, item: dict[str, Any]) -> dict[str,
         elif "civil" in jt:
             is_common_law = False
 
-    # Court's Position assembly per rules
-    if is_common_law is True:
-        parts: list[str] = []
-        cp = pref("courts_position_edited", "courts_position")
-        if cp:
-            parts.append(str(cp).strip())
-        ob = pref("obiter_dicta_edited", "obiter_dicta")
-        if ob:
-            parts.append(f"Obiter Dicta: {str(ob).strip()}")
-        ds = pref("dissenting_opinions_edited", "dissenting_opinions")
-        if ds:
-            parts.append(f"Dissenting Opinions: {str(ds).strip()}")
-        result["courts_position"] = "\n\n".join([p for p in parts if p]) or None
-    else:
-        # Civil law (or unknown treated as civil per instruction): prefer courts_position_edited
-        result["courts_position"] = pref("courts_position_edited", "courts_position")
+    result["courts_position"] = _courts_position(
+        pref("courts_position_edited", "courts_position"),
+        pref("obiter_dicta_edited", "obiter_dicta"),
+        pref("dissenting_opinions_edited", "dissenting_opinions"),
+        include_opinions=is_common_law is True or requires_common_law_steps(None, result["jurisdiction"]),
+    )
 
     # Preserve raw analyzer output for copy/paste
     try:
@@ -414,19 +467,29 @@ def link_jurisdictions(
     nocodb_service: NocoDBService,
     jurisdiction_ids: list[int],
     merged_id: int | str,
-) -> None:
-    """Link jurisdiction IDs to the court decision record."""
-    if jurisdiction_ids:
-        try:
-            nocodb_service.link_records(
-                table_id=COURT_DECISIONS_TABLE_ID,
-                record_id=int(merged_id),
-                field_id=COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
-                linked_record_ids=jurisdiction_ids,
-            )
-        except Exception as e:
-            logger.exception("Failed to link jurisdictions: %s", str(e))
-            # Continue - record is already created
+) -> bool:
+    """Link jurisdiction IDs to the court decision record and return whether a link was made.
+
+    A refused link is logged, not raised, because the record itself is already saved.
+
+    Raises:
+        WriteOutcomeUnknownError: the link may or may not have been saved.
+    """
+    if not jurisdiction_ids:
+        return False
+    try:
+        nocodb_service.link_records(
+            table_id=COURT_DECISIONS_TABLE_ID,
+            record_id=int(merged_id),
+            field_id=COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
+            linked_record_ids=jurisdiction_ids,
+        )
+    except WriteOutcomeUnknownError:
+        raise
+    except Exception as e:
+        logger.exception("Failed to link jurisdictions: %s", str(e))
+        return False
+    return True
 
 
 def handle_pdf_upload(
@@ -434,11 +497,17 @@ def handle_pdf_upload(
     pdf_url: Any,
     file_name: str | None,
     merged_id: int | str,
-) -> None:
-    """Download PDF from Azure and upload to NocoDB if pdf_url is present."""
+) -> bool:
+    """Copy the submitted PDF from Azure to the court decision and return whether it was attached.
+
+    A failed copy is logged, not raised, because the record itself is already saved.
+
+    Raises:
+        WriteOutcomeUnknownError: the PDF may or may not have been attached.
+    """
     if not pdf_url or not isinstance(pdf_url, str) or not pdf_url.strip():
         logger.warning("No pdf_url found for record %s - skipping PDF upload", merged_id)
-        return
+        return False
 
     try:
         pdf_data = download_blob_with_managed_identity(pdf_url)
@@ -459,15 +528,63 @@ def handle_pdf_upload(
             mime_type="application/pdf",
             field_name="Official Source (PDF)",
         )
+    except WriteOutcomeUnknownError:
+        raise
     except Exception as e:
         logger.exception("Failed to download/upload PDF from %s: %s", pdf_url, str(e))
-        # Continue - record is already created
+        return False
+    return True
 
 
 def normalize_domestic_instruments(updated_fields: dict[str, Any]) -> None:
     """Auto-derive year text for Domestic Instruments if missing."""
     if (not updated_fields.get("date_year_of_entry_into_force")) and updated_fields.get("entry_into_force"):
         updated_fields["date_year_of_entry_into_force"] = str(updated_fields["entry_into_force"])[:4]
+
+
+def normalize_for_approval(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Return the normalized analysis of a case analyzer row, and whether it came from the legacy data column.
+
+    Uses the submitted_data column if available (new records), then the analyzer's step results of an
+    analysis that was never submitted, otherwise the legacy payload.
+
+    Raises:
+        StructuredDataError: a field holds structured data that cannot be published as text.
+    """
+    submitted_data = item.get("submitted_data")
+    payload = item.get("payload") or {}
+    is_legacy = False
+    if submitted_data:
+        normalized = normalize_submitted_data(submitted_data, item)
+    elif is_analyzer_step_results(payload):
+        normalized = normalize_submitted_data(submitted_data_from_steps(payload), item)
+    else:
+        normalized = normalize_case_analyzer_payload(payload, item)
+        is_legacy = True
+    return {key: value if key == "raw_data" else plain_text(key, value) for key, value in normalized.items()}, is_legacy
+
+
+def submitted_pdf(item: dict[str, Any]) -> tuple[Any, Any]:
+    """Return the URL of the PDF stored with the draft and its file name, which the payload may give instead."""
+    legacy_data = item.get("data", {})
+    if isinstance(legacy_data, str):
+        try:
+            legacy_data = json.loads(legacy_data)
+        except TypeError, ValueError:
+            legacy_data = {}
+    if not isinstance(legacy_data, dict):
+        legacy_data = {}
+    payload: dict[str, Any] = item.get("payload") or {}
+    return legacy_data.get("pdf_url"), legacy_data.get("file_name") or payload.get("file_name")
+
+
+@contextmanager
+def _keeping_new_record(merged_id: int | str) -> Generator[None]:
+    """Log an unconfirmed addition to a record just created: failing the approval would create it again."""
+    try:
+        yield
+    except WriteOutcomeUnknownError:
+        logger.exception("Could not confirm an addition to new court decision %s", merged_id)
 
 
 def approve_case_analyzer(
@@ -480,17 +597,11 @@ def approve_case_analyzer(
 ) -> int:
     """Insert a case analysis into Court_Decisions via the NocoDB API and return the new record id.
 
-    Uses submitted_data column if available (new records), otherwise falls back
-    to normalizing from the legacy data column (backwards compatibility). The
-    normalized legacy payload is stored back through `session`, which must be the
+    The normalized legacy payload is stored back through `session`, which must be the
     session holding the moderation lock on the suggestion row.
     """
-    original_payload: dict[str, Any] = item.get("payload") or {}
-    submitted_data = item.get("submitted_data")
-    if submitted_data and is_new_submitted_data_format(submitted_data):
-        normalized = normalize_submitted_data(submitted_data, item)
-    else:
-        normalized = normalize_case_analyzer_payload(original_payload, item)
+    normalized, is_legacy = normalize_for_approval(item)
+    if is_legacy:
         suggestion_service.update_payload("case_analyzer", item["id"], {"normalized": normalized}, session=session)
 
     court_decision_data = writer.prepare_case_analyzer_for_court_decisions(normalized)
@@ -504,20 +615,11 @@ def approve_case_analyzer(
         logger.error("Failed to get record ID from NocoDB response: %s", created_record)
         raise ValueError("Failed to create record in NocoDB")
 
-    link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
+    with _keeping_new_record(merged_id):
+        link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
 
-    legacy_data = item.get("data", {})
-    if isinstance(legacy_data, str):
-        try:
-            legacy_data = json.loads(legacy_data)
-        except TypeError, ValueError:
-            legacy_data = {}
-    if not isinstance(legacy_data, dict):
-        legacy_data = {}
-
-    pdf_url = legacy_data.get("pdf_url")
-    file_name = legacy_data.get("file_name") or original_payload.get("file_name")
-
-    handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
+    pdf_url, file_name = submitted_pdf(item)
+    with _keeping_new_record(merged_id):
+        handle_pdf_upload(nocodb_service, pdf_url, file_name, merged_id)
 
     return int(merged_id)

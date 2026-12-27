@@ -148,6 +148,22 @@ Progress is saved continuously, so if the connection drops mid-analysis the user
 
 Try it at [cold.global/court-decision/new](https://cold.global/court-decision/new).
 
+#### How to Moderate a Case Analysis
+
+Open the analysis in **Moderation → Case Analyzer**. Check the citation and judgment against the submitted PDF. The page searches current court decisions by citation. If the citation differs or the search is empty, try a distinctive party name or the CoLD ID. Use **Load More** to check additional matches. Confirm the court, parties, and judgment date before choosing a record.
+
+| What you find                                             | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A new decision                                            | Once you have ruled out an existing match, choose **Approve as New Decision** and confirm. This creates a record in NocoDB.                                                                                                                                                                                                                                                                                                                                                                                    |
+| An existing decision with missing or outdated information | Select the matching decision and compare each proposed value with the published value. Empty fields start selected. Clear any you cannot verify. Select an occupied field only to replace its text. Internal notes are appended, and a jurisdiction or PDF is offered only if missing. The submitted decision date is offered as **Date of Judgment**; **Date** is offered only if empty, because it often holds the publication date. Choose **Update** for the matching CoLD ID. This approves the analysis. |
+| An existing decision that needs no changes                | Choose **Reject** to close the duplicate submission and leave the published decision unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+If the analysis or decision changes while you are reviewing it, check the refreshed status and compare the values again before updating.
+
+If an update succeeds only in part, the analysis is approved. Add the missing fields named in the message directly in NocoDB.
+
+If **Check the Interrupted Update** appears, open the indicated NocoDB record and compare it with the saved before and proposed values. Select only the fields you verified were saved, confirm the check, and choose **Approve Verified Changes**. Add any remaining changes in NocoDB. If nothing was saved, leave all fields unchecked, confirm the check, and choose **Nothing Saved — Return to Review**. Both actions record the outcome without repeating the write.
+
 ## Quick Start
 
 ### Prerequisites

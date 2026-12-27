@@ -110,12 +110,12 @@ export const ANALYZER_FIELD_MAP: Record<
   },
   choiceOfLawSections: {
     label: "Choice of Law Sections",
-    keys: ["col_sections_edited", "col_sections"],
+    keys: ["col_sections_edited", "col_sections", "col_extraction"],
     nestedKeys: ["col_sections"],
   },
   themes: {
     label: "Themes",
-    keys: ["themes_edited", "themes"],
+    keys: ["themes_edited", "themes", "theme_classification"],
     nestedKeys: ["themes"],
     joinWith: ", ",
   },

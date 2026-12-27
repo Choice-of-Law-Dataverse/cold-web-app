@@ -490,7 +490,7 @@ export interface paths {
     };
     /**
      * Get specific suggestion details
-     * @description Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation.
+     * @description Authenticated users can retrieve details for their own submissions. Editors and admins can access any suggestion for moderation. Opening an undecided case analysis also starts NocoDB, which its moderation needs.
      */
     get: operations["get_suggestion_detail_api_v1_suggestions__category___suggestion_id__get"];
     put?: never;
@@ -523,6 +523,64 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/suggestions/case-analyzer/court-decisions/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Find live court decisions by title, citation, or CoLD ID */
+    get: operations["find_decisions_for_moderation_api_v1_suggestions_case_analyzer_court_decisions_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record the verified outcome of an interrupted update */
+    post: operations["reconcile_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/suggestions/case-analyzer/{suggestion_id}/court-decisions/{cold_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare a case analysis with an existing court decision
+     * @description Returns the fields in which a case analysis differs from an existing court decision, with the current and the proposed value of each. Changes nothing. Returns 404 when the suggestion or the court decision does not exist. Requires editor or admin role.
+     */
+    get: operations["compare_with_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update an existing court decision from a case analysis
+     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
+     */
+    patch: operations["update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch"];
     trace?: never;
   };
   "/suggestions/{category}/{suggestion_id}/reject": {
@@ -1188,6 +1246,17 @@ export interface components {
        */
       resume: boolean;
     };
+    /** CourtDecisionComparisonResponse */
+    CourtDecisionComparisonResponse: {
+      /** @description CoLD ID of the court decision (e.g. 'CD-AUS-1167'). */
+      coldId: string;
+      /** @description Citation of the court decision. */
+      caseCitation: string | null;
+      /** @description State of the record and proposal compared. Send it back with the update. */
+      version: string;
+      /** @description Fields in which the analysis differs from the record. */
+      changes: components["schemas"]["CourtDecisionFieldChange"][];
+    };
     /** CourtDecisionDetail */
     CourtDecisionDetail: {
       /** @description CoLD unique identifier (e.g. 'CD-CHE-42', 'DI-FRA-3'). */
@@ -1251,6 +1320,27 @@ export interface components {
       quote?: string | null;
       textOfTheRelevantLegalProvisions?: string | null;
       officialSourceUrl?: string | null;
+    };
+    /** CourtDecisionFieldChange */
+    CourtDecisionFieldChange: {
+      /** @description Field name, as shown in NocoDB (e.g. 'Abstract'). */
+      field: string;
+      /** @description Value the record has now, or null when it is empty. */
+      current: string | null;
+      /** @description Value the record gets when this field is chosen. */
+      proposed: string;
+    };
+    /** CourtDecisionMatch */
+    CourtDecisionMatch: {
+      coldId: string;
+      caseCitation: string | null;
+      caseTitle: string | null;
+      date: string | null;
+    };
+    /** CourtDecisionMatches */
+    CourtDecisionMatches: {
+      totalMatches: number;
+      results: components["schemas"]["CourtDecisionMatch"][];
     };
     /** CourtDecisionRecord */
     CourtDecisionRecord: {
@@ -1407,6 +1497,13 @@ export interface components {
       submitter_email?: string | null;
       /** @description Submitter comments */
       submitter_comments?: string | null;
+    };
+    /** CourtDecisionUpdateRequest */
+    CourtDecisionUpdateRequest: {
+      /** @description Fields to write, from the comparison's `changes`. */
+      fields: string[];
+      /** @description The comparison's `version`. */
+      version: string;
     };
     /** DetailBase */
     DetailBase: {
@@ -2617,6 +2714,13 @@ export interface components {
       /** @description Number of suggestions awaiting moderation in this category. */
       pendingCount: number;
     };
+    /** PendingCourtDecisionUpdate */
+    PendingCourtDecisionUpdate: {
+      operationId: string;
+      recordId: number;
+      coldId: string;
+      changes: components["schemas"]["CourtDecisionFieldChange"][];
+    };
     /** PendingSuggestionItem */
     PendingSuggestionItem: {
       id: number;
@@ -2722,6 +2826,12 @@ export interface components {
       /** @description Comma-separated thematic categories. */
       themes?: string | null;
       themeCode?: string | null;
+    };
+    /** ReconcileCourtDecisionRequest */
+    ReconcileCourtDecisionRequest: {
+      operationId: string;
+      /** @description Fields verified in NocoDB. Send an empty list if none were saved. */
+      savedFields: string[];
     };
     /** RecordBase */
     RecordBase: {
@@ -3124,7 +3234,10 @@ export interface components {
     /** SuggestionDetailItem */
     SuggestionDetailItem: {
       id: number;
+      pendingCourtDecision?:
+        components["schemas"]["PendingCourtDecisionUpdate"] | null;
       createdAt?: string | null;
+      caseCitation?: string | null;
       payload?: {
         [key: string]: unknown;
       };
@@ -4304,6 +4417,154 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusMessage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  find_decisions_for_moderation_api_v1_suggestions_case_analyzer_court_decisions_search_get: {
+    parameters: {
+      query: {
+        query: string;
+        page?: number;
+        page_size?: number;
+      };
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CourtDecisionMatches"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reconcile_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReconcileCourtDecisionRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusMessage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_with_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+        cold_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CourtDecisionComparisonResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+        cold_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CourtDecisionUpdateRequest"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

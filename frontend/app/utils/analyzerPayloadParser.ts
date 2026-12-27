@@ -27,6 +27,11 @@ export function extractStringFromPayload(
   return undefined;
 }
 
+/**
+ * Returns the text of a stored analyzer value, or undefined when it has none.
+ * An object that has one of `preferredNestedKeys` but no text there is an empty
+ * result, such as a decision that cites no provisions.
+ */
 export function coerceValueToString(
   value: unknown,
   preferredNestedKeys: string[] = [],
@@ -68,6 +73,9 @@ export function coerceValueToString(
         );
         if (result) return result;
       }
+    }
+    if (preferredNestedKeys.some((key) => key in obj)) {
+      return undefined;
     }
     const fallbackKeys = [
       "text",

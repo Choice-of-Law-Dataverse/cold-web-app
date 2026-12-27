@@ -9,6 +9,21 @@ from sqlalchemy.orm import sessionmaker
 from app.config import config
 from app.services.db_manager import db_manager
 
+PUBLISHED_DATE_FORMAT = "%d.%m.%Y"
+
+
+def parse_day(value: Any) -> date | None:
+    """Return the day a date in the published or ISO format names, or None when it is not a full day."""
+    text = str(value or "").strip()
+    try:
+        return date.strptime(text, PUBLISHED_DATE_FORMAT)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(text).date()
+    except ValueError:
+        return None
+
 
 class MainDBWriter:
     READ_ONLY_FIELDS: ClassVar[set[str]] = {
@@ -210,6 +225,10 @@ class MainDBWriter:
         """
         Transform normalized case_analyzer data into Court_Decisions-compatible format.
         Combines multiple metadata fields into Internal_Notes.
+
+        The decision date is the date of judgment, a column that takes only full days. It also
+        fills the general date, in the published format that search sorts by. Anything less than
+        a full day, such as a year, fills only the general date.
         """
         prepared: dict[str, Any] = {}
 
@@ -217,7 +236,12 @@ class MainDBWriter:
         if normalized.get("case_citation"):
             prepared["case_citation"] = normalized["case_citation"]
         if normalized.get("date"):
-            prepared["date"] = normalized["date"]
+            day = parse_day(normalized["date"])
+            if day is None:
+                prepared["date"] = normalized["date"]
+            else:
+                prepared["decision_date"] = day.isoformat()
+                prepared["date"] = day.strftime(PUBLISHED_DATE_FORMAT)
         if normalized.get("abstract"):
             prepared["abstract"] = normalized["abstract"]
         if normalized.get("relevant_facts"):
