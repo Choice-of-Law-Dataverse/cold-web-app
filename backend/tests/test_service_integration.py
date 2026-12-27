@@ -376,6 +376,14 @@ class TestAutoDetectPath:
         assert by_step["jurisdiction_detection"] == ["in_progress", "completed"]
 
     @pytest.mark.asyncio
+    async def test_auto_detect_reads_the_cleaned_text(self) -> None:
+        detect = AsyncMock(return_value=_CIVIL_JURISDICTION)
+        with patch.multiple(_SERVICE, **{**_CIVIL_PATCHES, "detect_jurisdiction": detect}):
+            async for _event in analyze_case_streaming("**Swiss** law<br>applies.", None, draft_id=0):
+                pass
+        detect.assert_awaited_once_with("Swiss law applies.")
+
+    @pytest.mark.asyncio
     async def test_auto_detect_includes_jurisdiction_data(self) -> None:
         patches = {**_CIVIL_PATCHES, "detect_jurisdiction": AsyncMock(return_value=_CIVIL_JURISDICTION)}
         with patch.multiple(_SERVICE, **patches):

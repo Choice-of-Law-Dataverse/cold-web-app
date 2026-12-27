@@ -193,7 +193,7 @@ async def analyze_case_streaming(
         if not col_cached:
             yield {"step": AnalysisStep.COL_EXTRACTION, "status": "in_progress"}
 
-        jurisdiction_source = jurisdiction_override or asyncio.create_task(detect_jurisdiction(text))
+        jurisdiction_source = jurisdiction_override or asyncio.create_task(detect_jurisdiction(doc_ctx.text))
         col_task = asyncio.create_task(extract_col_section(doc_ctx)) if not col_cached else None
 
         try:
