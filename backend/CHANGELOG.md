@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.4...backend-v1.5.0) (2026-12-27)
+
+
+### Features
+
+* **case-analyzer:** choose what to accept when moderating an analysis ([#607](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/607)) ([0b98ee3](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/0b98ee3cf1555f2caffb01527ef9cf9ec485be3c))
+* **case-analyzer:** update existing court decisions during moderation ([#605](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/605)) ([aa67098](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/aa67098c5df51025cae27183ba3af036ca40ef2e))
+
+
+### Bug Fixes
+
+* **case-analyzer:** accept only the PDF itself in uploads ([#606](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/606)) ([fd322c9](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/fd322c910bb951c871923e6e5c2cd2bd2e40475e))
+
 ## [1.4.4](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.4.3...backend-v1.4.4) (2026-12-27)
 
 
