@@ -10,21 +10,23 @@ from agents.usage import Usage
 
 from app.case_analyzer.tools.document_nav import (
     MAX_PARAGRAPH_CHARS,
+    MIN_PARAGRAPH_CHARS,
     NAV_TOOLS,
     DocumentContext,
     _detect_headings,
+    _merge_spans,
+    _paragraph_spans,
+    _split_span,
     _truncate,
     clean_document_text,
     get_paragraph_containing,
     list_headings,
-    merge_fragments,
     read_head,
     read_paragraphs,
     read_section,
     read_tail,
     read_window,
     search,
-    split_oversized_paragraph,
 )
 
 FIXTURE_TEXT = """# Introduction
@@ -367,6 +369,15 @@ class TestNavToolsRoster:
             assert not re.search(r"tools=\[(?!\])", source), f"{path.name} hardcodes a tool list"
 
 
+def _split(text: str, max_chars: int) -> list[str]:
+    return [text[start:end] for start, end in _split_span(text, (0, len(text)), max_chars)]
+
+
+def _merged(paragraphs: list[str]) -> list[str]:
+    text = "\n\n".join(paragraphs)
+    return [text[start:end] for start, end in _merge_spans(text, _paragraph_spans(text))]
+
+
 class TestOversizedParagraphs:
     def test_long_paragraph_splits_at_line_breaks(self) -> None:
         lines = [f"Line {n} " + "x" * 90 for n in range(60)]
@@ -377,17 +388,17 @@ class TestOversizedParagraphs:
 
     def test_single_line_splits_at_sentence_ends(self) -> None:
         text = " ".join(f"Sentence {n} states a rule." for n in range(200))
-        parts = split_oversized_paragraph(text, max_chars=500)
+        parts = _split(text, max_chars=500)
         assert all(len(p) <= 500 for p in parts)
         assert all(p.endswith(".") for p in parts)
         assert " ".join(parts) == text
 
     def test_text_without_whitespace_is_cut_to_size(self) -> None:
-        assert split_oversized_paragraph("x" * 1050, max_chars=500) == ["x" * 500, "x" * 500, "x" * 50]
+        assert _split("x" * 1050, max_chars=500) == ["x" * 500, "x" * 500, "x" * 50]
 
     def test_pieces_keep_the_original_whitespace_between_sentences(self) -> None:
         text = "  ".join(f"Sentence {n} states\na rule." for n in range(200))
-        parts = split_oversized_paragraph(text, max_chars=500)
+        parts = _split(text, max_chars=500)
         assert len(parts) > 1
         assert all(len(p) <= 500 and p in text for p in parts)
         assert any("rule.  Sentence" in p for p in parts)
@@ -412,7 +423,7 @@ class TestFragmentMerging:
     body = "The court finds that the parties chose Swiss law for their contract. " * 4
 
     def test_fragments_join_the_paragraph_after_them(self) -> None:
-        assert merge_fragments(["Page 3", "1.", self.body]) == [f"Page 3\n\n1.\n\n{self.body}"]
+        assert _merged(["Page 3", "1.", self.body]) == [f"Page 3\n\n1.\n\n{self.body}"]
 
     def test_heading_starts_its_merged_paragraph_and_is_still_detected(self) -> None:
         ctx = DocumentContext(draft_id=1, text=f"Judgment of 3 May\n\n## Applicable law\n\n{self.body}")
@@ -420,11 +431,15 @@ class TestFragmentMerging:
         assert ctx.headings == [("## Applicable law", 1)]
 
     def test_trailing_fragments_join_the_paragraph_before_them(self) -> None:
-        assert merge_fragments([self.body, "Signed.", "Judge X"]) == [f"{self.body}\n\nSigned.\n\nJudge X"]
+        assert _merged([self.body, "Signed.", "Judge X"]) == [f"{self.body}\n\nSigned.\n\nJudge X"]
+
+    def test_merging_stops_once_the_minimum_is_reached(self) -> None:
+        merged = _merged([f"Short paragraph number {n:03d}." for n in range(100)])
+        assert all(MIN_PARAGRAPH_CHARS <= len(p) < 2 * MIN_PARAGRAPH_CHARS for p in merged)
 
     def test_merging_never_exceeds_the_paragraph_limit(self) -> None:
         long_body = "y" * (MAX_PARAGRAPH_CHARS - 10)
-        assert merge_fragments(["z" * 150, long_body]) == ["z" * 150, long_body]
+        assert _merged(["z" * 150, long_body]) == ["z" * 150, long_body]
 
 
 class TestCleanDocumentText:
@@ -472,7 +487,7 @@ class TestCleanDocumentText:
         assert clean_document_text("the parties<br>, however") == "the parties, however"
 
     def test_inline_markup_is_removed_but_identifiers_keep_underscores(self) -> None:
-        text = clean_document_text("**_1-_** _contrato internacional_ , em outro._<sup>6</sup> BGer 4A_543/2018")
+        text = clean_document_text("**_1-_** _contrato internacional_ , _em outro._<sup>6</sup> BGer 4A_543/2018")
         assert text == "1- contrato internacional, em outro.⁶ BGer 4A_543/2018"
 
     def test_short_picture_text_goes_and_long_picture_text_stays(self) -> None:
@@ -488,9 +503,12 @@ class TestPageBreaks:
     header = "ESTADO DO RIO GRANDE DO SUL PODER JUDICIÁRIO TRIBUNAL DE JUSTIÇA"
     filler = "\n\n".join(f"Paragraph {n} of the reasons." for n in range(12))
 
-    def test_page_number_mid_sentence_joins_a_capitalised_continuation(self) -> None:
-        text = clean_document_text("Its members include China, Japan and South-East\n\n20\n\nAsia, among others.")
-        assert text == "Its members include China, Japan and South-East Asia, among others."
+    def test_number_before_a_capitalised_block_stays_since_it_may_number_a_paragraph(self) -> None:
+        for text in (
+            "Between Foster and Driscoll\n\n1\n\nThis is an appeal from the High Court.",
+            "Its members include China, Japan and South-East\n\n20\n\nAsia, among others.",
+        ):
+            assert clean_document_text(text) == text
 
     def test_footnotes_between_the_halves_move_after_the_sentence(self) -> None:
         text = clean_document_text(
@@ -504,3 +522,49 @@ class TestPageBreaks:
         assert text.count(self.header) == 1
         assert text.count("UGS") == 1
         assert "\n\n3\n\n" not in text
+
+    def test_docket_numbers_are_not_page_markers(self) -> None:
+        for docket in ("315/2020", "# 1234/2019", "12/1998"):
+            text = f"First.\n\n{docket}\n\nSecond."
+            assert clean_document_text(text) == text
+
+    def test_repeated_and_numbered_headings_stay(self) -> None:
+        findings = ["Swiss law was chosen.", "No choice was made.", "The seller resides in Bern.", "Public policy is met."]
+        sections = [
+            f"## Question {n}\n\nThe court turns to claim {n}: {finding}\n\n## Applicable law\n\n{finding}"
+            for n, finding in enumerate(findings, start=1)
+        ]
+        text = "\n\n".join(sections)
+        assert clean_document_text(text) == text
+
+    def test_running_header_formatted_as_a_heading_goes_at_page_breaks(self) -> None:
+        pages = [f"Sentence {n} ends here.\n\n{n}\n\n## SUPREME COURT OF VICTORIA" for n in range(1, 6)]
+        text = clean_document_text("\n\n".join(pages))
+        assert text.count("SUPREME COURT OF VICTORIA") == 1
+
+    def test_list_items_are_not_joined(self) -> None:
+        text = "The court considers\n\na) the choice of law\n\nb) the place of performance\n\nii. the closest connection"
+        assert clean_document_text(text) == text
+
+
+class TestEmphasis:
+    @pytest.mark.parametrize(
+        "text", ["A.________ AG v. B.________", "A._, B._ and C._", "S*** v. T***", "4A_543/2018 and 4A_12/2019"]
+    )
+    def test_redacted_names_and_docket_numbers_stay(self, text: str) -> None:
+        assert clean_document_text(text) == text
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("The **parties** chose _Swiss_ law.", "The parties chose Swiss law."),
+            ("## _Foster_ v _Driscoll_", "## Foster v Driscoll"),
+            ("**_1-_** The claim", "1- The claim"),
+            ("**The parties\nchose** Swiss law.", "The parties\nchose Swiss law."),
+            ("|**Court:**|_High Court_|", "|Court:|High Court|"),
+            (f"**{'word ' * 1000}end**", f"{'word ' * 1000}end"),
+            ("JUDGMENT\n\n**********\n\nThe appeal fails.", "JUDGMENT\n\nThe appeal fails."),
+        ],
+    )
+    def test_paired_emphasis_goes(self, text: str, expected: str) -> None:
+        assert clean_document_text(text) == expected

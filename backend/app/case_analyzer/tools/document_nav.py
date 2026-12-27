@@ -26,16 +26,24 @@ _BLOCK_SEPARATOR_RE = re.compile(r"\n[ \t]*\n")
 _PAGE_MARKER_RE = re.compile(
     r"^(?:[-–—]\s*\d{1,4}\s*[-–—]"
     r"|(?:page|p\.|pág\.?|página|seite|pagina)\s*\d{1,4}(?:\s*(?:/|of|de|von|di)\s*\d{1,4})?"
-    r"|\d{1,4}\s*(?:/|of|de|von)\s*\d{1,4}"
+    r"|(?P<page>\d{1,4})\s*(?:/|of|de|von)\s*(?P<total>\d{1,4})"
     r"|(?:\.\s*){3,}\d{1,4})$",
     re.IGNORECASE,
 )
+_DOCKET_YEARS = range(1900, 2100)
 _BARE_NUMBER_RE = re.compile(r"^\d{1,4}\.?$")
+_PAGE_NUMBER_RE = re.compile(r"^\d{1,4}$")
+_LIST_ITEM_RE = re.compile(r"^(?:[a-z]|[ivx]{1,4})[.)]\s")
 FURNITURE_MIN_SPREAD = 0.25
 MIN_FURNITURE_LETTERS = 8
 _FOOTNOTE_RE = re.compile(r"^>\s*\d{1,3}\s+\S")
 _NUMBERED_BLOCK_RE = re.compile(r"^[-–—>#*\s\[]*(?:note:?\s*)?\d", re.IGNORECASE)
-_EMPHASIS_RE = re.compile(r"(?<![\w*])(?:\*{1,3}|_{1,2})(?=\S)|(?<=\S)(?:\*{1,3}|_{1,2})(?![\w*])")
+_EMPHASIZED = r"((?:[^\n]|\n(?![ \t]*\n)){1,20000}?)"
+_ASTERISK_EMPHASIS_RE = re.compile(r"(?<![^\s_(\[{\"'«“„‘>|/–—-])(\*{1,3})(?=[^\s*])" + _EMPHASIZED + r"(?<=[^\s*])\1(?!\*)")
+_UNDERSCORE_EMPHASIS_RE = re.compile(r"(?<![^\s*(\[{\"'«“„‘>|/–—-])(_{1,2})(?=[^\s_])" + _EMPHASIZED + r"(?<=[^\s_])\1(?!\w)")
+"""Emphasis opens only after a space, a bracket, a quote, a dash, a table cell border or another marker: in "A._, B._"
+nothing opens."""
+_RULE_LINE_RE = re.compile(r"^[ \t]*(?:\*{3,}|_{3,})[ \t]*$", re.MULTILINE)
 _SUPERSCRIPT_RE = re.compile(r"<sup>\s*([0-9]+)\s*</sup>", re.IGNORECASE)
 _LINE_BREAK_TAG_RE = re.compile(r"[ \t]*</?br\b[^>]*>[ \t]*", re.IGNORECASE)
 _HTML_TAG_RE = re.compile(r"</?(?:sup|sub|u|b|i|em|strong|span|mark)\b[^>]*>", re.IGNORECASE)
@@ -106,22 +114,8 @@ type Span = tuple[int, int]
 """A paragraph as start and end offsets into the document text, so it is always a verbatim slice of it."""
 
 
-def merge_fragments(paragraphs: list[str], min_chars: int = MIN_PARAGRAPH_CHARS) -> list[str]:
-    """Prepend paragraphs shorter than min_chars (headings, page numbers, stray lines) to the paragraph after them.
-
-    The paragraphs are taken as consecutive blocks separated by a blank line; see _merge_spans.
-    """
-    text = "\n\n".join(paragraphs)
-    spans: list[Span] = []
-    offset = 0
-    for paragraph in paragraphs:
-        spans.append((offset, offset + len(paragraph)))
-        offset += len(paragraph) + 2
-    return [text[start:end] for start, end in _merge_spans(text, spans, min_chars)]
-
-
 def _merge_spans(text: str, spans: list[Span], min_chars: int = MIN_PARAGRAPH_CHARS) -> list[Span]:
-    """Merge spans shorter than min_chars into the span after them, keeping the original text between them.
+    """Merge spans shorter than min_chars into the span after them until they reach it, keeping the text between them.
 
     A heading always starts the paragraph it is merged into, so heading detection still finds it; nothing is merged
     past MAX_PARAGRAPH_CHARS, and trailing fragments join the paragraph before them. A merged paragraph runs from the
@@ -133,11 +127,10 @@ def _merge_spans(text: str, spans: list[Span], min_chars: int = MIN_PARAGRAPH_CH
         if pending and (_heading_line(text[start:end]) is not None or end - pending[0] > MAX_PARAGRAPH_CHARS):
             merged.append(pending)
             pending = None
-        if end - start < min_chars:
-            pending = (pending[0] if pending else start, end)
-            continue
-        merged.append((pending[0] if pending else start, end))
-        pending = None
+        pending = (pending[0] if pending else start, end)
+        if end - pending[0] >= min_chars:
+            merged.append(pending)
+            pending = None
     if pending:
         tail_start, tail_end = pending
         if merged and _heading_line(text[tail_start:tail_end]) is None and tail_end - merged[-1][0] <= MAX_PARAGRAPH_CHARS:
@@ -160,7 +153,10 @@ class LexicalHit:
 
 
 def _furniture_key(block: str) -> str:
-    return re.sub(r"\d+", "#", " ".join(block.split()).casefold())
+    """The block as compared with others: digits are ignored, as a header can hold the page number, except in a
+    heading, where they are all that tells "Question 1" from "Question 2"."""
+    key = " ".join(block.split()).casefold()
+    return key if _heading_line(block) is not None else re.sub(r"\d+", "#", key)
 
 
 def _picture_text(match: re.Match[str]) -> str:
@@ -169,22 +165,25 @@ def _picture_text(match: re.Match[str]) -> str:
     return inner if len(inner) > MAX_FURNITURE_CHARS else ""
 
 
-def _strip_emphasis(line: str) -> str:
-    """Remove markdown emphasis markers, repeating for nested ones such as **_1-_**."""
-    while (stripped := _EMPHASIS_RE.sub("", line)) != line:
-        line = stripped
-    return line
+def _strip_emphasis(text: str) -> str:
+    """Remove paired markdown emphasis markers, repeating for nested ones such as **_1-_**.
+
+    Only a pair goes: underscores and asterisks also stand for redacted names ("A.________ AG", "S***").
+    """
+    while (stripped := _UNDERSCORE_EMPHASIS_RE.sub(r"\2", _ASTERISK_EMPHASIS_RE.sub(r"\2", text))) != text:
+        text = stripped
+    return text
 
 
 def _strip_inline_markup(text: str) -> str:
-    """Remove picture noise, emphasis and inline HTML tags.
+    """Remove picture noise, drawn lines, emphasis and inline HTML tags.
 
     A <br> becomes a space rather than nothing, since it separates words ("BANK OF INDIA<br>and"), and not a line
     break, since it sits inside a single line such as a markdown table row.
     """
     text = _PICTURE_TEXT_RE.sub(_picture_text, text)
-    lines = (line if line.lstrip().startswith("#") else _strip_emphasis(line) for line in text.split("\n"))
-    text = _SUPERSCRIPT_RE.sub(lambda match: match.group(1).translate(_SUPERSCRIPT_DIGITS), "\n".join(lines))
+    text = _strip_emphasis(_RULE_LINE_RE.sub("", text))
+    text = _SUPERSCRIPT_RE.sub(lambda match: match.group(1).translate(_SUPERSCRIPT_DIGITS), text)
     text = _HTML_TAG_RE.sub("", _LINE_BREAK_TAG_RE.sub(" ", text))
     return _SPACE_BEFORE_PUNCTUATION_RE.sub("", text)
 
@@ -194,18 +193,10 @@ def _is_open(block: str) -> bool:
     return not block.rstrip().endswith(_SENTENCE_END) and _heading_line(block) is None
 
 
-def _continues(previous: str, block: str, after_page_break: bool = False) -> bool:
-    """Whether block continues the sentence previous was cut off in.
-
-    Across a blank line only a lowercase start shows that; across a removed page number any text block does.
-    """
-    first = block.lstrip()[:1]
+def _continues(previous: str, block: str) -> bool:
+    """Whether block continues the sentence previous was cut off in: it starts in lowercase and is no list item."""
     return (
-        bool(first)
-        and (first.islower() or (after_page_break and first.isalnum()))
-        and not block.lstrip().startswith(("http", "www."))
-        and _heading_line(block) is None
-        and _is_open(previous)
+        block[:1].islower() and not block.startswith(("http", "www.")) and not _LIST_ITEM_RE.match(block) and _is_open(previous)
     )
 
 
@@ -214,9 +205,20 @@ def _is_sentence(block: str) -> bool:
     return block.rstrip().endswith((".", ";")) and len(block.split()) >= 6
 
 
+def _is_page_marker(block: str) -> bool:
+    """A page marker such as "- 2 -", "Page 4" or "3/12", but not a docket number such as "315/2020"."""
+    match = _PAGE_MARKER_RE.match(block.lstrip("# "))
+    if match is None:
+        return False
+    if match["page"] is None:
+        return True
+    page, total = int(match["page"]), int(match["total"])
+    return page <= total and total not in _DOCKET_YEARS
+
+
 def _furniture_keys(blocks: list[str]) -> set[str]:
     """Running headers and footers: short blocks (with at least MIN_FURNITURE_LETTERS letters if they contain digits) repeated
-    MIN_FURNITURE_REPEATS times or more across at least FURNITURE_MIN_SPREAD of the document, digits ignored.
+    MIN_FURNITURE_REPEATS times or more across at least FURNITURE_MIN_SPREAD of the document, compared by _furniture_key.
 
     The spread rule spares repeated table cells. The letter rule and skipping blocks that start with a number spare
     footnotes and numbered paragraph headings, which look alike once their digits are ignored; full sentences a court
@@ -237,23 +239,18 @@ def _furniture_keys(blocks: list[str]) -> set[str]:
     return {key for key, found in positions.items() if len(found) >= MIN_FURNITURE_REPEATS and found[-1] - found[0] >= span}
 
 
-def clean_document_text(text: str) -> str:
-    """Remove PDF page furniture and rejoin sentences that a page break split.
+def _page_furniture(blocks: list[str]) -> list[bool]:
+    """Whether each block is a page marker or a repeat of a running header or footer (see _furniture_keys).
 
-    Running headers and footers (see _furniture_keys) keep only their first occurrence, so an identifier printed in
-    every header is still there once; short blocks that nearly match one (an OCR-garbled copy) go too. Page markers
-    such as "- 2 -", "Page 4" or "3/12" go; a bare number goes only next to removed furniture or inside a sentence a
-    page break split, since it is otherwise often a paragraph number. Footnotes printed between the two halves of a split sentence move after it.
-    Short OCR'd picture text (logos, seals), inline markdown emphasis and HTML tags
-    are removed (footnote markers become superscript digits), and a block that ends mid-sentence is joined with the
-    next when it continues in lowercase.
+    A running header can look like a heading, and a court can repeat a heading for every claim. A repeated heading is
+    therefore furniture only at a page break: next to a page number or other furniture, or inside a sentence.
     """
-    blocks = [block.strip() for block in _BLOCK_SEPARATOR_RE.split(_strip_inline_markup(text)) if block.strip()]
     furniture = _furniture_keys(blocks)
     seen: set[str] = set()
     removed: list[bool] = []
-    for block in blocks:
-        drop = bool(_PAGE_MARKER_RE.match(block.lstrip("# ")))
+    repeated_headings: list[int] = []
+    for index, block in enumerate(blocks):
+        drop = _is_page_marker(block)
         if not drop and len(block) <= MAX_FURNITURE_CHARS:
             key = _furniture_key(block)
             if key in furniture:
@@ -261,7 +258,36 @@ def clean_document_text(text: str) -> str:
                 seen.add(key)
             else:
                 drop = any(fuzz.ratio(key, header) >= FURNITURE_SIMILARITY for header in furniture)
+            if drop and _heading_line(block) is not None:
+                repeated_headings.append(index)
+                drop = False
         removed.append(drop)
+
+    def at_page_break(index: int) -> bool:
+        neighbours = [other for other in (index - 1, index + 1) if 0 <= other < len(blocks)]
+        return any(removed[other] or _PAGE_NUMBER_RE.match(blocks[other]) for other in neighbours) or (
+            0 < index < len(blocks) - 1 and _continues(blocks[index - 1], blocks[index + 1])
+        )
+
+    while found := [index for index in repeated_headings if not removed[index] and at_page_break(index)]:
+        for index in found:
+            removed[index] = True
+    return removed
+
+
+def clean_document_text(text: str) -> str:
+    """Remove PDF page furniture and rejoin sentences that a page break split.
+
+    Running headers and footers (see _page_furniture) keep only their first occurrence, so an identifier printed in
+    every header is still there once; short blocks that nearly match one (an OCR-garbled copy) go too. Page markers
+    such as "- 2 -", "Page 4" or "3/12" go; a bare number goes only next to removed furniture or inside a sentence a
+    page break split, since it is otherwise often a paragraph number. Footnotes printed between the two halves of a
+    split sentence move after it. Short OCR'd picture text (logos, seals), inline markdown emphasis and HTML tags
+    are removed (footnote markers become superscript digits), and a block that ends mid-sentence is joined with the
+    next when it continues in lowercase.
+    """
+    blocks = [block.strip() for block in _BLOCK_SEPARATOR_RE.split(_strip_inline_markup(text)) if block.strip()]
+    removed = _page_furniture(blocks)
     content = [
         block
         for index, block in enumerate(blocks)
@@ -274,29 +300,21 @@ def clean_document_text(text: str) -> str:
 
     kept: list[str] = []
     notes: list[str] = []
-    after_page_break = False
+    numbers: list[str] = []
     for block in content:
         open_sentence = bool(kept) and _is_open(kept[-1])
         if open_sentence and _FOOTNOTE_RE.match(block):
             notes.append(block)
-            continue
-        if open_sentence and _BARE_NUMBER_RE.match(block):
-            after_page_break = True
-            continue
-        if kept and _continues(kept[-1], block, after_page_break):
+        elif open_sentence and _BARE_NUMBER_RE.match(block):
+            numbers.append(block)
+        elif kept and _continues(kept[-1], block):
             kept[-1] = f"{kept[-1]} {block}"
+            numbers.clear()
         else:
-            kept.extend(notes)
+            kept += [*notes, *numbers, block]
             notes.clear()
-            kept.append(block)
-        after_page_break = False
-    kept.extend(notes)
-    return "\n\n".join(kept)
-
-
-def split_oversized_paragraph(text: str, max_chars: int = MAX_PARAGRAPH_CHARS, level: int = 0) -> list[str]:
-    """Split text longer than max_chars at sentence ends, then line breaks, then spaces; see _split_span."""
-    return [text[start:end] for start, end in _split_span(text, (0, len(text)), max_chars, level)]
+            numbers.clear()
+    return "\n\n".join([*kept, *notes, *numbers])
 
 
 def _split_span(text: str, span: Span, max_chars: int = MAX_PARAGRAPH_CHARS, level: int = 0) -> list[Span]:
