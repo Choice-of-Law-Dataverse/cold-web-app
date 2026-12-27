@@ -16,7 +16,8 @@ styles.
 - **New detail page**: add `pages/[entity]/[coldId].vue` (detail routes read `route.params.coldId`)
   around `RecordPage`, add the entity type in `types/entities/`, and register it in `types/api.ts` and
   `config/entityRegistry.ts`. The registry's `collection`, `feedbackType` and page flags must match
-  the page files; `config/entityRegistry.consistency.test.ts` fails when they disagree.
+  the page files; `config/entityRegistry.consistency.test.ts` fails when they disagree. Describe the
+  entity for AI assistants in `config/entryTypes.ts`.
 - **Change what records show**: every record page and the side panel share one layout. Fields and
   related records are chosen in `config/entityRegistry.ts` (`record`, `RELATION_RENDERERS`), type
   sizes, spacing and the quick look beside the text in `components/entity/RecordLayout.vue`, the
