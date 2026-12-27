@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.11.0...frontend-v1.12.0) (2026-12-27)
+
+
+### Features
+
+* **case-analyzer:** use Jev for closed-set decisions and faster choice-of-law extraction ([#569](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/569)) ([8080a05](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/8080a05e2e6e7d595aab667437759dbe77781f4d))
+
 ## [1.11.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.10.0...frontend-v1.11.0) (2026-12-27)
 
 
