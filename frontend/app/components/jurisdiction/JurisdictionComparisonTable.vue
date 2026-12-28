@@ -105,6 +105,16 @@
               </button>
             </div>
           </div>
+          <div v-else-if="verdict" class="comparison-match-stats-wrapper">
+            <div
+              class="comparison-match-stats"
+              :aria-busy="isVerdictPending || undefined"
+            >
+              <span class="comparison-match-stats__label">
+                Nothing to compare yet: none of these questions has an answer
+              </span>
+            </div>
+          </div>
           <div
             v-if="verdict?.stats && showCaveats"
             class="comparison-caveats__body"
@@ -214,7 +224,7 @@
                 <UTooltip
                   v-if="item.row.answer"
                   :text="item.row.answer"
-                  :disabled="shouldShowDash(item.row.answer)"
+                  :disabled="isShownAsDash(item.row.answer)"
                   :delay-duration="300"
                 >
                   <a
@@ -233,7 +243,7 @@
                       )
                     "
                   >
-                    <template v-if="shouldShowDash(item.row.answer)">
+                    <template v-if="isShownAsDash(item.row.answer)">
                       —
                     </template>
                     <span v-else class="truncate">{{ item.row.answer }}</span>
@@ -403,7 +413,7 @@
                       "
                       :text="item.row.answers[jurisdiction.coldId]"
                       :disabled="
-                        shouldShowDash(item.row.answers[jurisdiction.coldId])
+                        isShownAsDash(item.row.answers[jurisdiction.coldId])
                       "
                       :delay-duration="300"
                     >
@@ -425,9 +435,7 @@
                       >
                         <template
                           v-if="
-                            shouldShowDash(
-                              item.row.answers[jurisdiction.coldId],
-                            )
+                            isShownAsDash(item.row.answers[jurisdiction.coldId])
                           "
                         >
                           —
@@ -553,7 +561,7 @@
                       />
                       <template
                         v-if="
-                          shouldShowDash(item.row.answers[jurisdiction.coldId])
+                          isShownAsDash(item.row.answers[jurisdiction.coldId])
                         "
                       >
                         —
@@ -594,6 +602,15 @@ import { useEntityDrawer } from "@/composables/useEntityDrawer";
 import { useOpenRecord } from "@/composables/useOpenRecord";
 import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
 import type { JurisdictionOption } from "@/types/analyzer";
+import {
+  groupByTheme,
+  isShownAsDash,
+  matchStatsOf,
+  matchStatusOf,
+  themeOfQuestion,
+  type MatchStats,
+  type MatchStatus,
+} from "@/utils/answerComparison";
 
 const { openDrawer } = useEntityDrawer();
 const { isOpenRecord } = useOpenRecord();
@@ -680,17 +697,6 @@ const isBoldQuestion = (questionId: string) => {
   return BOLD_QUESTIONS.has(questionId);
 };
 
-// Answers to display as a dash
-const DASH_ANSWERS = new Set([
-  "Not applicable",
-  "Jurisdiction does not cover this question",
-  "No information",
-]);
-
-const shouldShowDash = (answer: string | undefined) => {
-  return !answer || DASH_ANSWERS.has(answer);
-};
-
 const jurisdictionCodes = computed(() =>
   jurisdictions.value
     .map((j) => j.coldId)
@@ -774,18 +780,6 @@ const { isMakingRoom, awaitArrival } = useComparisonMotion({
   isLoaded: hasAnswersForJurisdiction,
 });
 
-type MatchStatus = "match" | "mismatch" | "na";
-
-const normalizeAnswerForMatch = (value: string) =>
-  !value || DASH_ANSWERS.has(value) ? "—" : value;
-
-const getMatchStatus = (answers: Record<string, string>): MatchStatus => {
-  const values = Object.values(answers);
-  if (values.length < 2) return "na";
-  const normalized = values.map(normalizeAnswerForMatch);
-  return new Set(normalized).size === 1 ? "match" : "mismatch";
-};
-
 type Row = {
   id: string;
   question: string | null | undefined;
@@ -797,8 +791,6 @@ type Row = {
   theme: string;
 };
 
-type MatchStats = { matching: number; total: number; percentage: number };
-
 type GroupedRow =
   | {
       type: "theme-header";
@@ -807,42 +799,6 @@ type GroupedRow =
       key: string;
     }
   | { type: "question"; row: Row; key: string };
-
-function aggregateMatchStats(items: Row[]): MatchStats | null {
-  let total = 0;
-  let matching = 0;
-  for (const row of items) {
-    if (row.matchStatus === "na") continue;
-    total++;
-    if (row.matchStatus === "match") matching++;
-  }
-  if (total === 0) return null;
-  return {
-    total,
-    matching,
-    percentage: Math.round((matching / total) * 100),
-  };
-}
-
-const THEME_NAME_BY_CODE: Record<string, string> = {
-  P: "Codification",
-  PA: "Party Autonomy",
-  FoC: "Freedom of Choice",
-  TC: "Tacit Choice",
-  AoC: "Absence of Choice",
-  MR: "Overriding Mandatory Rules",
-  PP: "Public Policy",
-  Arb: "Arbitration",
-};
-
-const THEME_ORDER_BY_NAME = new Map(
-  Object.values(THEME_NAME_BY_CODE).map((name, idx) => [name, idx]),
-);
-
-function themeCodeFromId(id: string): string | null {
-  const match = id.match(/-([A-Za-z]+)$/);
-  return match?.[1] ?? null;
-}
 
 const rows = computed<Row[]>(() => {
   if (!questionsData.value || !Array.isArray(questionsData.value)) {
@@ -857,9 +813,8 @@ const rows = computed<Row[]>(() => {
 
   return sorted.flatMap<Row>((item) => {
     const id = String(item.id ?? "");
-    const code = themeCodeFromId(id);
-    const themeName = code ? THEME_NAME_BY_CODE[code] : undefined;
-    if (!code || !themeName) return [];
+    const theme = themeOfQuestion(id);
+    if (!theme) return [];
     const level = id.match(/\./g)?.length || 0;
 
     if (isSingleJurisdiction.value) {
@@ -874,7 +829,7 @@ const rows = computed<Row[]>(() => {
         answerLink: `/question/${iso3}_${id}`,
         matchStatus: "na",
         level,
-        theme: themeName,
+        theme,
       };
       return [row];
     }
@@ -892,9 +847,9 @@ const rows = computed<Row[]>(() => {
       id,
       question: item.question,
       answers,
-      matchStatus: getMatchStatus(answers),
+      matchStatus: matchStatusOf(Object.values(answers)),
       level,
-      theme: themeName,
+      theme,
     };
     return [row];
   });
@@ -917,8 +872,9 @@ const isVerdictPending = computed(
  */
 const verdict = computed<Verdict | null>((previous) => {
   if (isSingleJurisdiction.value || answersError.value) return null;
-  if (isVerdictPending.value) return previous ?? null;
-  const themes = new Set(rows.value.map((row) => row.theme));
+  if (isVerdictPending.value || rows.value.length === 0) {
+    return previous ?? null;
+  }
   return {
     jurisdictionCount: jurisdictions.value.length,
     matchingQuestions: new Set(
@@ -926,32 +882,19 @@ const verdict = computed<Verdict | null>((previous) => {
         .filter((row) => row.matchStatus === "match")
         .map((row) => row.id),
     ),
-    stats: aggregateMatchStats(rows.value),
+    stats: matchStatsOf(rows.value),
     statsByTheme: new Map(
-      [...themes].map((theme) => [
-        theme,
-        aggregateMatchStats(rows.value.filter((row) => row.theme === theme)),
+      groupByTheme(rows.value).map((group) => [
+        group.theme,
+        matchStatsOf(group.rows),
       ]),
     ),
   };
 });
 
 const groupedRows = computed<GroupedRow[]>(() => {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows.value) {
-    const bucket = groups.get(row.theme) ?? [];
-    bucket.push(row);
-    groups.set(row.theme, bucket);
-  }
-
-  const ordered = [...groups.entries()].sort(([a], [b]) => {
-    const ai = THEME_ORDER_BY_NAME.get(a) ?? Number.MAX_SAFE_INTEGER;
-    const bi = THEME_ORDER_BY_NAME.get(b) ?? Number.MAX_SAFE_INTEGER;
-    return ai - bi;
-  });
-
   const out: GroupedRow[] = [];
-  for (const [theme, themeRows] of ordered) {
+  for (const { theme, rows: themeRows } of groupByTheme(rows.value)) {
     out.push({
       type: "theme-header",
       theme,

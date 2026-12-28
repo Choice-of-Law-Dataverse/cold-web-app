@@ -26,7 +26,7 @@
           class="answer-pill max-w-full truncate"
           @click="handleClick($event, row.id)"
         >
-          <template v-if="shouldShowDash(row.answer)">—</template>
+          <template v-if="isShownAsDash(row.answer)">—</template>
           <span v-else class="truncate">{{ row.answer }}</span>
         </a>
       </div>
@@ -44,6 +44,7 @@ import {
 } from "@/composables/useAnswers";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
 import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
+import { isShownAsDash } from "@/utils/answerComparison";
 import LoadingBar from "@/components/layout/LoadingBar.vue";
 import InlineError from "@/components/ui/InlineError.vue";
 
@@ -54,15 +55,8 @@ const props = defineProps<{
 const { openDrawer } = useEntityDrawer();
 
 const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
-const DASH_ANSWERS = new Set([
-  "Not applicable",
-  "Jurisdiction does not cover this question",
-  "No information",
-]);
 
 const isBoldQuestion = (id: string) => BOLD_QUESTIONS.has(id);
-const shouldShowDash = (answer: string | undefined) =>
-  !answer || DASH_ANSWERS.has(answer);
 
 const jurisdictionCodes = computed(() => [
   props.jurisdictionCode.toUpperCase(),

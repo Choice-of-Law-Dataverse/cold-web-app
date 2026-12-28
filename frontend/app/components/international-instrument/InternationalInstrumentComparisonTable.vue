@@ -78,6 +78,16 @@
             </div>
           </div>
           <div
+            v-else-if="hasNothingToCompare"
+            class="comparison-match-stats-wrapper"
+          >
+            <div class="comparison-match-stats">
+              <span class="comparison-match-stats__label">
+                Nothing to compare yet: none of these questions has an answer
+              </span>
+            </div>
+          </div>
+          <div
             v-if="matchStats && showCaveats"
             class="comparison-caveats__body"
           >
@@ -176,7 +186,7 @@
                 <UTooltip
                   v-if="item.row.instrumentAnswer"
                   :text="item.row.instrumentAnswer"
-                  :disabled="shouldShowDash(item.row.instrumentAnswer)"
+                  :disabled="isShownAsDash(item.row.instrumentAnswer)"
                   :delay-duration="300"
                 >
                   <a
@@ -189,7 +199,7 @@
                     "
                     @click="handleHcchClick($event, item.row.hcchColdId)"
                   >
-                    <template v-if="shouldShowDash(item.row.instrumentAnswer)">
+                    <template v-if="isShownAsDash(item.row.instrumentAnswer)">
                       —
                     </template>
                     <span v-else class="truncate">{{
@@ -345,7 +355,7 @@
                     <UTooltip
                       v-if="item.row.instrumentAnswer"
                       :text="item.row.instrumentAnswer"
-                      :disabled="shouldShowDash(item.row.instrumentAnswer)"
+                      :disabled="isShownAsDash(item.row.instrumentAnswer)"
                       :delay-duration="300"
                     >
                       <a
@@ -359,7 +369,7 @@
                         @click="handleHcchClick($event, item.row.hcchColdId)"
                       >
                         <template
-                          v-if="shouldShowDash(item.row.instrumentAnswer)"
+                          v-if="isShownAsDash(item.row.instrumentAnswer)"
                         >
                           —
                         </template>
@@ -391,7 +401,7 @@
                       "
                       :text="item.row.jurisdictionAnswers[jurisdiction.coldId]"
                       :disabled="
-                        shouldShowDash(
+                        isShownAsDash(
                           item.row.jurisdictionAnswers[jurisdiction.coldId],
                         )
                       "
@@ -423,7 +433,7 @@
                       >
                         <template
                           v-if="
-                            shouldShowDash(
+                            isShownAsDash(
                               item.row.jurisdictionAnswers[jurisdiction.coldId],
                             )
                           "
@@ -529,7 +539,7 @@
                       name="i-material-symbols:gavel-rounded"
                       class="h-3.5 w-3.5 flex-shrink-0"
                     />
-                    <template v-if="shouldShowDash(item.row.instrumentAnswer)">
+                    <template v-if="isShownAsDash(item.row.instrumentAnswer)">
                       —
                     </template>
                     <span v-else class="min-w-0 truncate">{{
@@ -594,7 +604,7 @@
                       />
                       <template
                         v-if="
-                          shouldShowDash(
+                          isShownAsDash(
                             item.row.jurisdictionAnswers[jurisdiction.coldId],
                           )
                         "
@@ -633,6 +643,15 @@ import InlineError from "@/components/ui/InlineError.vue";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
 import { useOpenRecord } from "@/composables/useOpenRecord";
 import type { JurisdictionOption } from "@/types/analyzer";
+import {
+  groupByTheme,
+  isShownAsDash,
+  matchStatsOf,
+  matchStatusOf,
+  themeOfQuestion,
+  type MatchStats,
+  type MatchStatus,
+} from "@/utils/answerComparison";
 
 interface HcchAnswerRow {
   id: number;
@@ -700,15 +719,6 @@ const hasComparison = computed(() => comparisonJurisdictions.value.length > 0);
 const BOLD_QUESTIONS = new Set(KEY_QUESTION_IDS);
 const isBoldQuestion = (questionColdId: string) =>
   BOLD_QUESTIONS.has(questionColdId);
-
-const DASH_ANSWERS = new Set([
-  "Not applicable",
-  "Jurisdiction does not cover this question",
-  "No information",
-  "No provision",
-]);
-const shouldShowDash = (answer: string | undefined | null) =>
-  !answer || DASH_ANSWERS.has(answer);
 
 const jurisdictionCodes = computed(() =>
   comparisonJurisdictions.value
@@ -783,17 +793,6 @@ const allJurisdictionsHaveAnswersLoaded = computed(() =>
 
 const stripHcchPrefix = (coldId: string) => coldId.replace(/^HCCH-/i, "");
 
-type MatchStatus = "match" | "mismatch" | "na";
-
-const normalizeAnswerForMatch = (value: string) =>
-  !value || DASH_ANSWERS.has(value) ? "—" : value;
-
-const getMatchStatus = (values: string[]): MatchStatus => {
-  if (values.length < 2) return "na";
-  const normalized = values.map(normalizeAnswerForMatch);
-  return new Set(normalized).size === 1 ? "match" : "mismatch";
-};
-
 interface Row {
   hcchColdId: string;
   questionColdId: string;
@@ -805,8 +804,6 @@ interface Row {
   theme: string;
 }
 
-type MatchStats = { matching: number; total: number; percentage: number };
-
 type GroupedRow =
   | {
       type: "theme-header";
@@ -815,42 +812,6 @@ type GroupedRow =
       key: string;
     }
   | { type: "question"; row: Row; key: string };
-
-function aggregateMatchStats(items: Row[]): MatchStats | null {
-  let total = 0;
-  let matching = 0;
-  for (const row of items) {
-    if (row.matchStatus === "na") continue;
-    total++;
-    if (row.matchStatus === "match") matching++;
-  }
-  if (total === 0) return null;
-  return {
-    total,
-    matching,
-    percentage: Math.round((matching / total) * 100),
-  };
-}
-
-const THEME_NAME_BY_CODE: Record<string, string> = {
-  P: "Codification",
-  PA: "Party Autonomy",
-  FoC: "Freedom of Choice",
-  TC: "Tacit Choice",
-  AoC: "Absence of Choice",
-  MR: "Overriding Mandatory Rules",
-  PP: "Public Policy",
-  Arb: "Arbitration",
-};
-
-const THEME_ORDER_BY_NAME = new Map(
-  Object.values(THEME_NAME_BY_CODE).map((name, idx) => [name, idx]),
-);
-
-function themeCodeFromId(id: string): string | null {
-  const match = id.match(/-([A-Za-z]+)$/);
-  return match?.[1] ?? null;
-}
 
 const rows = computed<Row[]>(() => {
   const filtered = props.hcchAnswers.filter(
@@ -866,9 +827,8 @@ const rows = computed<Row[]>(() => {
   return sorted.flatMap<Row>((answer) => {
     const hcchColdId = answer.coldId ?? "";
     const questionColdId = stripHcchPrefix(hcchColdId);
-    const code = themeCodeFromId(questionColdId);
-    const themeName = code ? THEME_NAME_BY_CODE[code] : undefined;
-    if (!code || !themeName) return [];
+    const theme = themeOfQuestion(questionColdId);
+    if (!theme) return [];
     const level = (questionColdId.match(/\./g) ?? []).length;
 
     const instrumentAnswer = answer.position ?? "";
@@ -893,36 +853,25 @@ const rows = computed<Row[]>(() => {
         question: answer.adaptedQuestion || "Question",
         instrumentAnswer,
         jurisdictionAnswers,
-        matchStatus: getMatchStatus(matchValues),
+        matchStatus: matchStatusOf(matchValues),
         level,
-        theme: themeName,
+        theme,
       },
     ];
   });
 });
 
+const showsVerdict = computed(
+  () => hasComparison.value && allJurisdictionsHaveAnswersLoaded.value,
+);
+
 const groupedRows = computed<GroupedRow[]>(() => {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows.value) {
-    const bucket = groups.get(row.theme) ?? [];
-    bucket.push(row);
-    groups.set(row.theme, bucket);
-  }
-
-  const ordered = [...groups.entries()].sort(([a], [b]) => {
-    const ai = THEME_ORDER_BY_NAME.get(a) ?? Number.MAX_SAFE_INTEGER;
-    const bi = THEME_ORDER_BY_NAME.get(b) ?? Number.MAX_SAFE_INTEGER;
-    return ai - bi;
-  });
-
-  const showStats =
-    hasComparison.value && allJurisdictionsHaveAnswersLoaded.value;
   const out: GroupedRow[] = [];
-  for (const [theme, themeRows] of ordered) {
+  for (const { theme, rows: themeRows } of groupByTheme(rows.value)) {
     out.push({
       type: "theme-header",
       theme,
-      stats: showStats ? aggregateMatchStats(themeRows) : null,
+      stats: showsVerdict.value ? matchStatsOf(themeRows) : null,
       key: `theme:${theme}`,
     });
     for (const row of themeRows) {
@@ -932,11 +881,13 @@ const groupedRows = computed<GroupedRow[]>(() => {
   return out;
 });
 
-const matchStats = computed(() => {
-  if (!hasComparison.value) return null;
-  if (!allJurisdictionsHaveAnswersLoaded.value) return null;
-  return aggregateMatchStats(rows.value);
-});
+const matchStats = computed(() =>
+  showsVerdict.value ? matchStatsOf(rows.value) : null,
+);
+
+const hasNothingToCompare = computed(
+  () => showsVerdict.value && rows.value.length > 0 && !matchStats.value,
+);
 
 function isAnswerOpen(coldId: string, questionId: string): boolean {
   return isOpenRecord("/question", `${coldId}_${questionId}`);
