@@ -390,7 +390,8 @@ async def get_suggestion_detail(
         "For case-analyzer suggestions, this runs the full approval pipeline. "
         "For other categories, the payload is written directly to the target table and linked to the "
         "jurisdictions and existing themes it names. "
-        "Returns status `partial` and names the submitted fields that were not saved, if any. "
+        "Returns status `partial` and names what was not saved, if anything, or what may be missing after "
+        "approving a case analysis. "
         "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
         "when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; "
         "a failed approval leaves the suggestion pending. Requires editor or admin role."
@@ -407,10 +408,11 @@ def approve_suggestion(
     with _decision_errors("approve", category, suggestion_id):
         saved = moderation.approve(moderation_category, suggestion_id, moderator_email)
     if saved.unsaved_fields:
+        outcome = "these may be missing" if moderation_category == CASE_ANALYZER else "this was not saved"
         return StatusMessage(
             status="partial",
             message=(
-                f"The suggestion was approved, but this was not saved: {', '.join(saved.unsaved_fields)}. "
+                f"The suggestion was approved, but {outcome}: {', '.join(saved.unsaved_fields)}. "
                 f"Check record {saved.record_id} in NocoDB and add what is missing there."
             ),
         )

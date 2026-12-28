@@ -871,3 +871,12 @@ class TestDecisionRoutes:
 
         assert result.status == "partial"
         assert "not saved: Date Publication, Theme (Contracts). Check record 42 in NocoDB" in result.message
+
+    def test_approving_a_case_analysis_does_not_claim_an_unconfirmed_addition_failed(self) -> None:
+        moderation = FakeModeration(unsaved_fields=["Official Source (PDF)"])
+
+        result = approve_suggestion("case-analyzer", 1, user=EDITOR, moderation=moderation)  # type: ignore[arg-type]
+
+        assert result.status == "partial"
+        assert "these may be missing: Official Source (PDF). Check record 42 in NocoDB" in result.message
+        assert "not saved" not in result.message
