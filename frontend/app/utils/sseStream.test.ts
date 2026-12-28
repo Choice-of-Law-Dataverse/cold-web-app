@@ -101,13 +101,11 @@ describe("streamSSE", () => {
     const detail = "Draft already submitted for moderation (status: pending)";
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ detail, code: "draft_submitted" }), {
-            status: 400,
-          }),
-        ),
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail, code: "draft_submitted" }), {
+          status: 400,
+        }),
+      ),
     );
 
     await expect(streamSSE({ url: "/x" })).rejects.toMatchObject({
