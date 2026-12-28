@@ -21,6 +21,13 @@ export interface DraftRecoveryData {
   analyzerData: Record<string, AnalysisStepPayload>;
 }
 
+export interface AnalysisOutcome {
+  success: boolean;
+  error?: string;
+  errorCode?: string;
+  statusCode?: number;
+}
+
 export function useCaseAnalyzer(
   analysisSteps: Ref<AnalysisStep[]>,
   stepsMap: ComputedRef<Map<string, AnalysisStep>>,
@@ -33,6 +40,7 @@ export function useCaseAnalyzer(
   const isSubmitted = ref(false);
   const isRecovering = ref(false);
   const toast = useToast();
+  let latestRun = 0;
 
   function recordRefusal(error: unknown) {
     if (error instanceof ApiError && error.code === "draft_submitted") {
@@ -40,13 +48,20 @@ export function useCaseAnalyzer(
     }
   }
 
+  /**
+   * Streams one analysis run into the steps and results. Null when `reset()`
+   * abandoned the run: it may still finish on the server, but no longer
+   * changes anything here.
+   */
   async function startAnalysis(
     draftId: number,
     jurisdictionInfo: JurisdictionInfo | null,
     resume = false,
     onJurisdictionDetected?: (jurisdiction: JurisdictionInfo) => void,
     jurisdictionConfirmed = false,
-  ): Promise<{ success: boolean; error?: string; errorCode?: string }> {
+  ): Promise<AnalysisOutcome | null> {
+    const run = ++latestRun;
+    const isAbandoned = () => run !== latestRun;
     isAnalyzing.value = true;
 
     try {
@@ -61,6 +76,7 @@ export function useCaseAnalyzer(
         method: "POST",
         body,
         onEvent: (event: SSEEvent<AnalysisStepPayload>) => {
+          if (isAbandoned()) return;
           if (
             event.step === "jurisdiction_detection" &&
             event.status === "completed" &&
@@ -86,8 +102,9 @@ export function useCaseAnalyzer(
         },
       });
 
-      return { success: true };
+      return isAbandoned() ? null : { success: true };
     } catch (err: unknown) {
+      if (isAbandoned()) return null;
       recordRefusal(err);
       console.error("Analysis failed:", err);
       // Mark any in_progress steps as error
@@ -105,9 +122,10 @@ export function useCaseAnalyzer(
         success: false,
         error: errorMessage,
         errorCode: err instanceof ApiError ? err.code : undefined,
+        statusCode: err instanceof ApiError ? err.statusCode : undefined,
       };
     } finally {
-      isAnalyzing.value = false;
+      if (!isAbandoned()) isAnalyzing.value = false;
     }
   }
 
@@ -244,6 +262,7 @@ export function useCaseAnalyzer(
   }
 
   function reset() {
+    latestRun++;
     isAnalyzing.value = false;
     isSubmitting.value = false;
     isSubmitted.value = false;

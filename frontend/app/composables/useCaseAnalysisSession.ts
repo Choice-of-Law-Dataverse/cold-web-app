@@ -8,7 +8,17 @@ import type {
 import { useAnalyzerForm } from "~/composables/useAnalyzerForm";
 import { useAnalysisSteps } from "~/composables/useAnalysisSteps";
 import { useDocumentUpload } from "~/composables/useDocumentUpload";
-import { useCaseAnalyzer } from "~/composables/useCaseAnalyzer";
+import {
+  useCaseAnalyzer,
+  type AnalysisOutcome,
+} from "~/composables/useCaseAnalyzer";
+
+/** Whether the draft was deleted or belongs to someone else, so no retry can succeed. */
+function isDraftUnavailable({ errorCode, statusCode }: AnalysisOutcome) {
+  return (
+    errorCode === "draft_not_found" || statusCode === 404 || statusCode === 403
+  );
+}
 
 /**
  * One case-analyzer run: the uploaded document, the streamed analysis steps,
@@ -62,7 +72,9 @@ export function useCaseAnalysisSession() {
 
   /**
    * Streams the analysis of the current draft into the form. A fresh run
-   * discards earlier results; `resume` keeps them and continues.
+   * discards earlier results; `resume` keeps them and continues. A run with a
+   * confirmed jurisdiction replaces a reviewed analysis, so when it fails it
+   * has to be retried before the draft can be submitted.
    */
   async function analyze({
     resume = false,
@@ -95,19 +107,23 @@ export function useCaseAnalysisSession() {
       jurisdictionConfirmed,
     );
 
+    if (!result) return;
+
     form.populateEditableForm();
 
     if (!result.success) {
       error.value = result.error || "Analysis failed";
-      if (analyzer.isSubmitted.value || result.errorCode === "draft_not_found")
-        return;
+      if (analyzer.isSubmitted.value || isDraftUnavailable(result)) return;
       if (
+        jurisdictionConfirmed ||
         result.errorCode === "analysis_not_started" ||
-        (jurisdictionConfirmed && !Object.keys(analysisResults.value).length)
+        result.errorCode === "analysis_failed"
       ) {
-        retryOptions.value = { resume, jurisdictionConfirmed };
-      } else if (result.errorCode === "analysis_failed") {
-        retryOptions.value = { resume: true, jurisdictionConfirmed: false };
+        const hasResults = Object.keys(analysisResults.value).length > 0;
+        retryOptions.value = {
+          resume: hasResults || !jurisdictionConfirmed,
+          jurisdictionConfirmed,
+        };
       }
     }
   }
