@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import config
 from app.services.db_manager import db_manager
@@ -315,44 +315,38 @@ class MainDBWriter:
     def _resolve_jurisdiction_ids(self, raw_value: Any) -> list[int | None]:
         """Return the Jurisdictions.id of each jurisdiction in user input, or None for one that is not recognised.
         Accepts: integer id, numeric string id, ISO3 code (Alpha_3_Code), or Name; comma-separated list supported.
+        Text is tried as one jurisdiction before it is split, because names such as "Moldova, Republic of" have commas.
         """
-        if raw_value is None:
+        if not has_value(raw_value):
             return []
-        values: list[str]
-        if isinstance(raw_value, (list, tuple)):
-            values = [str(v) for v in raw_value]
-        else:
-            values = [s.strip() for s in str(raw_value).split(",")]
-        values = [v for v in values if v]
-        if not values:
-            return []
-
         jur_table = sa.Table("Jurisdictions", self.metadata, autoload_with=self.engine)
-        found: list[int | None] = []
         with self.Session() as session:
-            for v in values:
-                # Try numeric id first
-                try:
-                    vid = int(v)
-                except ValueError:
-                    vid = None
-                if vid is not None:
-                    q = sa.select(jur_table.c.id).where(jur_table.c.id == vid)
-                    row = session.execute(q).scalar_one_or_none()
-                    if row is not None:
-                        found.append(int(row))
-                        continue
-                # Try ISO3 code (Alpha_3_Code)
-                q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Alpha_3_Code) == v.lower())
-                row = session.execute(q).scalar_one_or_none()
-                if row is not None:
-                    found.append(int(row))
-                    continue
-                # Try exact name match (case-insensitive)
-                q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Name) == v.lower())
-                row = session.execute(q).scalar_one_or_none()
-                found.append(int(row) if row is not None else None)
-        return found
+            if isinstance(raw_value, (list, tuple)):
+                values = [str(v).strip() for v in raw_value]
+            else:
+                text = str(raw_value).strip()
+                whole = self._find_jurisdiction_id(session, jur_table, text)
+                if whole is not None:
+                    return [whole]
+                values = [s.strip() for s in text.split(",")]
+            return [self._find_jurisdiction_id(session, jur_table, v) for v in values if v]
+
+    @staticmethod
+    def _find_jurisdiction_id(session: Session, jur_table: sa.Table, value: str) -> int | None:
+        """Return the id of the jurisdiction whose id, ISO3 code or name is `value`, in that order."""
+        matches = [
+            sa.func.lower(jur_table.c.Alpha_3_Code) == value.lower(),
+            sa.func.lower(jur_table.c.Name) == value.lower(),
+        ]
+        try:
+            matches.insert(0, jur_table.c.id == int(value))
+        except ValueError:
+            pass
+        for match in matches:
+            row = session.execute(sa.select(jur_table.c.id).where(match)).scalar_one_or_none()
+            if row is not None:
+                return int(row)
+        return None
 
     def link_jurisdictions(self, table_name: str, record_id: int, jurisdiction_value: Any) -> bool:
         """Link one or more jurisdictions to a record using NocoDB m2m link tables.

@@ -669,7 +669,13 @@ class TestUnsavedFields:
         )
         metadata.create_all(engine)
         with engine.begin() as connection:
-            connection.execute(jurisdictions.insert(), [{"id": 5, "Name": "Switzerland", "Alpha_3_Code": "CHE"}])
+            connection.execute(
+                jurisdictions.insert(),
+                [
+                    {"id": 5, "Name": "Switzerland", "Alpha_3_Code": "CHE"},
+                    {"id": 6, "Name": "Moldova, Republic of", "Alpha_3_Code": "MDA"},
+                ],
+            )
         writer = MainDBWriter(engine)
         writer.metadata = sa.MetaData()
         yield writer
@@ -683,6 +689,8 @@ class TestUnsavedFields:
             ({"theme": "Party autonomy"}, ["Theme"], []),
             ({"theme": "Party autonomy", "jurisdiction": "Atlantis"}, ["Theme", "Jurisdiction"], []),
             ({"jurisdiction": "Switzerland, Atlantis"}, ["Jurisdiction"], [5]),
+            ({"jurisdiction": "Moldova, Republic of"}, [], [6]),
+            ({"jurisdiction": "CHE, mda"}, [], [5, 6]),
             ({"submitter_comments": "Please add"}, [], []),
         ],
     )
