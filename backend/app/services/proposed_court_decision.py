@@ -296,7 +296,7 @@ def _read_submission(submission: dict[str, Any], item: dict[str, Any]) -> dict[s
         ),
         "courts_position": submission.get("courts_position"),
     }
-    if _is_common_law(None, jurisdiction_type) or requires_common_law_steps(None, str(jurisdiction or "")):
+    if _keeps_opinions(jurisdiction, jurisdiction_type):
         analysis["obiter_dicta"] = submission.get("obiter_dicta")
         analysis["dissenting_opinions"] = submission.get("dissenting_opinions")
     return analysis
@@ -305,37 +305,50 @@ def _read_submission(submission: dict[str, Any], item: dict[str, Any]) -> dict[s
 def _read_edited_payload(payload: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     """Read an older payload, whose fields may be nested in `data` and have an `_edited` version that wins.
 
-    `jurisdiction` is the law family there and `precise_jurisdiction` the country. Sections and
-    themes hold every version, the last one being current.
+    `jurisdiction` is the law family there and `precise_jurisdiction` the country. `col_section` and
+    `classification` hold every version, the last one being current. Fields may also have the names a
+    submission uses, where `jurisdiction` is the country. A blank edit does not hide the original text.
     """
     fields = _json_object(payload.get("data")) if "data" in payload else payload
 
     def edited(*names: str) -> Any:
-        return _first_match(fields, *(f"{name}_edited" for name in names), *names)
+        return _first_filled(fields, *(f"{name}_edited" for name in names), *names)
 
     jurisdiction = edited("precise_jurisdiction")
     jurisdiction_type = edited("jurisdiction")
+    if jurisdiction is None and not _is_law_family(jurisdiction_type):
+        jurisdiction, jurisdiction_type = jurisdiction_type, None
     analysis = {
         "case_citation": (
-            _first_match(fields, "case_citation_edited") or item.get("case_citation") or payload.get("case_citation")
+            _first_filled(fields, "case_citation_edited") or item.get("case_citation") or payload.get("case_citation")
         ),
         "date": _decision_date(fields),
         "jurisdiction": jurisdiction,
         "jurisdiction_type": jurisdiction_type,
         "model": item.get("model") or payload.get("model"),
-        "theme": _last_entry(edited("classification")),
+        "theme": _last_entry(edited("classification")) or edited("themes"),
         "abstract": edited("abstract", "summary"),
         "relevant_facts": edited("relevant_facts", "facts"),
-        "pil_provisions": edited("pil_provisions"),
+        "pil_provisions": edited("pil_provisions", "legal_provisions"),
         "choice_of_law_issue": edited("choice_of_law_issue", "col_issue"),
-        "choice_of_law_sections": _last_entry(edited("col_section")),
+        "choice_of_law_sections": _last_entry(edited("col_section"))
+        or _plain_text("choice_of_law_sections", edited("choice_of_law_sections", "col_sections"), "\n\n"),
         "courts_position": edited("courts_position"),
     }
-    is_common_law = _is_common_law(edited("is_common_law", "common_law"), jurisdiction_type)
-    if is_common_law or requires_common_law_steps(None, str(jurisdiction or "")):
+    if _keeps_opinions(jurisdiction, jurisdiction_type, stated_common_law=edited("is_common_law", "common_law")):
         analysis["obiter_dicta"] = edited("obiter_dicta")
         analysis["dissenting_opinions"] = edited("dissenting_opinions")
     return analysis
+
+
+def _is_law_family(jurisdiction: Any) -> bool:
+    """Return whether an older `jurisdiction` names a kind of legal system, such as "Common law", and not a country."""
+    return bool(re.search(r"\b(law|jurisdiction|civil|common|mixed|unknown|court)\b", str(jurisdiction or ""), re.IGNORECASE))
+
+
+def _keeps_opinions(jurisdiction: Any, jurisdiction_type: Any, *, stated_common_law: Any = None) -> bool:
+    """Return whether obiter dicta and dissenting opinions are published: for common law and Indian decisions."""
+    return _is_common_law(stated_common_law, jurisdiction_type) or requires_common_law_steps(None, str(jurisdiction or ""))
 
 
 def _is_common_law(stated: Any, jurisdiction_type: Any) -> bool:
@@ -347,22 +360,21 @@ def _is_common_law(stated: Any, jurisdiction_type: Any) -> bool:
     return isinstance(jurisdiction_type, str) and "common" in jurisdiction_type.lower()
 
 
-def _has_edited_fields(payload: dict[str, Any]) -> bool:
+def _is_older_payload(payload: dict[str, Any]) -> bool:
+    """Check if a payload nests its fields in `data` or keeps edits in separate `_edited` fields."""
     return "data" in payload or any(key.endswith("_edited") for key in payload)
 
 
 def _is_step_results(payload: dict[str, Any]) -> bool:
     """Check if a payload holds the analyzer's own step results, as it does until the analysis is submitted."""
-    return not _has_edited_fields(payload) and any(
+    return not _is_older_payload(payload) and any(
         isinstance(payload.get(step), dict) for step, _, _ in ANALYZER_STEP_FIELDS.values()
     )
 
 
 def _is_submission(payload: dict[str, Any]) -> bool:
     """Check if a payload has the flat fields of a submission."""
-    return not _has_edited_fields(payload) and any(
-        key in payload for key in ("abstract", "courts_position", "legal_provisions")
-    )
+    return not _is_older_payload(payload) and any(key in payload for key in ("abstract", "courts_position", "legal_provisions"))
 
 
 def _submission_from_steps(steps: dict[str, Any]) -> dict[str, Any]:
@@ -426,14 +438,15 @@ def _last_entry(value: Any) -> Any:
     return next((entry for entry in reversed(value) if entry is not None and str(entry).strip()), None)
 
 
-def _first_match(fields: dict[str, Any], *keys: str) -> Any:
-    """Return the value of the first key that exists, ignoring case and punctuation in the names."""
+def _first_filled(fields: dict[str, Any], *keys: str) -> Any:
+    """Return the first value that is not blank, by key and ignoring case and punctuation in the names."""
 
     def norm(name: str) -> str:
         return "".join(ch.lower() for ch in name if ch.isalnum())
 
     normalized = {norm(name): value for name, value in fields.items()}
-    return next((normalized[norm(key)] for key in keys if norm(key) in normalized), None)
+    values = (normalized.get(norm(key)) for key in keys)
+    return next((value for value in values if value not in (None, [], {}) and str(value).strip()), None)
 
 
 def _decision_date(fields: dict[str, Any]) -> Any:
@@ -441,8 +454,4 @@ def _decision_date(fields: dict[str, Any]) -> Any:
 
     The submission time is never a substitute: it would be published as the date of the court decision.
     """
-    for key in DECISION_DATE_KEYS:
-        value = _first_match(fields, key)
-        if value is not None and str(value).strip():
-            return value
-    return None
+    return _first_filled(fields, *DECISION_DATE_KEYS)

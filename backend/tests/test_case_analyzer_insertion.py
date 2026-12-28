@@ -353,6 +353,36 @@ class TestOlderPayloads:
             "Jurisdictions": "India",
         }
 
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_fields_named_as_in_a_submission_are_published_too(self, nested: bool) -> None:
+        fields = {
+            "abstract": "Draft.",
+            "abstract_edited": "Edited.",
+            "legal_provisions": "Art. 3",
+            "themes": ["Party autonomy", "Tacit choice"],
+            "choice_of_law_sections": ["First passage.", "Second passage."],
+            "jurisdiction": "Switzerland",
+        }
+
+        assert _approved_data_for({"data": fields} if nested else fields) == {
+            "Abstract": "Edited.",
+            "PIL Provisions": "Art. 3",
+            "Quote": "First passage.\n\nSecond passage.",
+            "Internal Notes": "Theme: Party autonomy, Tacit choice\nAI Model: gpt-test",
+            "Jurisdictions": "Switzerland",
+        }
+
+    @pytest.mark.parametrize("family", ["Common law", "Civil-law jurisdiction", "Mixed", "Unknown", "No court decision"])
+    def test_a_law_family_is_not_taken_for_a_country(self, family: str) -> None:
+        assert _proposal({"abstract_edited": "Edited.", "jurisdiction": family}).jurisdiction is None
+
+    @pytest.mark.parametrize("blank", [None, "", " ", []])
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_a_blank_edit_does_not_hide_the_original(self, blank: Any, nested: bool) -> None:
+        fields = {"abstract": "Draft.", "abstract_edited": blank}
+
+        assert _approved_data_for({"data": fields} if nested else fields)["Abstract"] == "Draft."
+
     @pytest.mark.parametrize("payload", [{}, {"data": "{"}, {"file_name": "a.pdf"}, _new_format(raw_data="{", abstract=" ")])
     def test_nothing_readable_proposes_no_text(self, payload: dict[str, Any]) -> None:
         assert _approved_data_for(payload) == {"Internal Notes": "AI Model: gpt-test"}
