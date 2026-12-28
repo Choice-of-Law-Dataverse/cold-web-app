@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.13.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.12.0...frontend-v1.13.0) (2026-12-28)
+
+
+### Features
+
+* **entities:** link records to NocoDB for moderators ([#612](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/612)) ([294f199](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/294f1996b8dfab0174b0ec03949d2fff77f086a2))
+
+
+### Bug Fixes
+
+* **case-analyzer:** keep submitted analyses from being changed or approved twice ([#610](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/610)) ([aa503e8](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/aa503e873eacabeebafa60daa14a0426004cf586))
+
 ## [1.12.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.11.0...frontend-v1.12.0) (2026-12-27)
 
 

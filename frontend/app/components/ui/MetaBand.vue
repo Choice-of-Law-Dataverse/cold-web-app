@@ -101,6 +101,20 @@
           </UPopover>
         </template>
         <UButton
+          v-if="nocoDbUrl"
+          :to="nocoDbUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          leading-icon="i-material-symbols:database-outline"
+          class="meta-btn"
+          aria-label="NocoDB, edit this record (opens in new tab)"
+        >
+          NocoDB
+        </UButton>
+        <UButton
           v-if="showCite"
           variant="ghost"
           color="neutral"
@@ -214,6 +228,8 @@ import {
   getNewPathForCard,
   getTypeColorClass,
 } from "@/config/entityRegistry";
+import { isModerator } from "@/config/auth";
+import { getNocoDbRecordUrl } from "@/config/nocodb";
 
 const LazyCiteModal = defineAsyncComponent(
   () => import("@/components/ui/CiteModal.vue"),
@@ -276,6 +292,13 @@ onMounted(() => {
 });
 
 const isLoggedIn = computed(() => isMounted.value && !!user.value);
+
+/** Set only for moderators, who edit records in NocoDB. */
+const nocoDbUrl = computed(() =>
+  isMounted.value && isModerator(user.value)
+    ? getNocoDbRecordUrl(props.resultData)
+    : undefined,
+);
 
 const resolvedCardType = computed(
   () => props.cardType || String(props.resultData?.sourceTable ?? ""),
@@ -412,6 +435,7 @@ const hasActions = computed(() => {
   if (props.headerMode === "new") return true;
   return (
     gatedActions.value.length > 0 ||
+    !!nocoDbUrl.value ||
     props.showCite ||
     props.showJson ||
     props.showPrint ||
@@ -556,6 +580,8 @@ function printPage() {
 
 @media (max-width: 640px) {
   .meta-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
     margin-left: -0.5rem;
   }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.6.0...backend-v1.6.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **case-analyzer:** keep submitted analyses from being changed or approved twice ([#610](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/610)) ([aa503e8](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/aa503e873eacabeebafa60daa14a0426004cf586))
+
 ## [1.6.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.5.0...backend-v1.6.0) (2026-12-27)
 
 
