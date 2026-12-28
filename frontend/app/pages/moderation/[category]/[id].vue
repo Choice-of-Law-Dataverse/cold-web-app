@@ -68,13 +68,26 @@
         @failed="refreshSuggestion()"
       />
       <CourtDecisionReviewPanel
-        v-else-if="isCaseAnalyzer && isActionable"
+        v-else-if="
+          isCaseAnalyzer && isActionable && !suggestion.unpublishableReason
+        "
         v-model:updating="updating"
         :suggestion-id="suggestionId"
         :citation="caseCitation"
         :disabled="approving || rejecting || deleting"
         @updated="handleSaved"
         @failed="handleUpdateFailure"
+      />
+
+      <UAlert
+        v-if="suggestion.unpublishableReason"
+        class="mb-6"
+        color="warning"
+        variant="subtle"
+        title="This Analysis Cannot Be Published as It Is"
+        :ui="{ title: 'text-amber-900', description: 'text-amber-800' }"
+        data-testid="unpublishable"
+        :description="`${suggestion.unpublishableReason}. The stored analysis is shown below.`"
       />
 
       <div v-if="isEditSuggestion" class="edit-banner mb-6">
@@ -131,13 +144,13 @@
             {{ suggestion.id }}
           </DetailRow>
 
-          <template v-if="isCaseAnalyzer && analyzerFields.length > 0">
+          <template v-if="suggestion.proposedFields?.length">
             <DetailRow
-              v-for="field in analyzerFields"
-              :key="field.label"
-              :label="field.label"
+              v-for="field in suggestion.proposedFields"
+              :key="field.field"
+              :label="field.field"
             >
-              <ResultValue size="sm" as="p" class="whitespace-pre-wrap">{{
+              <ResultValue size="sm" as="p" class="whitespace-pre-wrap!">{{
                 field.value
               }}</ResultValue>
             </DetailRow>
@@ -148,14 +161,7 @@
               :key="key"
               :label="formatFieldName(key)"
             >
-              <ResultValue
-                v-if="isLongText(value)"
-                size="sm"
-                as="p"
-                class="whitespace-pre-wrap"
-                >{{ formatValue(value) }}</ResultValue
-              >
-              <ResultValue v-else size="sm" as="p">{{
+              <ResultValue size="sm" as="p" class="whitespace-pre-wrap!">{{
                 formatValue(value)
               }}</ResultValue>
             </DetailRow>
@@ -344,11 +350,6 @@ import { formatDateLong } from "@/utils/format";
 import CourtDecisionReviewPanel from "@/components/moderation/CourtDecisionReviewPanel.vue";
 import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
-import { ANALYZER_FIELD_MAP } from "@/types/analyzer";
-import {
-  extractStringFromPayload,
-  getCitationSearchText,
-} from "@/utils/analyzerPayloadParser";
 import {
   getBasePathForCollection,
   getEntityConfig,
@@ -491,31 +492,8 @@ const filteredPayload = computed(() => {
   return filtered;
 });
 
-const analyzerFields = computed(() => {
-  if (!suggestion.value?.payload) return [];
-  const payload = suggestion.value.payload as Record<string, unknown>;
-  const results: { label: string; value: string }[] = [];
-
-  for (const [, config] of Object.entries(ANALYZER_FIELD_MAP)) {
-    const extracted = extractStringFromPayload(
-      payload,
-      config.keys,
-      config.nestedKeys ?? [],
-      config.joinWith,
-    );
-    if (extracted) {
-      results.push({ label: config.label, value: extracted });
-    }
-  }
-
-  return results;
-});
-
 const caseCitation = computed(
-  () =>
-    getCitationSearchText(suggestion.value?.payload ?? {}) ||
-    suggestion.value?.caseCitation ||
-    "",
+  () => suggestion.value?.searchText || suggestion.value?.caseCitation || "",
 );
 
 const formatFieldName = (key: string): string => {
@@ -528,11 +506,6 @@ const formatValue = (value: unknown): string => {
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "object") return JSON.stringify(value, null, 2);
   return String(value);
-};
-
-const isLongText = (value: unknown): boolean => {
-  if (typeof value !== "string") return false;
-  return value.length > 100 || value.includes("\n");
 };
 
 const handleApprove = async () => {

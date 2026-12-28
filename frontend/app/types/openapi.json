@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.6.0"
+    "version": "1.6.1"
   },
   "paths": {
     "/search/": {
@@ -15759,6 +15759,42 @@
               }
             ],
             "description": "Name of the PDF a case analysis was made from, or null when it has none."
+          },
+          "proposedFields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NewCourtDecisionField"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Everything a case analysis would publish, as the preview lists it. Null for other categories, and when `unpublishable_reason` says why it cannot be published."
+          },
+          "unpublishableReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a case analysis cannot be published as it is stored, or null when it can."
+          },
+          "searchText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text that finds the analyzed decision among the existing ones, such as its case number."
           },
           "createdAt": {
             "anyOf": [

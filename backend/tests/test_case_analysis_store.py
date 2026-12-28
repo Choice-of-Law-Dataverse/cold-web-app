@@ -179,6 +179,25 @@ class TestCaseAnalysisStore:
         assert [record["id"] for record in store.list_analyses()] == [4, 3, 2, 1]
         assert [record["id"] for record in store.list_analyses(pending_only=True)] == [3, 1]
 
+    def test_lists_the_extracted_citation_when_the_column_is_empty(
+        self, store: CaseAnalysisStore, insert: Callable[..., None]
+    ) -> None:
+        insert(case_citation=None, analyzer={"case_citation": {"case_citation": "BGE 140 III 473"}})
+
+        assert [record["case_citation"] for record in store.list_analyses()] == ["BGE 140 III 473"]
+
+    def test_a_column_without_an_object_does_not_break_the_list(
+        self, store: CaseAnalysisStore, insert: Callable[..., None]
+    ) -> None:
+        insert(case_citation=None, analyzer=["x"], submitted_data="junk", data=["y"])
+        insert(id=2, case_citation="BGE 140 III 473")
+
+        records = {record["id"]: record for record in store.list_analyses()}
+
+        assert records[1]["payload"] == {}
+        assert records[1]["case_citation"] is None
+        assert records[2]["case_citation"] == "BGE 140 III 473"
+
     def test_deletes_only_the_chosen_analysis(self, store: CaseAnalysisStore, insert: Callable[..., None]) -> None:
         insert()
         insert(id=2)

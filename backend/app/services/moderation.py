@@ -24,18 +24,16 @@ from app.services.court_decision_update import (
 )
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
-from app.services.suggestion_approval import (
+from app.services.proposed_court_decision import (
+    DATE_FIELD,
     JURISDICTIONS_FIELD,
-    CreatedCourtDecision,
     FieldSelection,
-    NewCourtDecision,
-    approve_case_analyzer,
-    normalize_domestic_instruments,
-    normalize_for_approval,
+    ProposedCourtDecision,
     pdf_file_name,
     propose_court_decision,
     submitted_pdf,
 )
+from app.services.suggestion_approval import CreatedCourtDecision, approve_case_analyzer, normalize_domestic_instruments
 from app.services.suggestions import SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
@@ -215,7 +213,7 @@ class ModerationService:
         """
         if category.target_table is None:
             with self._analyses.lock_for_decision(suggestion_id) as analysis:
-                merged_id = approve_case_analyzer(analysis, self._writer_factory(), self._nocodb_factory()).record_id
+                merged_id = approve_case_analyzer(analysis, self._nocodb_factory()).record_id
                 analysis.record_decision("approved", moderator, note=CASE_ANALYZER_APPROVAL_NOTE, merged_id=merged_id)
             return merged_id
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
@@ -246,15 +244,13 @@ class ModerationService:
             raise SubmittedPdfMissingError
         return SubmittedPdf(pdf_file_name(pdf_url, file_name), download_blob_with_managed_identity(pdf_url))
 
-    def preview_court_decision(self, suggestion_id: int) -> NewCourtDecision:
+    def preview_court_decision(self, suggestion_id: int) -> ProposedCourtDecision:
         """Return the court decision that approving a case analysis would create, without creating it.
 
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
         """
-        item = self._analysis(suggestion_id)
-        normalized, _ = normalize_for_approval(item)
-        return propose_court_decision(self._writer_factory(), item, normalized)
+        return propose_court_decision(self._analysis(suggestion_id))
 
     def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> CreatedCourtDecision:
         """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
@@ -268,7 +264,7 @@ class ModerationService:
             AnalysisChangedError: the analysis changed since the moderator chose the fields.
         """
         with self._analyses.lock_for_decision(suggestion_id) as analysis:
-            created = approve_case_analyzer(analysis, self._writer_factory(), self._nocodb_factory(), selection=selection)
+            created = approve_case_analyzer(analysis, self._nocodb_factory(), selection=selection)
             note = f"Created a court decision with: {', '.join(selection.fields)}"
             if created.unsaved_fields:
                 note += f"; could not confirm: {', '.join(created.unsaved_fields)}"
@@ -281,8 +277,8 @@ class ModerationService:
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
         """
-        normalized, _ = normalize_for_approval(self._analysis(suggestion_id))
-        return find_same_date_decisions(normalized.get("jurisdiction"), normalized.get("date"))
+        decision = propose_court_decision(self._analysis(suggestion_id))
+        return find_same_date_decisions(decision.jurisdiction, decision.values.get(DATE_FIELD))
 
     def compare_with_court_decision(self, suggestion_id: int, cold_id: str) -> CourtDecisionComparison:
         """Return how a case analysis differs from an existing court decision, without changing either.
@@ -405,7 +401,7 @@ class ModerationService:
             )
 
     def _updater(self) -> CourtDecisionUpdater:
-        return CourtDecisionUpdater(self._writer_factory(), self._nocodb_factory())
+        return CourtDecisionUpdater(self._nocodb_factory())
 
     def reject(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> None:
         """Mark an undecided suggestion as rejected.

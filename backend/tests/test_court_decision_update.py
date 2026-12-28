@@ -40,9 +40,8 @@ from app.services.court_decision_update import (
 )
 from app.services.database import Database
 from app.services.moderation import ModerationService, StaleReconciliationError, wake_nocodb
-from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService, WriteOutcomeUnknownError
-from app.services.suggestion_approval import StructuredDataError
+from app.services.proposed_court_decision import StructuredDataError
 from app.services.suggestions import SuggestionAlreadyModeratedError, SuggestionNotFoundError, SuggestionService
 
 MODERATOR = "editor@cold.global"
@@ -216,7 +215,6 @@ def _moderation(nocodb: FakeNocoDB, analyses: FakeAnalyses | None = None) -> Mod
     return ModerationService(
         SuggestionService(),
         analyses or FakeAnalyses(),  # type: ignore[arg-type]
-        writer_factory=lambda: MainDBWriter.__new__(MainDBWriter),
         nocodb_factory=lambda: nocodb,  # type: ignore[arg-type, return-value]
     )
 
@@ -683,6 +681,36 @@ class TestOpeningAnAnalysis:
         detail = asyncio.run(get_suggestion_detail("case-analyzer", 1, BackgroundTasks(), user, MagicMock(), analyses))
 
         assert detail.submitted_pdf_name == name
+
+    def _detail(self, category: str, payload: dict[str, Any]) -> dict[str, Any]:
+        item = {"id": 1, "payload": payload, "moderation_status": "approved", "case_citation": "Citation"}
+        source = MagicMock()
+        source.get.return_value = source.get_suggestion_by_id.return_value = item
+        user = {**EDITOR, "https://cold.global/roles": ["editor"]}
+        detail = asyncio.run(get_suggestion_detail(category, 1, BackgroundTasks(), user, source, source))
+        return detail.model_dump(by_alias=True)
+
+    def test_shows_what_an_analysis_would_publish(self) -> None:
+        detail = self._detail("case-analyzer", {"abstract": "Abstract.", "obiter_dicta": "Aside."})
+
+        assert detail["proposedFields"] == [
+            {"field": "Case Citation", "value": "Citation"},
+            {"field": "Abstract", "value": "Abstract."},
+        ]
+        assert detail["searchText"] == "Citation"
+        assert detail["unpublishableReason"] is None
+
+    def test_opens_an_analysis_that_cannot_be_published(self) -> None:
+        payload = {"abstract": {"unexpected": "shape"}, "courts_position": "Held."}
+
+        detail = self._detail("case-analyzer", payload)
+
+        assert detail["proposedFields"] is None
+        assert detail["unpublishableReason"] == "Abstract holds structured data instead of text"
+        assert detail["payload"] == payload
+
+    def test_other_suggestions_have_no_proposal(self) -> None:
+        assert self._detail("literature", {"abstract": "Abstract."})["proposedFields"] is None
 
     @pytest.mark.parametrize("error", [requests.ConnectionError("unavailable"), ValueError("not configured")])
     def test_an_unavailable_nocodb_is_ignored(self, error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:

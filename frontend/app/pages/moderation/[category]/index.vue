@@ -162,7 +162,6 @@ import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
 import JurisdictionFlag from "@/components/ui/JurisdictionFlag.vue";
 import { useJurisdictionLookup } from "@/composables/useJurisdictions";
-import { coerceValueToString } from "@/utils/analyzerPayloadParser";
 definePageMeta({
   middleware: ["moderation"],
 });
@@ -188,7 +187,12 @@ const {
   },
 );
 
-const extractValue = (raw: unknown): string => coerceValueToString(raw) ?? "";
+const extractValue = (raw: unknown): string => {
+  if (Array.isArray(raw))
+    return raw.map(extractValue).filter(Boolean).join(", ");
+  if (typeof raw === "string") return raw.trim();
+  return typeof raw === "number" ? String(raw) : "";
+};
 
 const getSuggestionTitle = (suggestion: PendingSuggestion): string => {
   if ("caseCitation" in suggestion && suggestion.caseCitation) {

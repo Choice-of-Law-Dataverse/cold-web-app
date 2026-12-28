@@ -16,10 +16,6 @@ DEFAULT_SCHEMA = "p1q5x3pj29vkrdr"
 DEFAULT_DATA_VIEWS_SCHEMA = "data_views"
 EXPECTED_DATA_VIEW_OBJECTS = 69
 
-MAPPING_TARGETS = {
-    "Case_Analyzer": "Court_Decisions",
-}
-
 LINK_TABLES = {
     "_nc_m2m_Jurisdictions_Court_Decisions": {
         "Court_Decisions_id",
@@ -103,12 +99,11 @@ def validate_column_mappings(inspector: Inspector, schema: str) -> list[dict[str
     from app.services.moderation_writer import MainDBWriter
 
     missing: list[dict[str, str]] = []
-    for mapping_name, mappings in MainDBWriter.COLUMN_MAPPINGS.items():
-        table = MAPPING_TARGETS.get(mapping_name, mapping_name)
+    for table, mappings in MainDBWriter.COLUMN_MAPPINGS.items():
         columns = {column["name"] for column in inspector.get_columns(table, schema=schema)}
         for column in sorted(set(mappings.values())):
             if column not in columns:
-                missing.append({"mapping": mapping_name, "table": table, "column": column})
+                missing.append({"table": table, "column": column})
     return missing
 
 

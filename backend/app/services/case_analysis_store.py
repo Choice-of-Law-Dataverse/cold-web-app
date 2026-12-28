@@ -79,11 +79,17 @@ def _persistable_citation(value: Any) -> str | None:
     return None if stripped.lower().rstrip(".") in _NO_CITATION else stripped
 
 
+def _stored_object(value: Any) -> dict[str, Any]:
+    """Return a stored JSON object, or an empty one when the column is empty or holds anything else."""
+    parsed = parse_json(value)
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _record(row: Mapping[Any, Any]) -> dict[str, Any]:
     """Return a row with parsed JSON; `payload` is the submitted text, else the results, else the upload data."""
-    data = parse_json(row["data"]) or {}
-    analyzer = parse_json(row["analyzer"]) or {}
-    submitted = parse_json(row["submitted_data"])
+    data = _stored_object(row["data"])
+    analyzer = _stored_object(row["analyzer"])
+    submitted = _stored_object(row["submitted_data"]) or None
     return {
         "id": row["id"],
         "created_at": row["created_at"],
@@ -100,7 +106,7 @@ def _record(row: Mapping[Any, Any]) -> dict[str, Any]:
 
 
 def _shown_citation(record: dict[str, Any]) -> Any:
-    """Return the citation an author recognizes an analysis by, from the most to the least reviewed source."""
+    """Return the citation an analysis is listed by, from the most to the least reviewed source."""
     submitted = (record["submitted_data"] or {}).get("case_citation")
     if record["case_citation"] or submitted:
         return record["case_citation"] or submitted
@@ -180,12 +186,16 @@ class CaseAnalysisStore:
             return None if row is None else _record(row)
 
     def list_analyses(self, *, pending_only: bool = False, limit: int = 100) -> list[dict[str, Any]]:
-        """Return the newest analyses, optionally only those submitted and waiting for a decision."""
+        """Return the newest analyses, optionally only those submitted and waiting for a decision.
+
+        `case_citation` falls back to the submitted or extracted citation when the column is empty.
+        """
         query = sa.select(self._table).order_by(self._table.c.created_at.desc()).limit(limit)
         if pending_only:
             query = query.where(self._table.c.moderation_status == FeedbackModerationStatus.PENDING)
         with suggestions_db_manager.get_session() as session:
-            return [_record(row) for row in session.execute(query).mappings()]
+            records = [_record(row) for row in session.execute(query).mappings()]
+        return [{**record, "case_citation": _shown_citation(record)} for record in records]
 
     def list_for_author(self, user_email: str, limit: int = 100) -> list[dict[str, Any]]:
         """Return a summary of the newest analyses of one author."""

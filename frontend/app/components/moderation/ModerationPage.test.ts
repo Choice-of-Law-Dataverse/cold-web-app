@@ -49,6 +49,7 @@ const ANALYSIS = {
   id: 1,
   moderationStatus: "pending",
   payload: { case_citation: "Home Ice Cream" },
+  searchText: "Home Ice Cream",
 };
 const CHANGES = [{ field: "Abstract", current: null, proposed: "New" }];
 const INTERRUPTED = {
@@ -101,7 +102,10 @@ async function mountPage() {
             props: ["disabled", "loading"],
             template: "<button :disabled='disabled'><slot /></button>",
           },
-          UAlert: { props: ["title"], template: "<div>{{ title }}</div>" },
+          UAlert: {
+            props: ["title", "description"],
+            template: "<div>{{ title }} {{ description }}</div>",
+          },
           UModal: {
             props: ["open"],
             template:
@@ -220,7 +224,7 @@ describe("case analysis moderation page", () => {
   it("asks whether the decision is in CoLD before showing the analysis", async () => {
     api.getSuggestionDetail.mockResolvedValue({
       ...ANALYSIS,
-      payload: { abstract: "Submitted abstract" },
+      proposedFields: [{ field: "Abstract", value: "Submitted abstract" }],
     });
     const { wrapper } = await mountPage();
 
@@ -248,32 +252,48 @@ describe("case analysis moderation page", () => {
     expect(link.attributes("target")).toBe("_blank");
   });
 
-  it("searches by the identifier within the submitted citation", async () => {
+  it("lists what would be published instead of the stored analysis", async () => {
     api.getSuggestionDetail.mockResolvedValue({
       ...ANALYSIS,
-      payload: {
-        case_citation: "Bundesgericht, BGE 140 III 473, 28.10.2014",
-        raw_data: JSON.stringify({
-          analysisResults: { case_citation: { identifier: "BGE 140 III 473" } },
-        }),
-      },
+      payload: { obiter_dicta: "Not published in civil law" },
+      proposedFields: [{ field: "Court's Position", value: "Held." }],
     });
-    await mountPage();
+    const { wrapper } = await mountPage();
 
-    expect(api.findCourtDecisions).toHaveBeenCalledWith("BGE 140 III 473", 1);
+    expect(wrapper.text()).toContain("Held.");
+    expect(wrapper.text()).not.toContain("Not published in civil law");
   });
 
-  it("searches by the row's citation when the submission has none", async () => {
+  it("says why an analysis cannot be published and shows what is stored", async () => {
     api.getSuggestionDetail.mockResolvedValue({
       ...ANALYSIS,
-      payload: { abstract: "Abstract" },
+      payload: { courts_position: "Held." },
+      proposedFields: null,
+      unpublishableReason: "Abstract holds structured data instead of text",
+    });
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.text()).toContain("Cannot Be Published");
+    expect(wrapper.get("[data-testid=unpublishable]").text()).toContain(
+      "Abstract holds structured data instead of text",
+    );
+    expect(wrapper.text()).toContain("Held.");
+    expect(wrapper.text()).not.toContain("Create a new decision");
+    expect(api.findCourtDecisions).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Reject");
+  });
+
+  it.each([
+    ["the text the backend proposes", "BGE 140 III 473", "BGE 140 III 473"],
+    ["the row's citation without one", null, "Extracted citation"],
+  ])("searches by %s", async (_, searchText, expected) => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      searchText,
       caseCitation: "Extracted citation",
     });
     await mountPage();
 
-    expect(api.findCourtDecisions).toHaveBeenCalledWith(
-      "Extracted citation",
-      1,
-    );
+    expect(api.findCourtDecisions).toHaveBeenCalledWith(expected, 1);
   });
 });

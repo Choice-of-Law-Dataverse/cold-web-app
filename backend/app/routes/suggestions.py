@@ -48,11 +48,13 @@ from app.services.moderation import (
     wake_nocodb,
 )
 from app.services.nocodb import WriteOutcomeUnknownError
-from app.services.suggestion_approval import (
+from app.services.proposed_court_decision import (
     AnalysisChangedError,
     FieldSelection,
+    ProposedCourtDecision,
     StructuredDataError,
     pdf_file_name,
+    propose_court_decision,
     submitted_pdf,
 )
 from app.services.suggestions import (
@@ -69,6 +71,10 @@ router = APIRouter(
     tags=["Suggestions"],
     dependencies=[Depends(verify_frontend_request)],
 )
+
+
+def _reviewed_fields(decision: ProposedCourtDecision) -> list[NewCourtDecisionField]:
+    return [NewCourtDecisionField(field=field, value=value) for field, value in decision.fields.items()]
 
 
 def get_suggestion_service() -> SuggestionService:
@@ -368,6 +374,13 @@ async def get_suggestion_detail(
             item.pop("analyzer", None)
             pdf_url, file_name = submitted_pdf(item)
             item["submitted_pdf_name"] = pdf_file_name(pdf_url, file_name) if pdf_url else None
+            try:
+                proposal = propose_court_decision(item)
+            except StructuredDataError as e:
+                item["unpublishable_reason"] = str(e)
+            else:
+                item["proposed_fields"] = _reviewed_fields(proposal)
+                item["search_text"] = proposal.search_text or None
         if table == CASE_ANALYZER.table and item.get("moderation_status") not in TERMINAL_STATUSES:
             item["pending_court_decision"] = (item.get("data") or {}).get("pending_court_decision")
             background_tasks.add_task(wake_nocodb)
@@ -496,7 +509,7 @@ def preview_court_decision(
         decision = moderation.preview_court_decision(suggestion_id)
     return NewCourtDecisionResponse(
         version=decision.version,
-        fields=[NewCourtDecisionField(field=field, value=value) for field, value in decision.fields.items()],
+        fields=_reviewed_fields(decision),
     )
 
 

@@ -16,29 +16,26 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.database import Database
-from app.services.moderation_writer import PUBLISHED_DATE_FORMAT, MainDBWriter, parse_day
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
-from app.services.suggestion_approval import (
+from app.services.proposed_court_decision import (
+    CITATION_FIELD,
     COURTS_POSITION_FIELD,
+    DATE_FIELD,
+    INTERNAL_NOTES_FIELD,
+    JUDGMENT_DATE_FIELD,
     JURISDICTIONS_FIELD,
     OPINION_LABELS,
     PDF_FIELD,
-    handle_pdf_upload,
-    link_jurisdictions,
+    PUBLISHED_DATE_FORMAT,
     merge_opinions,
-    normalize_for_approval,
-    prepare_nocodb_data,
-    resolve_jurisdiction_ids,
+    parse_day,
+    propose_court_decision,
     split_opinions,
-    submitted_pdf,
 )
+from app.services.suggestion_approval import handle_pdf_upload, link_jurisdictions, resolve_jurisdiction_ids
 
 logger = logging.getLogger(__name__)
 
-CITATION_FIELD = "Case Citation"
-DATE_FIELD = "Date"
-INTERNAL_NOTES_FIELD = "Internal Notes"
-JUDGMENT_DATE_FIELD = "Date of Judgment"
 VERSION_FIELD = "UpdatedAt"
 
 POSITION_PARTS = {COURTS_POSITION_FIELD, *OPINION_LABELS}
@@ -289,8 +286,7 @@ def _proposed_text(title: str, current: str | None, value: Any) -> str | None:
 class CourtDecisionUpdater:
     """Compares a case analysis with an existing court decision and writes the chosen fields to it."""
 
-    def __init__(self, writer: MainDBWriter, nocodb: NocoDBService) -> None:
-        self._writer = writer
+    def __init__(self, nocodb: NocoDBService) -> None:
         self._nocodb = nocodb
 
     def compare(self, item: dict[str, Any], cold_id: str) -> CourtDecisionComparison:
@@ -304,33 +300,28 @@ class CourtDecisionUpdater:
             CourtDecisionAmbiguousError: several court decisions have `cold_id`.
         """
         record_id = find_court_decision_id(cold_id)
-        data = self._court_decision_data(item)
-        values = prepare_nocodb_data(self._writer, data)
-        stored_fields = {COURTS_POSITION_FIELD if title in OPINION_LABELS else title for title in values}
+        proposal = propose_court_decision(item)
+        stored_fields = {COURTS_POSITION_FIELD if title in OPINION_LABELS else title for title in proposal.values}
         row = self._read_fields(record_id, {CITATION_FIELD, JURISDICTIONS_FIELD, PDF_FIELD, VERSION_FIELD, *stored_fields})
         position = _text(row.get(COURTS_POSITION_FIELD))
         parts = split_opinions(position)
 
         changes: list[FieldChange] = []
-        for title, value in values.items():
+        for title, value in proposal.values.items():
             current = parts.get(title) if title in POSITION_PARTS else _text(row[title])
             proposed = _proposed_text(title, current, value)
             if proposed is not None and proposed != current:
                 changes.append(FieldChange(title, current, proposed))
 
-        jurisdiction = _text(data.get("jurisdiction"))
-        if jurisdiction and not row[JURISDICTIONS_FIELD]:
-            changes.append(FieldChange(JURISDICTIONS_FIELD, None, jurisdiction))
-
-        pdf_url, file_name = submitted_pdf(item)
-        if pdf_url and not row[PDF_FIELD]:
-            changes.append(FieldChange(PDF_FIELD, None, _text(file_name) or "Submitted PDF"))
+        for title in (JURISDICTIONS_FIELD, PDF_FIELD):
+            if title in proposal.fields and not row[title]:
+                changes.append(FieldChange(title, None, proposal.fields[title]))
 
         compared = {title: row[title] for title in (*stored_fields, CITATION_FIELD, VERSION_FIELD)}
         compared[PDF_FIELD] = bool(row[PDF_FIELD])
         compared[JURISDICTIONS_FIELD] = bool(row[JURISDICTIONS_FIELD])
         snapshot = json.dumps(
-            [item["id"], item.get("moderation_status"), cold_id, record_id, compared, data, pdf_url, file_name],
+            [item["id"], item.get("moderation_status"), cold_id, record_id, compared, proposal.version],
             sort_keys=True,
         )
         return CourtDecisionComparison(
@@ -357,18 +348,18 @@ class CourtDecisionUpdater:
             WriteOutcomeUnknownError: a field may or may not have been written.
         """
         chosen = comparison.select(fields, version)
+        proposal = propose_court_decision(item)
         values = {change.field: change.proposed for change in chosen if change.field not in {JURISDICTIONS_FIELD, PDF_FIELD}}
         if values:
             self._nocodb.update_row(COURT_DECISIONS_TABLE_ID, comparison.record_id, values)
 
         failed: list[str] = []
         if JURISDICTIONS_FIELD in fields:
-            jurisdiction_ids = resolve_jurisdiction_ids(self._nocodb, self._court_decision_data(item))
+            jurisdiction_ids = resolve_jurisdiction_ids(self._nocodb, proposal.jurisdiction)
             if not link_jurisdictions(self._nocodb, jurisdiction_ids, comparison.record_id):
                 failed.append(JURISDICTIONS_FIELD)
         if PDF_FIELD in fields:
-            pdf_url, file_name = submitted_pdf(item)
-            if not handle_pdf_upload(self._nocodb, pdf_url, file_name, comparison.record_id):
+            if not handle_pdf_upload(self._nocodb, proposal.pdf_url, proposal.file_name, comparison.record_id):
                 failed.append(PDF_FIELD)
 
         updated = [change for change in chosen if change.field not in failed]
@@ -392,7 +383,3 @@ class CourtDecisionUpdater:
         if missing:
             raise RuntimeError(f"NocoDB did not return {', '.join(sorted(missing))} of court decision {record_id}")
         return row
-
-    def _court_decision_data(self, item: dict[str, Any]) -> dict[str, Any]:
-        normalized, _ = normalize_for_approval(item)
-        return self._writer.prepare_case_analyzer_for_court_decisions(normalized)
