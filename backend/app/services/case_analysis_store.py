@@ -105,15 +105,14 @@ def _record(row: Mapping[Any, Any]) -> dict[str, Any]:
     }
 
 
-def _shown_citation(record: dict[str, Any]) -> Any:
-    """Return the citation an analysis is listed by, from the most to the least reviewed source."""
+def _shown_citation(record: dict[str, Any]) -> str | None:
+    """Return the citation an analysis is listed by: the submitted one, else the extracted one, if it is text."""
     submitted = (record["submitted_data"] or {}).get("case_citation")
-    if record["case_citation"] or submitted:
-        return record["case_citation"] or submitted
     extracted = record["analyzer"].get("case_citation")
     if isinstance(extracted, dict):
-        return extracted.get("case_citation") or None
-    return extracted or record["data"].get("case_citation")
+        extracted = extracted.get("case_citation")
+    candidates = (submitted, record["case_citation"], extracted, record["data"].get("case_citation"))
+    return next(filter(None, map(_persistable_citation, candidates)), None)
 
 
 class LockedAnalysis:
@@ -188,7 +187,7 @@ class CaseAnalysisStore:
     def list_analyses(self, *, pending_only: bool = False, limit: int = 100) -> list[dict[str, Any]]:
         """Return the newest analyses, optionally only those submitted and waiting for a decision.
 
-        `case_citation` falls back to the submitted or extracted citation when the column is empty.
+        `case_citation` is the submitted citation, or else the extracted one.
         """
         query = sa.select(self._table).order_by(self._table.c.created_at.desc()).limit(limit)
         if pending_only:

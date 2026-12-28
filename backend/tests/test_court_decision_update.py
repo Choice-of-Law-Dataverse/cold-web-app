@@ -19,6 +19,7 @@ from app.routes.suggestions import (
     find_decisions_for_moderation,
     find_same_date_decisions,
     get_suggestion_detail,
+    list_pending_suggestions,
     open_submitted_pdf,
     reconcile_court_decision,
     router,
@@ -708,6 +709,29 @@ class TestOpeningAnAnalysis:
         assert detail["proposedFields"] is None
         assert detail["unpublishableReason"] == "Abstract holds structured data instead of text"
         assert detail["payload"] == payload
+
+    def _listed(self, payload: dict[str, Any]) -> dict[str, Any]:
+        analyses = MagicMock()
+        analyses.list_analyses.return_value = [{"id": 1, "payload": payload, "case_citation": "Stored"}]
+        (listed,) = asyncio.run(list_pending_suggestions("case-analyzer", False, EDITOR, MagicMock(), analyses))
+        return listed.model_dump(by_alias=True)
+
+    def test_lists_what_an_analysis_would_publish(self) -> None:
+        payload = {
+            "case_citation_edited": "Corrected",
+            "jurisdiction": "Common law",
+            "precise_jurisdiction": "India",
+            "date": "2020-05-03",
+        }
+
+        listed = self._listed({"data": payload})
+
+        assert (listed["caseCitation"], listed["jurisdiction"], listed["decisionDate"]) == ("Corrected", "India", "03.05.2020")
+
+    def test_lists_an_analysis_that_cannot_be_published_by_its_stored_citation(self) -> None:
+        listed = self._listed({"abstract": {"unexpected": "shape"}, "jurisdiction": "India"})
+
+        assert (listed["caseCitation"], listed["jurisdiction"]) == ("Stored", None)
 
     def test_other_suggestions_have_no_proposal(self) -> None:
         assert self._detail("literature", {"abstract": "Abstract."})["proposedFields"] is None

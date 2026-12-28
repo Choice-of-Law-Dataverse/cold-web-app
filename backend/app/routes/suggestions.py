@@ -49,6 +49,8 @@ from app.services.moderation import (
 )
 from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.proposed_court_decision import (
+    CITATION_FIELD,
+    DATE_FIELD,
     AnalysisChangedError,
     FieldSelection,
     ProposedCourtDecision,
@@ -75,6 +77,20 @@ router = APIRouter(
 
 def _reviewed_fields(decision: ProposedCourtDecision) -> list[NewCourtDecisionField]:
     return [NewCourtDecisionField(field=field, value=value) for field, value in decision.fields.items()]
+
+
+def _listed_analysis(analysis: dict[str, Any]) -> dict[str, Any]:
+    """Return an analysis with what the list shows of its proposal, or only its citation when it has none."""
+    try:
+        proposal = propose_court_decision(analysis)
+    except StructuredDataError:
+        return analysis
+    return {
+        **analysis,
+        "case_citation": proposal.values.get(CITATION_FIELD) or analysis["case_citation"],
+        "jurisdiction": proposal.jurisdiction,
+        "decision_date": proposal.values.get(DATE_FIELD),
+    }
 
 
 def get_suggestion_service() -> SuggestionService:
@@ -312,7 +328,7 @@ async def list_pending_suggestions(
     moderation_category = _category_or_404(category)
     try:
         if moderation_category == CASE_ANALYZER:
-            rows = analyses.list_analyses(pending_only=not show_all)
+            rows = [_listed_analysis(analysis) for analysis in analyses.list_analyses(pending_only=not show_all)]
         else:
             rows = service.list_pending(moderation_category.table)
         return [PendingSuggestionItem(**r) for r in rows]

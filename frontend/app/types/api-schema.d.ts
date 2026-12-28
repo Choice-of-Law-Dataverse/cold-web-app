@@ -2822,6 +2822,10 @@ export interface components {
       source?: string | null;
       moderationStatus?: string | null;
       caseCitation?: string | null;
+      /** @description Jurisdiction a case analysis would publish. Null for other categories. */
+      jurisdiction?: string | null;
+      /** @description Decision date a case analysis would publish. Null for other categories. */
+      decisionDate?: string | null;
       tokenSub?: string | null;
       username?: string | null;
       userEmail?: string | null;

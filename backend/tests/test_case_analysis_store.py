@@ -154,7 +154,10 @@ class TestCaseAnalysisStore:
     @pytest.mark.parametrize(
         ("values", "citation"),
         [
-            ({"case_citation": "Column", "submitted_data": {"case_citation": "Submitted"}}, "Column"),
+            ({"case_citation": "Column", "submitted_data": {"case_citation": "Submitted"}}, "Submitted"),
+            ({"case_citation": "Column", "submitted_data": {"case_citation": ["BGE 1"]}}, "Column"),
+            ({"submitted_data": {"case_citation": ["BGE 1"]}, "analyzer": {"case_citation": 7}}, None),
+            ({"submitted_data": {"case_citation": " "}, "analyzer": {"case_citation": "Extracted"}}, "Extracted"),
             ({"submitted_data": {"case_citation": "Submitted"}, "analyzer": {"case_citation": "Extracted"}}, "Submitted"),
             ({"analyzer": {"case_citation": {"case_citation": "Extracted"}}}, "Extracted"),
             ({"analyzer": {"case_citation": "Extracted"}}, "Extracted"),
@@ -168,6 +171,7 @@ class TestCaseAnalysisStore:
         insert(**values)
 
         assert [summary["case_citation"] for summary in store.list_for_author(AUTHOR)] == [citation]
+        assert [record["case_citation"] for record in store.list_analyses()] == [citation]
         assert store.list_for_author("other@example.com") == []
 
     def test_lists_the_newest_first_and_only_pending_on_request(

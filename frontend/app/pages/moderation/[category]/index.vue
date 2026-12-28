@@ -90,26 +90,12 @@
             </p>
 
             <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span
-                v-if="
-                  getPreciseJurisdiction(suggestion) ||
-                  getJurisdiction(suggestion)
-                "
-                class="meta-item"
-              >
+              <span v-if="getJurisdiction(suggestion)" class="meta-item">
                 <JurisdictionFlag
-                  :iso3="
-                    getJurisdictionISO(
-                      getPreciseJurisdiction(suggestion) ||
-                        getJurisdiction(suggestion),
-                    )
-                  "
+                  :iso3="getJurisdictionISO(getJurisdiction(suggestion))"
                   size="xs"
                 />
-                {{
-                  getPreciseJurisdiction(suggestion) ||
-                  getJurisdiction(suggestion)
-                }}
+                {{ getJurisdiction(suggestion) }}
               </span>
               <span v-if="getSuggestionDate(suggestion)" class="meta-item">
                 <UIcon
@@ -236,6 +222,7 @@ const getSuggestionSubtitle = (suggestion: PendingSuggestion): string => {
 };
 
 const getSuggestionDate = (suggestion: PendingSuggestion): string => {
+  if (isCaseAnalyzer.value) return extractValue(suggestion.decisionDate);
   const payload = suggestion.payload || {};
   const dateFields = [
     "date_of_judgment",
@@ -256,32 +243,9 @@ const getSuggestionDate = (suggestion: PendingSuggestion): string => {
 };
 
 const getJurisdiction = (suggestion: PendingSuggestion): string => {
-  const p = suggestion.payload || {};
-  const raw = p.jurisdiction || p.country;
-  if (!raw) return "";
-  if (typeof raw === "string") return raw;
-  if (Array.isArray(raw)) return raw[0] ? String(raw[0]) : "";
-  if (typeof raw === "object") {
-    const obj = raw as Record<string, unknown>;
-    if (typeof obj.precise_jurisdiction === "string")
-      return obj.precise_jurisdiction;
-    if (typeof obj.jurisdiction_code === "string") return obj.jurisdiction_code;
-  }
-  return "";
-};
-
-const getPreciseJurisdiction = (suggestion: PendingSuggestion): string => {
-  const p = suggestion.payload || {};
-  if (typeof p.precise_jurisdiction === "string") return p.precise_jurisdiction;
-  if (typeof p.precise_jurisdiction_edited === "string")
-    return p.precise_jurisdiction_edited;
-  const jur = p.jurisdiction;
-  if (jur && typeof jur === "object" && !Array.isArray(jur)) {
-    const obj = jur as Record<string, unknown>;
-    if (typeof obj.precise_jurisdiction === "string")
-      return obj.precise_jurisdiction;
-  }
-  return "";
+  if (isCaseAnalyzer.value) return extractValue(suggestion.jurisdiction);
+  const payload = suggestion.payload || {};
+  return extractValue(payload.jurisdiction) || extractValue(payload.country);
 };
 
 const isClickable = (suggestion: PendingSuggestion): boolean => {

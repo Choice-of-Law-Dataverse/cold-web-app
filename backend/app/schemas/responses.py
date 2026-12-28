@@ -47,6 +47,10 @@ class PendingSuggestionItem(BaseModel):
     source: str | None = None
     moderation_status: str | None = None
     case_citation: str | None = None
+    jurisdiction: str | None = Field(None, description="Jurisdiction a case analysis would publish. Null for other categories.")
+    decision_date: str | None = Field(
+        None, description="Decision date a case analysis would publish. Null for other categories."
+    )
     token_sub: str | None = None
     username: str | None = None
     user_email: str | None = None
