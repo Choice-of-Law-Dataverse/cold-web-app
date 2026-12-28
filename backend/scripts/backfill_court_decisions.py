@@ -68,6 +68,10 @@ NO_OPINION = re.compile(
 """Start of an answer saying that a judgment has no dissent or obiter, such as "None. No judge dissented"."""
 LONE_NUMBER_LINE = re.compile(r"^[ \t]*\[?\d{1,3}\]?\.?[ \t]*(\n+|\Z)", re.MULTILINE)
 """A paragraph number that the PDF reader separated from its paragraph."""
+DOWNLOAD_FOOTER = re.compile(r"(?P<before>\S?)\s*下载日期：\d{4}-\d{2}-\d{2}\s*")
+"""The page footer of PDFs from the Chinese database PKULaw, with the character before it."""
+HEADING_MARK = re.compile(r"^#{1,6} +", re.MULTILINE)
+"""Markdown the PDF reader puts before a heading, which the website would show as it is."""
 MAX_FAILURES_IN_A_ROW = 5
 """Failures after which a run stops: the cause is then the API key or service, not the decisions."""
 PAGE_SIZE = 250
@@ -174,15 +178,24 @@ def hold_reason(result: dict[str, Any]) -> str | None:
     return None
 
 
-def without_lone_numbers(quote: str) -> str:
-    """Return a quote without the paragraph numbers that stand on a line of their own."""
-    return LONE_NUMBER_LINE.sub("", quote).strip()
+def clean_quote(quote: str) -> str:
+    """Return a quote without what the PDF reader added to the judgment's text.
+
+    A sentence that a download footer interrupts is joined again; between paragraphs the break stays.
+    """
+
+    def join(footer: re.Match[str]) -> str:
+        before = footer["before"]
+        return before + ("\n\n" if before in "。！？；：" else "")
+
+    quote = DOWNLOAD_FOOTER.sub(join, quote)
+    return HEADING_MARK.sub("", LONE_NUMBER_LINE.sub("", quote)).strip()
 
 
 def proposed_fields(writer: MainDBWriter, result: dict[str, Any]) -> dict[str, Any]:
     """Return the NocoDB fields an analysis fills, named and formatted as approving it would.
 
-    Leaves out what a moderator would remove: answers that there is no dissent or obiter, and lone paragraph numbers.
+    Leaves out what a moderator would remove: answers that there is no dissent or obiter, and traces of the PDF.
     """
     normalized, _ = normalize_for_approval({"id": result["id"], "payload": result["steps"], "model": MODEL_NOTE})
     data = writer.prepare_case_analyzer_for_court_decisions(normalized)
@@ -191,7 +204,7 @@ def proposed_fields(writer: MainDBWriter, result: dict[str, Any]) -> dict[str, A
         {title: value for title, value in values.items() if title not in OPINION_LABELS or not NO_OPINION.match(str(value))}
     )
     if quote := fields.get(QUOTE_FIELD):
-        fields[QUOTE_FIELD] = without_lone_numbers(str(quote))
+        fields[QUOTE_FIELD] = clean_quote(str(quote))
     return {title: value for title, value in fields.items() if title in (*SUMMARY_FIELDS, NOTES_FIELD)}
 
 

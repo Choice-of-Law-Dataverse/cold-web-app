@@ -131,6 +131,23 @@ def test_leaves_lone_paragraph_numbers_out_of_the_quote() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("quote", "cleaned"),
+    [
+        (
+            "根据《中华人民共和国涉外民事关系\n\n下载日期：2025-07-22\n\n法律适用法》",
+            "根据《中华人民共和国涉外民事关系法律适用法》",
+        ),
+        ("应适用澳门法。\n\n下载日期：2025-07-22\n\n典型意义", "应适用澳门法。\n\n典型意义"),
+        ("下载日期：2025-07-22\n\n裁判结果", "裁判结果"),
+        ("provides:\n\n# Consideration of the ground\n\nThe judge", "provides:\n\nConsideration of the ground\n\nThe judge"),
+        ("Invoice #12 was unpaid.", "Invoice #12 was unpaid."),
+    ],
+)
+def test_leaves_traces_of_the_pdf_out_of_the_quote(quote: str, cleaned: str) -> None:
+    assert backfill.clean_quote(quote) == cleaned
+
+
 def test_a_dry_run_writes_nothing() -> None:
     nocodb = FakeNocoDB()
 
