@@ -623,7 +623,7 @@
       "post": {
         "tags": ["Case Analyzer"],
         "summary": "Run full AI-powered case analysis",
-        "description": "Trigger the full analysis workflow on an uploaded draft. The system runs multiple LLM-powered extraction steps; jurisdiction detection and choice-of-law section extraction run concurrently as stage 1, then the dependent steps fan out:\n\n- **Jurisdiction detection** (parallel with col_section, unless `jurisdiction` is provided in the body as a user override from the Review & Submit screen)\n- **Choice-of-law section** extraction\n- **Theme** classification\n- **Case citation** extraction\n- **Relevant facts** extraction\n- **PIL provisions** extraction\n- **Choice-of-law issue** extraction\n- **Court's position** extraction\n- **Obiter dicta** and **dissenting opinions** (common-law and Indian decisions only)\n- **Abstract** generation\n\nReturns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). Requires authentication.",
+        "description": "Trigger the full analysis workflow on an uploaded draft. The system runs multiple LLM-powered extraction steps; jurisdiction detection and choice-of-law section extraction run concurrently as stage 1, then the dependent steps fan out:\n\n- **Jurisdiction detection** (parallel with col_section, unless `jurisdiction` is provided in the body as a user override from the Review & Submit screen)\n- **Choice-of-law section** extraction\n- **Theme** classification\n- **Case citation** extraction\n- **Relevant facts** extraction\n- **PIL provisions** extraction\n- **Choice-of-law issue** extraction\n- **Court's position** extraction\n- **Obiter dicta** and **dissenting opinions** (common-law and Indian decisions only)\n- **Abstract** generation\n\nReturns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). A draft that was submitted for moderation cannot be analyzed again. Requires authentication.",
         "operationId": "analyze_document_api_v1_case_analyzer_analyze_post",
         "parameters": [
           {
@@ -663,6 +663,16 @@
                 "schema": {}
               },
               "text/event-stream": {}
+            }
+          },
+          "400": {
+            "description": "Draft already submitted for moderation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftSubmittedResponse"
+                }
+              }
             }
           },
           "422": {
@@ -726,7 +736,14 @@
             }
           },
           "400": {
-            "description": "Draft already submitted or in a non-submittable state."
+            "description": "Draft already submitted for moderation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftSubmittedResponse"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unable to identify the authenticated user."
@@ -851,7 +868,14 @@
             }
           },
           "400": {
-            "description": "Draft already submitted and cannot be recovered for editing."
+            "description": "Draft already submitted for moderation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftSubmittedResponse"
+                }
+              }
+            }
           },
           "403": {
             "description": "The draft belongs to a different user."
@@ -1954,7 +1978,7 @@
       "post": {
         "tags": ["Suggestions"],
         "summary": "Approve a suggestion",
-        "description": "Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected; a failed approval leaves the suggestion pending. Requires editor or admin role.",
+        "description": "Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.",
         "operationId": "approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post",
         "parameters": [
           {
@@ -2348,7 +2372,7 @@
       "post": {
         "tags": ["Suggestions"],
         "summary": "Create a court decision from chosen fields of a case analysis",
-        "description": "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.",
+        "description": "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role.",
         "operationId": "create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post",
         "parameters": [
           {
@@ -2483,7 +2507,7 @@
       "patch": {
         "tags": ["Suggestions"],
         "summary": "Update an existing court decision from a case analysis",
-        "description": "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.",
+        "description": "Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the analysis is unfinished, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.",
         "operationId": "update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch",
         "parameters": [
           {
@@ -2561,7 +2585,7 @@
       "post": {
         "tags": ["Suggestions"],
         "summary": "Reject a suggestion",
-        "description": "Mark a pending suggestion as rejected. The record is preserved for audit but not inserted into CoLD. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected. Requires editor or admin role.",
+        "description": "Mark a pending suggestion as rejected. The record is preserved for audit but not inserted into CoLD. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, or when it is an unfinished case analysis. Requires editor or admin role.",
         "operationId": "reject_suggestion_api_v1_suggestions__category___suggestion_id__reject_post",
         "parameters": [
           {
@@ -8939,6 +8963,20 @@
         "type": "object",
         "required": ["draftId", "status"],
         "title": "DraftRecoveryResponse"
+      },
+      "DraftSubmittedResponse": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "draft_submitted"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": ["code", "detail"],
+        "title": "DraftSubmittedResponse"
       },
       "EntityCountsResponse": {
         "properties": {

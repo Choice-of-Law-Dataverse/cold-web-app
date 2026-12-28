@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANALYZER_FIELD_MAP,
+  type EditedAnalysisValues,
+} from "~/types/analyzer";
+import {
+  buildCaseAnalyzerPayload,
   getAnalyzerFieldText,
   getCitationSearchText,
 } from "./analyzerPayloadParser";
@@ -38,6 +43,24 @@ describe("getAnalyzerFieldText", () => {
       expect(getAnalyzerFieldText("casePILProvisions", payload)).toBe("");
     },
   );
+});
+
+describe("a submitted analysis", () => {
+  const fields = Object.keys(ANALYZER_FIELD_MAP) as Array<
+    keyof EditedAnalysisValues
+  >;
+
+  it.each(fields)("shows the moderator the submitted %s", (field) => {
+    const values = Object.fromEntries(
+      fields.map((name) => [name, `Submitted ${name}`]),
+    ) as unknown as EditedAnalysisValues;
+
+    const payload = buildCaseAnalyzerPayload(values, null, {}, 1);
+
+    expect(getAnalyzerFieldText(field, { ...payload })).toBe(
+      `Submitted ${field}`,
+    );
+  });
 });
 
 describe("getCitationSearchText", () => {

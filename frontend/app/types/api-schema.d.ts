@@ -144,7 +144,7 @@ export interface paths {
      *     - **Obiter dicta** and **dissenting opinions** (common-law and Indian decisions only)
      *     - **Abstract** generation
      *
-     *     Returns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). Requires authentication.
+     *     Returns a **Server-Sent Events (SSE)** stream with each step's result as it completes. The draft is updated in the database after each step for crash recovery. Set `resume=true` to skip already-completed steps (e.g. after a network interruption). A draft that was submitted for moderation cannot be analyzed again. Requires authentication.
      */
     post: operations["analyze_document_api_v1_case_analyzer_analyze_post"];
     delete?: never;
@@ -516,7 +516,7 @@ export interface paths {
     put?: never;
     /**
      * Approve a suggestion
-     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected; a failed approval leaves the suggestion pending. Requires editor or admin role.
+     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
      */
     post: operations["approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post"];
     delete?: never;
@@ -614,7 +614,7 @@ export interface paths {
     put?: never;
     /**
      * Create a court decision from chosen fields of a case analysis
-     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected or the analysis changed since the preview. Requires editor or admin role.
+     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role.
      */
     post: operations["create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post"];
     delete?: never;
@@ -642,7 +642,7 @@ export interface paths {
     head?: never;
     /**
      * Update an existing court decision from a case analysis
-     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
+     * @description Writes the chosen fields of a case analysis to an existing court decision, instead of creating a new one, and marks the suggestion as approved. Other fields of the court decision stay unchanged. Returns status `partial` when the jurisdiction or PDF could not be added. Returns 404 when the suggestion or the court decision does not exist, and 409 when the suggestion was already approved or rejected, the analysis is unfinished, the court decision changed since it was compared or several court decisions have the CoLD ID. Returns 502 when NocoDB saved nothing or did not confirm the change. Requires editor or admin role.
      */
     patch: operations["update_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions__cold_id__patch"];
     trace?: never;
@@ -658,7 +658,7 @@ export interface paths {
     put?: never;
     /**
      * Reject a suggestion
-     * @description Mark a pending suggestion as rejected. The record is preserved for audit but not inserted into CoLD. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected. Requires editor or admin role.
+     * @description Mark a pending suggestion as rejected. The record is preserved for audit but not inserted into CoLD. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, or when it is an unfinished case analysis. Requires editor or admin role.
      */
     post: operations["reject_suggestion_api_v1_suggestions__category___suggestion_id__reject_post"];
     delete?: never;
@@ -1913,6 +1913,12 @@ export interface components {
       };
       caseCitation?: string | null;
       createdAt?: string | null;
+    };
+    /** DraftSubmittedResponse */
+    DraftSubmittedResponse: {
+      /** @constant */
+      code: "draft_submitted";
+      detail: string;
     };
     /** EntityCountsResponse */
     EntityCountsResponse: {
@@ -3761,6 +3767,15 @@ export interface operations {
           "text/event-stream": unknown;
         };
       };
+      /** @description Draft already submitted for moderation. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DraftSubmittedResponse"];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
@@ -3797,12 +3812,14 @@ export interface operations {
           "application/json": components["schemas"]["SubmitForApprovalResponse"];
         };
       };
-      /** @description Draft already submitted or in a non-submittable state. */
+      /** @description Draft already submitted for moderation. */
       400: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["DraftSubmittedResponse"];
+        };
       };
       /** @description Unable to identify the authenticated user. */
       401: {
@@ -3891,12 +3908,14 @@ export interface operations {
           "application/json": components["schemas"]["DraftRecoveryResponse"];
         };
       };
-      /** @description Draft already submitted and cannot be recovered for editing. */
+      /** @description Draft already submitted for moderation. */
       400: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["DraftSubmittedResponse"];
+        };
       };
       /** @description The draft belongs to a different user. */
       403: {
