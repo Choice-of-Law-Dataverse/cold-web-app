@@ -56,6 +56,11 @@ def parse_json(val: Any) -> dict[str, Any] | None:
         return None
 
 
+def _pending_suggestion(target: sa.Table) -> sa.ColumnElement[bool]:
+    """An undecided suggestion has no status in either the column or the legacy payload."""
+    return sa.and_(target.c.moderation_status.is_(None), target.c.payload["moderation_status"].as_string().is_(None))
+
+
 class SuggestionService:
     """Stores suggested records in per-type Postgres tables using the default schema from the DSN, and entity feedback.
 
@@ -159,13 +164,6 @@ class SuggestionService:
 
     def list_pending(self, table: str, limit: int = 100) -> list[dict[str, Any]]:
         target = self._table(table)
-        pending_condition = sa.and_(
-            target.c.moderation_status.is_(None),
-            sa.or_(
-                ~target.c.payload.has_key("moderation_status"),
-                target.c.payload["moderation_status"].astext.is_(None),
-            ),
-        )
         query = (
             sa.select(
                 target.c.id,
@@ -174,7 +172,7 @@ class SuggestionService:
                 target.c.source,
                 target.c.token_sub,
             )
-            .where(pending_condition)
+            .where(_pending_suggestion(target))
             .order_by(target.c.created_at.desc())
             .limit(limit)
         )
@@ -347,9 +345,7 @@ class SuggestionService:
     def count_pending_by_category(self) -> dict[str, int]:
         """Return how many submissions wait for moderation, by suggestions table, plus case analyses and feedback."""
         pending_queries: dict[str, sa.Select[tuple[int]]] = {
-            table_name: sa.select(sa.func.count())
-            .select_from(target)
-            .where(target.c.moderation_status.is_(None), ~target.c.payload.has_key("moderation_status"))
+            table_name: sa.select(sa.func.count()).select_from(target).where(_pending_suggestion(target))
             for table_name, target in self.tables.items()
             if table_name != "generic"
         }

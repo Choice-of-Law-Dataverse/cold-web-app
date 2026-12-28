@@ -444,9 +444,14 @@ class TestLockForModeration:
             "suggestions_literature",
             metadata,
             sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("created_at", sa.DateTime),
+            sa.Column("source", sa.Text),
+            sa.Column("token_sub", sa.Text),
             sa.Column("payload", sa.JSON, nullable=False),
             sa.Column("moderation_status", sa.String(32)),
         )
+        for name in ("suggestions_case_analyzer", "entity_feedback"):
+            sa.Table(name, metadata, sa.Column("moderation_status", sa.String(32)))
         engine = sa.create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         metadata.create_all(engine)
         with engine.begin() as connection:
@@ -456,6 +461,7 @@ class TestLockForModeration:
                     {"id": 1, "payload": {"title": "Pending"}, "moderation_status": None},
                     {"id": 2, "payload": {"title": "Decided", "moderation_status": "rejected"}, "moderation_status": None},
                     {"id": 3, "payload": {"title": "Approved"}, "moderation_status": "approved"},
+                    {"id": 4, "payload": {"moderation_status": None}, "moderation_status": None},
                 ],
             )
 
@@ -472,6 +478,13 @@ class TestLockForModeration:
         service = SuggestionService.__new__(SuggestionService)
         service.tables = {"literature": table}
         return service
+
+    def test_pending_count_matches_list_for_missing_and_null_status(self, literature_table: tuple[sa.Engine, sa.Table]) -> None:
+        service = self._service(literature_table[1])
+        pending = service.list_pending("literature")
+
+        assert {row["id"] for row in pending} == {1, 4}
+        assert service.count_pending_by_category()["literature"] == len(pending)
 
     def test_undecided_row_is_yielded(self, literature_table: tuple[sa.Engine, sa.Table]) -> None:
         _, table = literature_table
