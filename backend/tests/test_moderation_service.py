@@ -33,6 +33,7 @@ from app.services.moderation import (
     CASE_ANALYZER_APPROVAL_NOTE,
     JURISDICTION_FIELDS,
     RESERVED_PAYLOAD_FIELDS,
+    THEME_FIELDS,
     ModerationService,
     SuggestedEditError,
     UnknownCategoryError,
@@ -553,6 +554,9 @@ class FakeWriter:
         self.linked.append((table_name, record_id, value))
         return True
 
+    def link_themes(self, table_name: str, record_id: int, value: Any) -> bool:
+        return self.link_jurisdictions(table_name, record_id, value)
+
 
 def _default_moderation(suggestions: FakeSuggestions, writer: FakeWriter | MainDBWriter) -> ModerationService:
     return ModerationService(
@@ -640,8 +644,6 @@ class TestDefaultCategoryDecisions:
 
 FIELDS_WITHOUT_DESTINATION = {
     "court-decisions": {"date_publication"},
-    "domestic-instruments": {"themes"},
-    "literature": {"theme"},
 }
 """Accepted fields that approval cannot save and reports to the moderator instead."""
 
@@ -654,6 +656,25 @@ class TestUnsavedFields:
         engine = sa.create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         metadata = sa.MetaData()
         sa.Table("Literature", metadata, sa.Column("id", sa.Integer, primary_key=True), sa.Column("Title", sa.Text))
+        sa.Table(
+            "Domestic_Instruments",
+            metadata,
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("Official_Title", sa.Text),
+        )
+        themes = sa.Table("Themes", metadata, sa.Column("id", sa.Integer, primary_key=True), sa.Column("Theme", sa.Text))
+        sa.Table(
+            "_nc_m2m_Themes_Literature",
+            metadata,
+            sa.Column("Literature_id", sa.Integer),
+            sa.Column("Themes_id", sa.Integer),
+        )
+        sa.Table(
+            "_nc_m2m_Domestic_Instru_Themes",
+            metadata,
+            sa.Column("Domestic_Instruments_id", sa.Integer),
+            sa.Column("Themes_id", sa.Integer),
+        )
         jurisdictions = sa.Table(
             "Jurisdictions",
             metadata,
@@ -676,6 +697,7 @@ class TestUnsavedFields:
                     {"id": 6, "Name": "Moldova, Republic of", "Alpha_3_Code": "MDA"},
                 ],
             )
+            connection.execute(themes.insert(), [{"id": 8, "Theme": "Arbitration"}, {"id": 9, "Theme": "Rules of law"}])
         writer = MainDBWriter(engine)
         writer.metadata = sa.MetaData()
         yield writer
@@ -687,7 +709,7 @@ class TestUnsavedFields:
             ({"jurisdiction": "Switzerland"}, [], [5]),
             ({"theme": None, "jurisdiction": " "}, [], []),
             ({"theme": "Party autonomy"}, ["Theme"], []),
-            ({"theme": "Party autonomy", "jurisdiction": "Atlantis"}, ["Theme", "Jurisdiction"], []),
+            ({"theme": "Party autonomy", "jurisdiction": "Atlantis"}, ["Jurisdiction", "Theme"], []),
             ({"jurisdiction": "Switzerland, Atlantis"}, ["Jurisdiction"], [5]),
             ({"jurisdiction": "Moldova, Republic of"}, [], [6]),
             ({"jurisdiction": "CHE, mda"}, [], [5, 6]),
@@ -706,6 +728,47 @@ class TestUnsavedFields:
         with writer.engine.connect() as connection:
             linked = connection.scalars(sa.text('SELECT "Jurisdictions_id" FROM "_nc_m2m_Jurisdictions_Literature"'))
             assert list(linked) == links
+
+    @pytest.mark.parametrize(
+        ("slug", "submitted", "link_table", "unsaved", "links"),
+        [
+            ("literature", {"theme": "Rules of Law"}, "_nc_m2m_Themes_Literature", [], [9]),
+            ("literature", {"theme": "Arbitration, Rules of law"}, "_nc_m2m_Themes_Literature", [], [8, 9]),
+            ("literature", {"theme": "Arbitrations"}, "_nc_m2m_Themes_Literature", ["Theme"], []),
+            (
+                "domestic-instruments",
+                {"themes": ["arbitration", "arbitration"]},
+                "_nc_m2m_Domestic_Instru_Themes",
+                [],
+                [8],
+            ),
+            (
+                "domestic-instruments",
+                {"themes": ["Arbitration", "Contracts"]},
+                "_nc_m2m_Domestic_Instru_Themes",
+                ["Themes"],
+                [8],
+            ),
+        ],
+    )
+    def test_links_only_existing_themes(
+        self,
+        writer: MainDBWriter,
+        slug: str,
+        submitted: dict[str, Any],
+        link_table: str,
+        unsaved: list[str],
+        links: list[int],
+    ) -> None:
+        title = {"title": "A book"} if slug == "literature" else {"official_title": "An act"}
+        suggestions = FakeSuggestions({**title, **submitted})
+
+        saved = _default_moderation(suggestions, writer).approve(category_for_slug(slug), 3, MODERATOR)
+
+        assert saved == SavedRecord(1, unsaved)
+        with writer.engine.connect() as connection:
+            assert list(connection.scalars(sa.text(f'SELECT "Themes_id" FROM "{link_table}"'))) == links
+            assert connection.scalar(sa.text('SELECT count(*) FROM "Themes"')) == 2
 
     def test_a_failed_link_is_reported_without_undoing_the_approval(self) -> None:
         class FailingLink(FakeWriter):
@@ -727,6 +790,8 @@ class TestUnsavedFields:
         destinations = set(MainDBWriter.COLUMN_MAPPINGS[category.target_table])
         if category.target_table in MainDBWriter.JURISDICTION_LINKS:
             destinations.update(JURISDICTION_FIELDS)
+        if category.target_table in MainDBWriter.THEME_LINKS:
+            destinations.update(THEME_FIELDS)
 
         without_destination = schema.model_fields.keys() - destinations - RESERVED_PAYLOAD_FIELDS
 

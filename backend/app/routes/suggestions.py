@@ -388,7 +388,8 @@ async def get_suggestion_detail(
     description=(
         "Mark a suggestion as approved and insert its data into the main CoLD database. "
         "For case-analyzer suggestions, this runs the full approval pipeline. "
-        "For other categories, the payload is written directly to the target table. "
+        "For other categories, the payload is written directly to the target table and linked to the "
+        "jurisdictions and existing themes it names. "
         "Returns status `partial` and names the submitted fields that were not saved, if any. "
         "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
         "when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; "

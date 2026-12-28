@@ -33,6 +33,14 @@ LINK_TABLES = {
         "Literature_id",
         "Jurisdictions_id",
     },
+    "_nc_m2m_Domestic_Instru_Themes": {
+        "Domestic_Instruments_id",
+        "Themes_id",
+    },
+    "_nc_m2m_Themes_Literature": {
+        "Literature_id",
+        "Themes_id",
+    },
 }
 
 

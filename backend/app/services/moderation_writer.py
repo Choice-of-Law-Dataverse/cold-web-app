@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -161,6 +162,20 @@ class MainDBWriter:
     }
     """Target table -> the NocoDB table that links its records to jurisdictions."""
 
+    THEME_LINKS: ClassVar[dict[str, dict[str, str]]] = {
+        "Domestic_Instruments": {
+            "link_table": "_nc_m2m_Domestic_Instru_Themes",
+            "left_key": "Domestic_Instruments_id",
+            "right_key": "Themes_id",
+        },
+        "Literature": {
+            "link_table": "_nc_m2m_Themes_Literature",
+            "left_key": "Literature_id",
+            "right_key": "Themes_id",
+        },
+    }
+    """Target table -> the NocoDB table that links its records to themes."""
+
     # Field labels for metadata in Internal_Notes
     CASE_ANALYZER_METADATA_LABELS: ClassVar[dict[str, str]] = {
         "jurisdiction_type": "Jurisdiction Type",
@@ -311,67 +326,66 @@ class MainDBWriter:
 
         return prepared
 
-    # --- Jurisdictions linking helpers ---
-    def _resolve_jurisdiction_ids(self, raw_value: Any) -> list[int | None]:
-        """Return the Jurisdictions.id of each jurisdiction in user input, or None for one that is not recognised.
-        Accepts: integer id, numeric string id, ISO3 code (Alpha_3_Code), or Name; comma-separated list supported.
-        Text is tried as one jurisdiction before it is split, because names such as "Moldova, Republic of" have commas.
-        """
-        if not has_value(raw_value):
-            return []
-        jur_table = sa.Table("Jurisdictions", self.metadata, autoload_with=self.engine)
-        with self.Session() as session:
-            if isinstance(raw_value, (list, tuple)):
-                values = [str(v).strip() for v in raw_value]
-            else:
-                text = str(raw_value).strip()
-                whole = self._find_jurisdiction_id(session, jur_table, text)
-                if whole is not None:
-                    return [whole]
-                values = [s.strip() for s in text.split(",")]
-            return [self._find_jurisdiction_id(session, jur_table, v) for v in values if v]
-
-    @staticmethod
-    def _find_jurisdiction_id(session: Session, jur_table: sa.Table, value: str) -> int | None:
+    def _find_jurisdiction_id(self, session: Session, value: str) -> int | None:
         """Return the id of the jurisdiction whose id, ISO3 code or name is `value`, in that order."""
+        jurisdictions = sa.Table("Jurisdictions", self.metadata, autoload_with=self.engine)
         matches = [
-            sa.func.lower(jur_table.c.Alpha_3_Code) == value.lower(),
-            sa.func.lower(jur_table.c.Name) == value.lower(),
+            sa.func.lower(jurisdictions.c.Alpha_3_Code) == value.lower(),
+            sa.func.lower(jurisdictions.c.Name) == value.lower(),
         ]
         try:
-            matches.insert(0, jur_table.c.id == int(value))
+            matches.insert(0, jurisdictions.c.id == int(value))
         except ValueError:
             pass
         for match in matches:
-            row = session.execute(sa.select(jur_table.c.id).where(match)).scalar_one_or_none()
-            if row is not None:
-                return int(row)
+            found = session.execute(sa.select(jurisdictions.c.id).where(match)).scalar_one_or_none()
+            if found is not None:
+                return int(found)
         return None
 
-    def link_jurisdictions(self, table_name: str, record_id: int, jurisdiction_value: Any) -> bool:
-        """Link one or more jurisdictions to a record using NocoDB m2m link tables.
-        table_name: target main table (e.g., 'Court_Decisions')
-        jurisdiction_value: input that can be an id, ISO3, Name, or comma-separated values.
+    def _find_theme_id(self, session: Session, value: str) -> int | None:
+        """Return the id of the theme named `value`, ignoring case."""
+        themes = sa.Table("Themes", self.metadata, autoload_with=self.engine)
+        query = sa.select(themes.c.id).where(sa.func.lower(themes.c.Theme) == value.lower())
+        return session.execute(query).scalar_one_or_none()
+
+    def _link(
+        self, link: dict[str, str] | None, record_id: int, submitted: Any, find_id: Callable[[Session, str], int | None]
+    ) -> bool:
+        """Link a record to each submitted name that `find_id` knows, and return whether it knew all of them.
+
+        `submitted` is a list or comma-separated text. Text is tried as one name before it is split, because
+        names such as "Moldova, Republic of" have commas.
+        """
+        if link is None or not has_value(submitted):
+            return False
+        with self.Session() as session:
+            if isinstance(submitted, (list, tuple)):
+                names = [str(name).strip() for name in submitted]
+            else:
+                text = str(submitted).strip()
+                names = [text] if find_id(session, text) is not None else [name.strip() for name in text.split(",")]
+            found = [find_id(session, name) for name in names if name]
+
+            link_table = sa.Table(link["link_table"], self.metadata, autoload_with=self.engine)
+            left, right = link_table.c[link["left_key"]], link_table.c[link["right_key"]]
+            for linked_id in dict.fromkeys(found_id for found_id in found if found_id is not None):
+                exists = sa.select(sa.literal(1)).where(left == record_id, right == linked_id).limit(1)
+                if session.execute(exists).scalar_one_or_none() is None:
+                    session.execute(link_table.insert().values({left.name: record_id, right.name: linked_id}))
+            session.commit()
+        return bool(found) and None not in found
+
+    def link_jurisdictions(self, table_name: str, record_id: int, submitted: Any) -> bool:
+        """Link a record to jurisdictions given by id, ISO3 code or name.
 
         Returns whether every jurisdiction was recognised and linked.
         """
-        meta = self.JURISDICTION_LINKS.get(table_name)
-        if not meta:
-            return False
-        resolved = self._resolve_jurisdiction_ids(jurisdiction_value)
-        jur_ids = [jid for jid in resolved if jid is not None]
-        if not jur_ids:
-            return False
+        return self._link(self.JURISDICTION_LINKS.get(table_name), record_id, submitted, self._find_jurisdiction_id)
 
-        link_table = sa.Table(meta["link_table"], self.metadata, autoload_with=self.engine)
-        left_col = link_table.c[meta["left_key"]]
-        right_col = link_table.c[meta["right_key"]]
-        with self.Session() as session:
-            for jid in jur_ids:
-                # Avoid duplicate link
-                exists_q = sa.select(sa.literal(1)).where(sa.and_(left_col == record_id, right_col == jid)).limit(1)
-                exists = session.execute(exists_q).scalar_one_or_none()
-                if exists is None:
-                    session.execute(link_table.insert().values({meta["left_key"]: record_id, meta["right_key"]: jid}))
-            session.commit()
-        return len(jur_ids) == len(resolved)
+    def link_themes(self, table_name: str, record_id: int, submitted: Any) -> bool:
+        """Link a record to existing themes given by name. Never creates a theme.
+
+        Returns whether every theme was recognised and linked.
+        """
+        return self._link(self.THEME_LINKS.get(table_name), record_id, submitted, self._find_theme_id)
