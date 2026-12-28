@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.14.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.13.0...frontend-v1.14.0) (2026-12-28)
+
+
+### Features
+
+* **suggestions:** save themes on approval and report what was not saved ([#615](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/615)) ([ba579f6](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/ba579f677ea9e0c1df262f5650cf303d4f89f188))
+
+
+### Bug Fixes
+
+* **case-analyzer:** show moderators exactly what approving an analysis publishes ([#614](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/614)) ([050d1e0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/050d1e05fbca0970f50c0d3bf7a7567b2491ff3a))
+* **jurisdiction-comparison:** leave questions nobody answered out of the match score ([#613](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/613)) ([a48a200](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/a48a2001391adca2dca261e040d8be6a8d8cccba))
+
 ## [1.13.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.12.0...frontend-v1.13.0) (2026-12-28)
 
 
