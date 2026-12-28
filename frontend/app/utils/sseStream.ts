@@ -1,9 +1,4 @@
-class SSEApplicationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SSEApplicationError";
-  }
-}
+import { ApiError, toApiError } from "@/utils/apiError";
 
 export type SSEEventStatus = "pending" | "in_progress" | "completed" | "error";
 
@@ -12,6 +7,8 @@ export interface SSEEvent<T = Record<string, unknown>> {
   status: SSEEventStatus;
   data?: T;
   error?: string;
+  code?: string;
+  terminal?: boolean;
 }
 
 export interface SSEStreamOptions<T> {
@@ -29,8 +26,9 @@ export interface SSEStreamResult<T> {
 }
 
 /**
- * Streams SSE events from an endpoint. An `error` event, or any error thrown
- * by a handler, rejects the returned promise; malformed lines are skipped.
+ * Streams SSE events from an endpoint. A terminal error event, or any error thrown
+ * by a handler, rejects the returned promise; malformed lines are skipped. A
+ * refused request rejects with the reason the backend gave.
  */
 export async function streamSSE<T = Record<string, unknown>>(
   options: SSEStreamOptions<T>,
@@ -55,7 +53,8 @@ export async function streamSSE<T = Record<string, unknown>>(
   });
 
   if (!response.ok) {
-    throw new Error("Request failed");
+    const reason: unknown = await response.json().catch(() => undefined);
+    throw toApiError(reason, "Request failed", response.status);
   }
 
   const reader = response.body?.getReader();
@@ -74,10 +73,10 @@ export async function streamSSE<T = Record<string, unknown>>(
 
     onEvent?.(event);
 
-    if (event.status === "error") {
+    if (event.status === "error" && event.terminal !== false) {
       const errorMsg = event.error || "Operation failed";
       onError?.(errorMsg);
-      throw new SSEApplicationError(errorMsg);
+      throw new ApiError(errorMsg, { code: event.code });
     }
 
     if (event.status === "completed" && !completedSteps.has(event.step)) {

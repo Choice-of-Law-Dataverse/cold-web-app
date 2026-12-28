@@ -1,4 +1,4 @@
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import type {
   AnalysisStepPayload,
   EditedAnalysisValues,
@@ -8,7 +8,17 @@ import type {
 import { useAnalyzerForm } from "~/composables/useAnalyzerForm";
 import { useAnalysisSteps } from "~/composables/useAnalysisSteps";
 import { useDocumentUpload } from "~/composables/useDocumentUpload";
-import { useCaseAnalyzer } from "~/composables/useCaseAnalyzer";
+import {
+  useCaseAnalyzer,
+  type AnalysisOutcome,
+} from "~/composables/useCaseAnalyzer";
+
+/** Whether the draft was deleted or belongs to someone else, so no retry can succeed. */
+function isDraftUnavailable({ errorCode, statusCode }: AnalysisOutcome) {
+  return (
+    errorCode === "draft_not_found" || statusCode === 404 || statusCode === 403
+  );
+}
 
 /**
  * One case-analyzer run: the uploaded document, the streamed analysis steps,
@@ -18,6 +28,10 @@ import { useCaseAnalyzer } from "~/composables/useCaseAnalyzer";
 export function useCaseAnalysisSession() {
   const stage = ref<"upload" | "analyzing">("upload");
   const error = ref<string | null>(null);
+  const retryOptions = ref<{
+    resume: boolean;
+    jurisdictionConfirmed: boolean;
+  } | null>(null);
   const analysisResults = ref<Record<string, AnalysisStepPayload>>({});
 
   const upload = useDocumentUpload();
@@ -58,17 +72,21 @@ export function useCaseAnalysisSession() {
 
   /**
    * Streams the analysis of the current draft into the form. A fresh run
-   * discards earlier results; `resume` keeps them and continues.
+   * discards earlier results; `resume` keeps them and continues. A run with a
+   * confirmed jurisdiction replaces a reviewed analysis, so when it fails it
+   * has to be retried before the draft can be submitted.
    */
   async function analyze({
     resume = false,
     jurisdictionConfirmed = false,
   } = {}) {
     const draftId = upload.draftId.value;
-    if (!draftId) return;
+    if (!draftId || analyzer.isSubmitted.value || analyzer.isAnalyzing.value)
+      return;
 
     stage.value = "analyzing";
     error.value = null;
+    retryOptions.value = null;
 
     if (!resume) {
       steps.resetAnalysisSteps(new Set(["document_upload"]));
@@ -89,11 +107,29 @@ export function useCaseAnalysisSession() {
       jurisdictionConfirmed,
     );
 
+    if (!result) return;
+
     form.populateEditableForm();
 
     if (!result.success) {
       error.value = result.error || "Analysis failed";
+      if (analyzer.isSubmitted.value || isDraftUnavailable(result)) return;
+      if (
+        jurisdictionConfirmed ||
+        result.errorCode === "analysis_not_started" ||
+        result.errorCode === "analysis_failed"
+      ) {
+        const hasResults = Object.keys(analysisResults.value).length > 0;
+        retryOptions.value = {
+          resume: hasResults || !jurisdictionConfirmed,
+          jurisdictionConfirmed,
+        };
+      }
     }
+  }
+
+  function retryAnalysis() {
+    return analyze(retryOptions.value ?? { resume: true });
   }
 
   /** Restarts the analysis with a legal system and jurisdiction set by the user. */
@@ -120,6 +156,12 @@ export function useCaseAnalysisSession() {
   }
 
   async function submit() {
+    if (
+      retryOptions.value ||
+      analyzer.isSubmitted.value ||
+      analyzer.isAnalyzing.value
+    )
+      return;
     const draftId = upload.draftId.value;
     if (!draftId) {
       error.value = "No analysis data available";
@@ -133,7 +175,7 @@ export function useCaseAnalysisSession() {
       form.editableForm,
     );
 
-    if (!result.success) {
+    if (result && !result.success) {
       error.value = result.error || "Submission failed";
     }
   }
@@ -183,6 +225,7 @@ export function useCaseAnalysisSession() {
   function reset() {
     stage.value = "upload";
     error.value = null;
+    retryOptions.value = null;
     analysisResults.value = {};
     upload.reset();
     form.resetEditableForm();
@@ -205,9 +248,11 @@ export function useCaseAnalysisSession() {
     isAnalyzing: analyzer.isAnalyzing,
     isSubmitting: analyzer.isSubmitting,
     isSubmitted: analyzer.isSubmitted,
+    needsRetry: computed(() => retryOptions.value !== null),
     isRecovering: analyzer.isRecovering,
     uploadDocument,
     analyze,
+    retryAnalysis,
     reAnalyze,
     submit,
     recover,

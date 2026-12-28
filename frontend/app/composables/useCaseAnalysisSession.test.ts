@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { SSEEvent, SSEStreamOptions } from "~/utils/sseStream";
+import {
+  streamSSE,
+  type SSEEvent,
+  type SSEStreamOptions,
+} from "~/utils/sseStream";
+import { ApiError } from "@/utils/apiError";
 
 type ScriptItem = SSEEvent | (() => void) | Error;
 
@@ -16,7 +21,9 @@ vi.mock("~/utils/sseStream", () => ({
   }),
 }));
 
-vi.stubGlobal("useToast", () => ({ add: vi.fn() }));
+const addToast = vi.fn();
+
+vi.stubGlobal("useToast", () => ({ add: addToast }));
 
 const getDraft = vi.fn();
 const postSubmission = vi.fn();
@@ -43,6 +50,7 @@ describe("useCaseAnalysisSession", () => {
   beforeEach(() => {
     script = [];
     vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   it("fills the form as steps complete", async () => {
@@ -171,6 +179,232 @@ describe("useCaseAnalysisSession", () => {
     );
     expect(session.isAnalyzing.value).toBe(false);
   });
+
+  it("retries the confirmed jurisdiction as a fresh run before allowing submission", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = startedSession();
+    script = [completed("abstract", { abstract: "Old" })];
+    await session.analyze();
+    script = [
+      new ApiError("Could not start", { code: "analysis_not_started" }),
+    ];
+    await session.reAnalyze("Common-law jurisdiction", {
+      name: "India",
+      label: "India",
+      coldId: "IND",
+    });
+
+    expect(session.needsRetry.value).toBe(true);
+    await session.submit();
+    expect(postSubmission).not.toHaveBeenCalled();
+
+    script = [completed("abstract", { abstract: "New" })];
+    await session.retryAnalysis();
+    expect(streamSSE).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          resume: false,
+          jurisdiction_confirmed: true,
+          jurisdiction: expect.objectContaining({
+            precise_jurisdiction: "India",
+          }),
+        }),
+      }),
+    );
+    expect(session.needsRetry.value).toBe(false);
+    expect(session.editableForm.caseAbstract).toBe("New");
+  });
+
+  it.each([
+    ["a step fails", new ApiError("Step failed")],
+    ["the connection drops", new TypeError("Failed to fetch")],
+  ])(
+    "blocks submission until a restart that stopped because %s has finished",
+    async (_reason, failure) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      postSubmission.mockResolvedValue({ data: { draftId: 7 } });
+      const session = startedSession();
+      script = [completed("abstract", { abstract: "Old" })];
+      await session.analyze();
+
+      script = [completed("case_citation", { case_citation: "New" }), failure];
+      await session.reAnalyze("Common-law jurisdiction", {
+        name: "India",
+        label: "India",
+        coldId: "IND",
+      });
+      script = [failure];
+      await session.retryAnalysis();
+
+      expect(session.needsRetry.value).toBe(true);
+      await session.submit();
+      expect(postSubmission).not.toHaveBeenCalled();
+
+      script = [completed("abstract", { abstract: "Summary" })];
+      await session.retryAnalysis();
+      expect(streamSSE).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            resume: true,
+            jurisdiction_confirmed: true,
+          }),
+        }),
+      );
+      expect(session.editableForm.caseCitation).toBe("New");
+      await session.submit();
+      expect(postSubmission).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([404, 403])(
+    "offers no retry when a restart is refused with %i",
+    async (statusCode) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const session = startedSession();
+      script = [new ApiError("Draft not found", { statusCode })];
+
+      await session.reAnalyze("Common-law jurisdiction", undefined);
+
+      expect(session.error.value).toBe("Draft not found");
+      expect(session.needsRetry.value).toBe(false);
+    },
+  );
+
+  it.each(["analysis_failed", "draft_submitted"])(
+    "ignores an abandoned run that ends with %s while the next draft is analyzed",
+    async (code) => {
+      postSubmission.mockResolvedValue({ data: { draftId: 8 } });
+      const abandoned = Promise.withResolvers<undefined>();
+      const next = Promise.withResolvers<undefined>();
+      vi.mocked(streamSSE)
+        .mockImplementationOnce(async (options) => {
+          await abandoned.promise;
+          options.onEvent?.(
+            completed("case_citation", { case_citation: "Old" }),
+          );
+          throw new ApiError("Old run ended", { code });
+        })
+        .mockImplementationOnce(async (options) => {
+          await next.promise;
+          options.onEvent?.(completed("abstract", { abstract: "New" }));
+          return { completedSteps: new Set(), lastEvent: null };
+        });
+      const session = startedSession();
+      const abandonedRun = session.analyze();
+      session.reset();
+      session.draftId.value = 8;
+      const nextRun = session.analyze();
+
+      abandoned.resolve(undefined);
+      await abandonedRun;
+
+      expect(session.isAnalyzing.value).toBe(true);
+      expect(session.isSubmitted.value).toBe(false);
+      expect(session.needsRetry.value).toBe(false);
+      expect(session.error.value).toBeNull();
+
+      next.resolve(undefined);
+      await nextRun;
+      await session.submit();
+
+      expect(session.editableForm.caseCitation).toBe("");
+      expect(postSubmission).toHaveBeenCalledWith(
+        "/case-analyzer/submit",
+        expect.objectContaining({
+          body: expect.objectContaining({ draftId: 8 }),
+        }),
+      );
+    },
+  );
+
+  it.each([
+    ["succeeds", { data: { draftId: 7 } }, "Submission Successful"],
+    [
+      "is refused",
+      { error: { code: "draft_submitted", detail: "Already submitted" } },
+      "Submission Failed",
+    ],
+  ])(
+    "keeps the next draft open when an abandoned submission %s",
+    async (_outcome, response, notification) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const abandoned = Promise.withResolvers<typeof response>();
+      const next = Promise.withResolvers<{ data: { draftId: number } }>();
+      postSubmission
+        .mockReturnValueOnce(abandoned.promise)
+        .mockReturnValueOnce(next.promise);
+      const session = startedSession();
+      const abandonedSubmission = session.submit();
+      session.reset();
+      session.draftId.value = 8;
+      const nextSubmission = session.submit();
+
+      abandoned.resolve(response);
+      await abandonedSubmission;
+
+      expect(session.isSubmitting.value).toBe(true);
+      expect(session.isSubmitted.value).toBe(false);
+      expect(session.error.value).toBeNull();
+      expect(addToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: notification,
+          description: expect.stringContaining("#7"),
+        }),
+      );
+
+      next.resolve({ data: { draftId: 8 } });
+      await nextSubmission;
+
+      expect(session.isSubmitting.value).toBe(false);
+      expect(session.isSubmitted.value).toBe(true);
+    },
+  );
+
+  it("resumes saved results after a write fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = startedSession();
+    script = [
+      completed("case_citation", { case_citation: "Saved" }),
+      new ApiError("Failed", { code: "analysis_failed" }),
+    ];
+    await session.analyze();
+    expect(session.needsRetry.value).toBe(true);
+    script = [completed("abstract", { abstract: "New" })];
+    await session.retryAnalysis();
+    expect(streamSSE).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { draft_id: 7, resume: true } }),
+    );
+    expect(session.editableForm.caseCitation).toBe("Saved");
+    expect(session.needsRetry.value).toBe(false);
+  });
+
+  it.each(["analysis", "submission"])(
+    "locks the form if %s discovers a submission in another tab",
+    async (action) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const session = startedSession();
+      const code = "draft_submitted";
+      if (action === "analysis") {
+        script = [
+          { step: "abstract", status: "in_progress" },
+          new ApiError("Already submitted", { code }),
+        ];
+        await session.analyze();
+      } else {
+        postSubmission.mockResolvedValueOnce({
+          error: { code, detail: "Already submitted" },
+        });
+        await session.submit();
+      }
+      expect(session.isSubmitted.value).toBe(true);
+      expect(session.error.value).toBe("Already submitted");
+      vi.clearAllMocks();
+      await session.retryAnalysis();
+      await session.submit();
+      expect(streamSSE).not.toHaveBeenCalled();
+      expect(postSubmission).not.toHaveBeenCalled();
+    },
+  );
 
   it("does nothing without a draft", async () => {
     const session = useCaseAnalysisSession();

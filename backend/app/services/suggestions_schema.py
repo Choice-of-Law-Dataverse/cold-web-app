@@ -141,10 +141,7 @@ SUGGESTION_TABLES: dict[str, sa.Table] = {
     "regional_instruments": suggestions_regional_instruments,
     "international_instruments": suggestions_international_instruments,
     "literature": suggestions_literature,
-    "case_analyzer": suggestions_case_analyzer,
 }
-
-SUGGESTION_TABLE_NAMES = tuple(SUGGESTION_TABLES.keys())
 
 
 sa.Index("idx_suggestions_generic_moderation_status", suggestions_generic.c.moderation_status)

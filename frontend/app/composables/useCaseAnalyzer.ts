@@ -21,6 +21,13 @@ export interface DraftRecoveryData {
   analyzerData: Record<string, AnalysisStepPayload>;
 }
 
+export interface AnalysisOutcome {
+  success: boolean;
+  error?: string;
+  errorCode?: string;
+  statusCode?: number;
+}
+
 export function useCaseAnalyzer(
   analysisSteps: Ref<AnalysisStep[]>,
   stepsMap: ComputedRef<Map<string, AnalysisStep>>,
@@ -33,14 +40,33 @@ export function useCaseAnalyzer(
   const isSubmitted = ref(false);
   const isRecovering = ref(false);
   const toast = useToast();
+  let resetCount = 0;
 
+  /** Returns a check for whether `reset()` was called since this call. */
+  function trackReset() {
+    const startedAt = resetCount;
+    return () => startedAt !== resetCount;
+  }
+
+  function recordRefusal(error: unknown) {
+    if (error instanceof ApiError && error.code === "draft_submitted") {
+      isSubmitted.value = true;
+    }
+  }
+
+  /**
+   * Streams one analysis run into the steps and results. Null when `reset()`
+   * abandoned the run: it may still finish on the server, but no longer
+   * changes anything here.
+   */
   async function startAnalysis(
     draftId: number,
     jurisdictionInfo: JurisdictionInfo | null,
     resume = false,
     onJurisdictionDetected?: (jurisdiction: JurisdictionInfo) => void,
     jurisdictionConfirmed = false,
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<AnalysisOutcome | null> {
+    const isAbandoned = trackReset();
     isAnalyzing.value = true;
 
     try {
@@ -55,6 +81,7 @@ export function useCaseAnalyzer(
         method: "POST",
         body,
         onEvent: (event: SSEEvent<AnalysisStepPayload>) => {
+          if (isAbandoned()) return;
           if (
             event.step === "jurisdiction_detection" &&
             event.status === "completed" &&
@@ -80,8 +107,10 @@ export function useCaseAnalyzer(
         },
       });
 
-      return { success: true };
+      return isAbandoned() ? null : { success: true };
     } catch (err: unknown) {
+      if (isAbandoned()) return null;
+      recordRefusal(err);
       console.error("Analysis failed:", err);
       // Mark any in_progress steps as error
       for (const step of analysisSteps.value) {
@@ -97,18 +126,30 @@ export function useCaseAnalyzer(
       return {
         success: false,
         error: errorMessage,
+        errorCode: err instanceof ApiError ? err.code : undefined,
+        statusCode: err instanceof ApiError ? err.statusCode : undefined,
       };
     } finally {
-      isAnalyzing.value = false;
+      if (!isAbandoned()) isAnalyzing.value = false;
     }
   }
 
+  /**
+   * Submits a draft for review. Null when `reset()` abandoned the submission:
+   * the author still gets a notification of how it ended, but nothing else
+   * changes here.
+   */
   async function submitSuggestion(
     draftId: number,
     jurisdictionInfo: JurisdictionInfo | null,
     analysisResults: Record<string, AnalysisStepPayload>,
     editableForm: EditedAnalysisValues,
-  ): Promise<{ success: boolean; error?: string; suggestionId?: number }> {
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    suggestionId?: number;
+  } | null> {
+    const isAbandoned = trackReset();
     isSubmitting.value = true;
 
     try {
@@ -132,7 +173,7 @@ export function useCaseAnalyzer(
       if (error || !response)
         throw toApiError(error, "Failed to submit suggestion");
 
-      isSubmitted.value = true;
+      if (!isAbandoned()) isSubmitted.value = true;
       toast.add({
         title: "Submission Successful",
         description: `Suggestion #${response.draftId} has been submitted for review.`,
@@ -141,17 +182,27 @@ export function useCaseAnalyzer(
         duration: 5000,
       });
 
-      return { success: true, suggestionId: response.draftId };
+      return isAbandoned()
+        ? null
+        : { success: true, suggestionId: response.draftId };
     } catch (err) {
       console.error("Suggestion submission failed:", err);
-      return {
-        success: false,
-        error:
-          extractErrorMessage(err) ||
-          "Failed to submit the analyzer suggestion.",
-      };
+      const errorMessage =
+        extractErrorMessage(err) || "Failed to submit the analyzer suggestion.";
+      if (isAbandoned()) {
+        toast.add({
+          title: "Submission Failed",
+          description: `Suggestion #${draftId}: ${errorMessage}`,
+          color: "error",
+          icon: "i-heroicons-exclamation-circle",
+          duration: 5000,
+        });
+        return null;
+      }
+      recordRefusal(err);
+      return { success: false, error: errorMessage };
     } finally {
-      isSubmitting.value = false;
+      if (!isAbandoned()) isSubmitting.value = false;
     }
   }
 
@@ -235,6 +286,7 @@ export function useCaseAnalyzer(
   }
 
   function reset() {
+    resetCount++;
     isAnalyzing.value = false;
     isSubmitting.value = false;
     isSubmitted.value = false;

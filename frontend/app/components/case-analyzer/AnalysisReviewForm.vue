@@ -207,6 +207,13 @@
           </template>
           Submitted
         </UButton>
+        <UButton
+          v-else-if="needsRetry"
+          icon="i-heroicons-arrow-path"
+          @click="$emit('retry')"
+        >
+          Retry Analysis
+        </UButton>
         <AppButtonGradient
           v-else
           :loading="isSubmitting"
@@ -280,6 +287,7 @@ const props = defineProps<{
   isAnalyzing: boolean;
   isSubmitting: boolean;
   isSubmitted: boolean;
+  needsRetry: boolean;
   getFieldStatus: (
     fieldName: keyof EditedAnalysisValues,
   ) => FieldStatus | null | undefined;
@@ -288,6 +296,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   submit: [];
+  retry: [];
   reset: [];
   "re-analyze": [
     legalSystemType: string,

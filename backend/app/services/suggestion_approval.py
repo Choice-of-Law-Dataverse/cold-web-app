@@ -10,12 +10,11 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy.orm import Session
-
 from app.case_analyzer.steps import AnalysisStep, persisted_key
 from app.case_analyzer.utils.legal_system import requires_common_law_steps
 from app.case_analyzer.validation import is_placeholder_text
 from app.services.azure_storage import download_blob_with_managed_identity
+from app.services.case_analysis_store import LockedAnalysis
 from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import (
     COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
@@ -24,7 +23,6 @@ from app.services.nocodb import (
     NocoDBService,
     WriteOutcomeUnknownError,
 )
-from app.services.suggestions import SuggestionService
 
 logger = logging.getLogger(__name__)
 
@@ -228,23 +226,8 @@ def normalize_submitted_data(submitted_data: dict[str, Any], item: dict[str, Any
     result["date"] = find_decision_date(submitted_data)
 
     # Jurisdiction (precise) - in new format, 'jurisdiction' field IS the precise jurisdiction
-    # Fall back to raw_data.jurisdiction or item's analyzer.jurisdiction.result data
+    # Fall back to raw_data.jurisdiction
     result["jurisdiction"] = submitted_data.get("jurisdiction") or jurisdiction_info.get("precise_jurisdiction")
-
-    # Additional fallback: get from analyzer column if available
-    if not result["jurisdiction"]:
-        analyzer_data = item.get("analyzer", {})
-        if isinstance(analyzer_data, str):
-            try:
-                analyzer_data = json.loads(analyzer_data)
-            except TypeError, ValueError:
-                analyzer_data = {}
-        if isinstance(analyzer_data, dict):
-            jur_step = analyzer_data.get("jurisdiction", {})
-            if isinstance(jur_step, dict):
-                jur_result = jur_step.get("result", {})
-                if isinstance(jur_result, dict):
-                    result["jurisdiction"] = jur_result.get("precise_jurisdiction")
 
     # Jurisdiction Type (law family) - from raw_data.jurisdiction
     jurisdiction_type = jurisdiction_info.get("legal_system_type")
@@ -675,29 +658,26 @@ def _added_to_new_record(merged_id: int | str, add: Callable[[], bool]) -> bool:
 
 
 def approve_case_analyzer(
-    suggestion_service: SuggestionService,
+    analysis: LockedAnalysis,
     writer: MainDBWriter,
     nocodb_service: NocoDBService,
-    item: dict[str, Any],
     *,
-    session: Session,
     selection: FieldSelection | None = None,
 ) -> CreatedCourtDecision:
     """Insert a case analysis into Court_Decisions via the NocoDB API.
 
     Publishes only the fields in `selection`, or every field without one. The normalized legacy
-    payload is stored back through `session`, which must be the session holding the moderation
-    lock on the suggestion row. A jurisdiction or PDF whose addition is not confirmed is reported
-    in `unsaved_fields`, because the record itself is already saved.
+    payload is stored back with the analysis. A jurisdiction or PDF whose addition is not confirmed
+    is reported in `unsaved_fields`, because the record itself is already saved.
 
     Raises:
         AnalysisChangedError: the analysis is not the one `selection` was made from.
     """
-    normalized, is_legacy = normalize_for_approval(item)
+    normalized, is_legacy = normalize_for_approval(analysis.item)
     if is_legacy:
-        suggestion_service.update_payload("case_analyzer", item["id"], {"normalized": normalized}, session=session)
+        analysis.save_data({**analysis.item["data"], "normalized": normalized})
 
-    decision = propose_court_decision(writer, item, normalized)
+    decision = propose_court_decision(writer, analysis.item, normalized)
     if selection is not None:
         decision = decision.select(selection)
 

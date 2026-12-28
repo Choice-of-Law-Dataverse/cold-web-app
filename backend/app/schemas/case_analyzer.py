@@ -55,6 +55,11 @@ class ConfirmAnalysisRequest(BaseModel):
     resume: bool = Field(False, description="Whether to resume from last successful step (for error recovery)")
 
 
+class DraftSubmittedResponse(BaseModel):
+    code: Literal["draft_submitted"]
+    detail: str
+
+
 class AnalysisStep(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
