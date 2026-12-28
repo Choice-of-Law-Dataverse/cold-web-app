@@ -84,9 +84,15 @@ describe("matchStatsOf", () => {
 });
 
 describe("missing answers", () => {
-  it("tells a missing answer from one shown as a dash", () => {
-    expect(isUnanswered("No data")).toBe(true);
-    expect(isShownAsDash("No data")).toBe(false);
+  it.each(["No data", "Nothing found", "No information"])(
+    "keeps the words of %s instead of a dash",
+    (answer) => {
+      expect(isUnanswered(answer)).toBe(true);
+      expect(isShownAsDash(answer)).toBe(false);
+    },
+  );
+
+  it("shows an answer without a position as a dash", () => {
     expect(isUnanswered("Not applicable")).toBe(false);
     expect(isShownAsDash("Not applicable")).toBe(true);
   });

@@ -5,11 +5,13 @@ export const UNANSWERED = new Set([
   "No information",
 ]);
 
-/** Answers that tables show as a dash. */
+/**
+ * Answers that tables show as a dash. Missing answers keep their words, so that
+ * two dashes always match.
+ */
 const DASH_ANSWERS = new Set([
   "Not applicable",
   "Jurisdiction does not cover this question",
-  "No information",
   "No provision",
 ]);
 
