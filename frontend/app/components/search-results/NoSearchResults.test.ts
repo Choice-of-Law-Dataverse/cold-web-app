@@ -9,13 +9,11 @@ const mockRoute = {
   path: "/search",
 };
 
-const mockNavigateTo = vi.fn();
-
-// Mock navigateTo global (Nuxt auto-import)
-vi.stubGlobal("navigateTo", mockNavigateTo);
+const push = vi.fn();
 
 vi.mock("vue-router", () => ({
   useRoute: () => mockRoute,
+  useRouter: () => ({ push }),
 }));
 
 // Mock jurisdiction lookup composable
@@ -54,7 +52,7 @@ describe("NoSearchResults", () => {
   beforeEach(() => {
     mockRoute.query = {};
     mockRoute.path = "/search";
-    mockNavigateTo.mockClear();
+    push.mockClear();
   });
 
   it("renders no results message", () => {
@@ -95,11 +93,7 @@ describe("NoSearchResults", () => {
       q: "France comparison",
     };
     const wrapper = mount(NoSearchResults);
-    const text = wrapper.text();
-    // Check if jurisdiction formatting is applied when filter exists
-    if (text.includes("removing")) {
-      expect(text).toContain("France, Germany, USA");
-    }
+    expect(wrapper.text()).toContain("France, Germany, USA");
   });
 
   it("detects when query contains jurisdiction name", () => {
@@ -144,12 +138,14 @@ describe("NoSearchResults", () => {
     const button = removeSection.find('[variant="link"]');
     await button.trigger("click");
 
-    expect(mockNavigateTo).toHaveBeenCalledWith(
-      {
+    expect(push).toHaveBeenCalledWith(
+      expect.objectContaining({
         path: "/search",
-        query: { q: "court decisions in France" },
-      },
-      { replace: true },
+        query: expect.objectContaining({
+          q: "court decisions in France",
+          jurisdiction: undefined,
+        }),
+      }),
     );
   });
 

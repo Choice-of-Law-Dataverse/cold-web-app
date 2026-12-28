@@ -55,22 +55,20 @@
 </template>
 
 <script setup lang="ts">
-import { useRoute } from "vue-router";
+import { useSearchFilters } from "@/composables/useSearchFilters";
 import { computed } from "vue";
 import { useJurisdictionLookup } from "@/composables/useJurisdictions";
 
-const route = useRoute();
+const { params, filters } = useSearchFilters();
 
 const { data: jurisdictions, isJurisdictionTerm } = useJurisdictionLookup();
 
-const jurisdictionFilter = computed(() => {
-  return route.query.jurisdiction
-    ? String(route.query.jurisdiction).replace(/,/g, ", ")
-    : null;
-});
+const jurisdictionFilter = computed(() =>
+  filters.value.jurisdiction.join(", "),
+);
 
 const queryContainsJurisdiction = computed(() => {
-  const q = String(route.query.q || "").toLowerCase();
+  const q = params.value.query.toLowerCase();
   if (!q || !jurisdictions.value) return false;
 
   const words = q.split(/\s+/);
@@ -78,9 +76,7 @@ const queryContainsJurisdiction = computed(() => {
 });
 
 function removeJurisdictionFilter() {
-  const newQuery = { ...route.query };
-  delete newQuery.jurisdiction;
-  void navigateTo({ path: route.path, query: newQuery }, { replace: true });
+  filters.value = { ...filters.value, jurisdiction: [] };
 }
 </script>
 

@@ -25,50 +25,38 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch, computed, nextTick } from "vue";
-import { useRoute } from "vue-router";
+import { ref, onMounted, computed } from "vue";
 import SearchResults from "@/components/search-results/SearchResults.vue";
-import { searchFiltersFromQuery, useSearch } from "@/composables/useSearch";
+import { useSearch } from "@/composables/useSearch";
+import { useSearchFilters } from "@/composables/useSearchFilters";
 import { useServerPrefetch } from "@/composables/useServerPrefetch";
 import { useHead, useSeoMeta } from "#imports";
-import type { SearchFilters, SearchParams } from "@/types/api";
 
 useSeoMeta({
   robots: "noindex, follow",
 });
 
-const route = useRoute();
-const searchQuery = ref(String(route.query.q || ""));
-
-const filter = ref<SearchFilters>({
-  jurisdiction: route.query.jurisdiction as string | undefined,
-  sortBy: (route.query.sortBy as SearchFilters["sortBy"]) || "relevance",
-  theme: route.query.theme as string | undefined,
-  type: route.query.type as string | undefined,
-});
-
-const searchText = ref(String(route.query.q || ""));
+const { params, filters: filter } = useSearchFilters();
+const searchQuery = computed(() => params.value.query);
+useHead(() => ({
+  title: searchQuery.value.trim()
+    ? `${searchQuery.value} — CoLD`
+    : "Search — CoLD",
+}));
 
 const renderingMarkdown =
   import.meta.server && useRequestEvent()?.context.renderingMarkdown === true;
 const isInitialized = ref(renderingMarkdown);
 
-const searchParams = computed<SearchParams>(() => {
-  if (!isInitialized.value) {
-    return {
-      filters: {},
-      pageSize: 10,
-      query: "",
-      enabledOverride: false,
-    };
-  }
-
-  return {
-    filters: filter.value,
-    pageSize: 10,
-    query: searchQuery.value,
-  };
+onMounted(() => {
+  isInitialized.value = true;
 });
+
+const searchParams = computed(() =>
+  isInitialized.value
+    ? params.value
+    : { ...params.value, enabledOverride: false },
+);
 
 const {
   data: searchData,
@@ -99,85 +87,11 @@ const totalMatches = computed(() => {
 const loading = computed(() => isLoading.value || isFetchingNextPage.value);
 const apiError = computed(() => error.value?.message || null);
 
-watch(searchQuery, (newQuery) => {
-  searchText.value = String(newQuery || "");
-});
-
-watch(
-  searchQuery,
-  (newQuery) => {
-    const q = String(newQuery || "");
-    useHead({
-      title: q.trim() ? `${q} — CoLD` : "Search — CoLD",
-    });
-  },
-  { immediate: true },
-);
-
-watch(
-  filter,
-  (newFilters, oldFilters) => {
-    if (route.name !== "search") return;
-    if (JSON.stringify(newFilters) === JSON.stringify(oldFilters)) return;
-
-    const query: Record<string, string | undefined> = {
-      q: String(route.query.q || ""),
-      jurisdiction: newFilters.jurisdiction,
-      sortBy: newFilters.sortBy,
-      theme: newFilters.theme,
-      type: newFilters.type,
-    };
-
-    if (!String(searchText.value).trim()) {
-      delete query.q;
-    }
-
-    const cleanedQuery: Record<string, string> = {};
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) {
-        cleanedQuery[key] = value;
-      }
-    }
-
-    void navigateTo(
-      { path: "/search", query: cleanedQuery },
-      { replace: true },
-    );
-  },
-  { deep: true },
-);
-
-watch(
-  () => route.query,
-  (newQuery) => {
-    if (route.name !== "search") return;
-
-    searchQuery.value = String(newQuery.q || "");
-
-    const newFilters = searchFiltersFromQuery(newQuery);
-
-    if (JSON.stringify(newFilters) !== JSON.stringify(filter.value)) {
-      filter.value = newFilters;
-    }
-
-    if (!isInitialized.value) {
-      void nextTick(() => {
-        isInitialized.value = true;
-      });
-    }
-  },
-  { deep: true, immediate: true },
-);
-
 function loadMoreResults() {
   if (hasNextPage.value && !isFetchingNextPage.value) {
     void fetchNextPage();
   }
 }
-
-onMounted(() => {
-  searchText.value = String(route.query.q || "");
-});
 </script>
 
 <style scoped>
