@@ -165,17 +165,17 @@ class FakeAnalyses:
         self.fail_final_commit = False
 
     @contextmanager
-    def lock_for_decision(self, analysis_id: int, *, resume_update: bool = False) -> Generator[FakeAnalysis]:
+    def lock_for_decision(self, analysis_id: int, *, resume_operation: bool = False) -> Generator[FakeAnalysis]:
         item = self.get(analysis_id)
         if item is None:
             raise SuggestionNotFoundError(str(analysis_id))
         if self.decided is not None:
             raise SuggestionAlreadyModeratedError(self.decided)
-        if not resume_update and self.stored.get("pending_court_decision"):
+        if not resume_operation and self.stored.get("pending_court_decision"):
             raise PendingDecisionUpdateError
         previous = self.stored
         yield FakeAnalysis(self, item)
-        if resume_update and self.fail_final_commit:
+        if resume_operation and self.fail_final_commit:
             self.stored = previous
             self.marked = None
             raise RuntimeError("commit failed")

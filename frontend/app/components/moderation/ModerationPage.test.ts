@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   findSameDateDecisions: vi.fn(),
   compareWithCourtDecision: vi.fn(),
   updateCourtDecision: vi.fn(),
+  reconcileCreation: vi.fn(),
   reconcileCourtDecision: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ add: vi.fn() }));
@@ -128,6 +129,11 @@ describe("case analysis moderation page", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     api.getSuggestionDetail.mockResolvedValue(ANALYSIS);
+    api.findSameDateDecisions.mockResolvedValue({
+      jurisdiction: null,
+      date: null,
+      results: [],
+    });
     api.findCourtDecisions.mockResolvedValue({
       totalMatches: 1,
       results: [{ coldId: "CD-AUS-12", caseTitle: "Home Ice Cream" }],
@@ -144,6 +150,94 @@ describe("case analysis moderation page", () => {
       version: "v1",
       changes: CHANGES,
     });
+  });
+
+  function interruptedCreation(recordId: number | null) {
+    return {
+      ...ANALYSIS,
+      pendingCourtDecision: {
+        kind: "create",
+        operationId: "creation",
+        startedAt: "2026-12-01T13:00:00Z",
+        recordId,
+        fields: { Abstract: "Reviewed text" },
+      },
+    };
+  }
+
+  it("requires a verified record ID after a lost response and never repeats creation", async () => {
+    const { wrapper, button, click } = await mountPage();
+    api.createCourtDecision.mockRejectedValue(new Error("Timed out"));
+    api.getSuggestionDetail.mockResolvedValue(interruptedCreation(null));
+    await click("None of these");
+    await click("Create New");
+    expect(wrapper.text()).toContain("Check the Interrupted Creation");
+    expect(wrapper.text()).toContain("Reviewed text");
+    expect(wrapper.text()).not.toContain("Reject");
+    expect(wrapper.text()).not.toContain("Delete");
+    const approve = button("Approve Verified Record");
+    expect(approve.attributes("disabled")).toBeDefined();
+    await wrapper.get('input[value="created"]').setValue();
+    const id = wrapper.get('input[inputmode="numeric"]');
+    await id.setValue("CD-AUS-12");
+    const verified = wrapper.get('input[type="checkbox"]');
+    expect(verified.attributes("disabled")).toBeDefined();
+    await id.setValue("12");
+    await verified.setValue(true);
+    await id.setValue("13");
+    expect(approve.attributes("disabled")).toBeDefined();
+    await verified.setValue(true);
+    api.reconcileCreation.mockResolvedValue({
+      status: "success",
+      message: "Record verified",
+    });
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      moderationStatus: "approved",
+    });
+    await click("Approve Verified Record");
+    expect(api.reconcileCreation).toHaveBeenCalledWith(1, {
+      operationId: "creation",
+      recordId: 13,
+    });
+    expect(api.createCourtDecision).toHaveBeenCalledOnce();
+    expect(wrapper.get("[role='dialog']").text()).toContain("Record verified");
+  });
+
+  it("returns to review only after an explicit check that no record was created", async () => {
+    api.getSuggestionDetail.mockResolvedValue(interruptedCreation(null));
+    const { wrapper, click } = await mountPage();
+    await wrapper.get('input[value="absent"]').setValue();
+    await wrapper.get('input[type="checkbox"]').setValue(true);
+    api.reconcileCreation.mockResolvedValue({
+      status: "pending",
+      message: "None saved",
+    });
+    api.getSuggestionDetail.mockResolvedValue(ANALYSIS);
+    await click("No Record Created");
+    expect(api.reconcileCreation).toHaveBeenCalledWith(1, {
+      operationId: "creation",
+      recordId: null,
+    });
+    expect(wrapper.text()).toContain("None of these");
+    expect(api.createCourtDecision).not.toHaveBeenCalled();
+  });
+
+  it("does not offer a retry or another ID for a confirmed insert", async () => {
+    api.getSuggestionDetail.mockResolvedValue(interruptedCreation(77));
+    const { wrapper, click } = await mountPage();
+    expect(wrapper.text()).toContain("Check record 77");
+    expect(wrapper.find('input[type="radio"]').exists()).toBe(false);
+    expect(wrapper.find('input[inputmode="numeric"]').exists()).toBe(false);
+    await wrapper.get('input[type="checkbox"]').setValue(true);
+    api.reconcileCreation.mockRejectedValue(new Error("Already resolved"));
+    await click("Approve Verified Record");
+    expect(api.reconcileCreation).toHaveBeenCalledWith(1, {
+      operationId: "creation",
+      recordId: 77,
+    });
+    expect(wrapper.text()).toContain("Already resolved");
+    expect(api.createCourtDecision).not.toHaveBeenCalled();
   });
 
   it("returns to an unlocked review after an interrupted update", async () => {

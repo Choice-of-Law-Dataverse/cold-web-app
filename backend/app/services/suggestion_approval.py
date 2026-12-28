@@ -5,7 +5,6 @@ from collections.abc import Callable
 from typing import Any
 
 from app.services.azure_storage import download_blob_with_managed_identity
-from app.services.case_analysis_store import LockedAnalysis
 from app.services.moderation_writer import SavedRecord
 from app.services.nocodb import (
     COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
@@ -17,10 +16,9 @@ from app.services.nocodb import (
 from app.services.proposed_court_decision import (
     JURISDICTIONS_FIELD,
     PDF_FIELD,
-    FieldSelection,
+    ProposedCourtDecision,
     merge_opinions,
     pdf_file_name,
-    propose_court_decision,
 )
 
 logger = logging.getLogger(__name__)
@@ -124,33 +122,18 @@ def _added_to_new_record(merged_id: int | str, add: Callable[[], bool]) -> bool:
         return False
 
 
-def approve_case_analyzer(
-    analysis: LockedAnalysis,
-    nocodb_service: NocoDBService,
-    *,
-    selection: FieldSelection | None = None,
-) -> SavedRecord:
-    """Insert a case analysis into Court_Decisions via the NocoDB API.
+def insert_court_decision(nocodb: NocoDBService, decision: ProposedCourtDecision) -> int:
+    """Return the new record ID. An unreadable receipt does not mean that the insert failed."""
+    row = nocodb.create_row(COURT_DECISIONS_TABLE_ID, merge_opinions(decision.values))
+    record_id = str(row.get("id") or row.get("Id"))
+    if not record_id.isascii() or not record_id.isdigit() or int(record_id) <= 0:
+        raise WriteOutcomeUnknownError("NocoDB did not confirm the new court decision's record ID")
+    return int(record_id)
 
-    Publishes only the fields in `selection`, or every field without one. A jurisdiction or PDF whose
-    addition is not confirmed is reported in `unsaved_fields`, because the record itself is already saved.
 
-    Raises:
-        StructuredDataError: a field holds structured data that cannot be published as text.
-        AnalysisChangedError: the analysis is not the one `selection` was made from.
-    """
-    decision = propose_court_decision(analysis.item)
-    if selection is not None:
-        decision = decision.select(selection)
-
+def add_court_decision_links(nocodb_service: NocoDBService, decision: ProposedCourtDecision, merged_id: int) -> SavedRecord:
+    """Report unconfirmed additions without retrying creation of the saved decision."""
     jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, decision.jurisdiction)
-    created_record = nocodb_service.create_row(COURT_DECISIONS_TABLE_ID, merge_opinions(decision.values))
-    merged_id = created_record.get("id") or created_record.get("Id")
-
-    if not merged_id:
-        logger.error("Failed to get record ID from NocoDB response: %s", created_record)
-        raise ValueError("Failed to create record in NocoDB")
-
     unsaved: list[str] = []
     if decision.jurisdiction and not _added_to_new_record(
         merged_id, lambda: link_jurisdictions(nocodb_service, jurisdiction_ids, merged_id)
@@ -161,4 +144,4 @@ def approve_case_analyzer(
     ):
         unsaved.append(PDF_FIELD)
 
-    return SavedRecord(int(merged_id), unsaved)
+    return SavedRecord(merged_id, unsaved)

@@ -21,6 +21,7 @@ from app.schemas.suggestions import (
     NewCourtDecisionField,
     NewCourtDecisionResponse,
     ReconcileCourtDecisionRequest,
+    ReconcileCreationRequest,
     RegionalInstrumentSuggestion,
     SameDateDecisionsResponse,
     SuggestionPayload,
@@ -38,6 +39,8 @@ from app.services.email_notifications import send_new_suggestion_notification
 from app.services.moderation import (
     CASE_ANALYZER,
     MODERATION_CATEGORIES,
+    CreationRefusedError,
+    CreationVerificationError,
     ModerationCategory,
     ModerationService,
     StaleReconciliationError,
@@ -256,7 +259,7 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Review it again before approving.") from e
     except CourtDecisionAmbiguousError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Correct them in NocoDB first.") from e
-    except (CourtDecisionNotWrittenError, WriteOutcomeUnknownError) as e:
+    except (CourtDecisionNotWrittenError, CreationRefusedError, CreationVerificationError, WriteOutcomeUnknownError) as e:
         logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"{e}.") from e
     except StructuredDataError as e:
@@ -423,7 +426,7 @@ async def get_suggestion_detail(
         "approving a case analysis. "
         "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
         "when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; "
-        "a failed approval leaves the suggestion pending. Requires editor or admin role."
+        "an interrupted case analysis insert requires verification before retrying. Requires editor or admin role."
     ),
 )
 def approve_suggestion(
@@ -504,6 +507,24 @@ def find_same_date_decisions(
     return SameDateDecisionsResponse.model_validate(decisions)
 
 
+@router.post(
+    "/case-analyzer/{suggestion_id}/reconcile-creation", summary="Record the verified outcome of an interrupted creation"
+)
+def reconcile_creation(
+    suggestion_id: int,
+    body: ReconcileCreationRequest,
+    user: dict[str, Any] = Depends(require_editor_or_admin),
+    moderation: ModerationService = Depends(get_moderation_service),
+) -> StatusMessage:
+    with _decision_errors("reconcile", CASE_ANALYZER.slug, suggestion_id):
+        moderation.reconcile_creation(
+            suggestion_id, body.operation_id, body.record_id, extract_user_identity(user) or "unknown"
+        )
+    if body.record_id is None:
+        return StatusMessage(status="pending", message="No record was created. The analysis is ready for review again.")
+    return StatusMessage(status="success", message=f"Creation of record {body.record_id} verified. The analysis is approved.")
+
+
 @router.post("/case-analyzer/{suggestion_id}/reconcile", summary="Record the verified outcome of an interrupted update")
 def reconcile_court_decision(
     suggestion_id: int,
@@ -548,7 +569,8 @@ def preview_court_decision(
         "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as "
         "approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be "
         "missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or "
-        "rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role."
+        "rejected, the analysis is unfinished or it changed since the preview. If the insert is interrupted, "
+        "check pendingCourtDecision on the analysis before retrying. Requires editor or admin role."
     ),
 )
 def create_court_decision(

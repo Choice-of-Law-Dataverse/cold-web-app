@@ -1,9 +1,11 @@
 """Moderation decisions on submitted suggestions: approve into CoLD, or reject."""
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 from uuid import uuid4
 
 import requests
@@ -23,7 +25,7 @@ from app.services.court_decision_update import (
     find_same_date_decisions,
 )
 from app.services.moderation_writer import MainDBWriter, SavedRecord, submitted_names
-from app.services.nocodb import NocoDBService
+from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
 from app.services.proposed_court_decision import (
     DATE_FIELD,
     JURISDICTIONS_FIELD,
@@ -33,7 +35,7 @@ from app.services.proposed_court_decision import (
     propose_court_decision,
     submitted_pdf,
 )
-from app.services.suggestion_approval import approve_case_analyzer, normalize_domestic_instruments
+from app.services.suggestion_approval import add_court_decision_links, insert_court_decision, normalize_domestic_instruments
 from app.services.suggestions import SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
@@ -128,10 +130,24 @@ class SuggestedEditError(Exception):
 
 
 class StaleReconciliationError(Exception):
-    """The verified outcome does not belong to the update that is waiting for one."""
+    """The verified outcome does not belong to the operation that is waiting for one."""
 
     def __init__(self) -> None:
-        super().__init__("This interrupted update was already resolved or replaced. Reload the analysis.")
+        super().__init__("This interrupted operation was already resolved or replaced. Reload the analysis.")
+
+
+class CreationRefusedError(Exception):
+    """NocoDB explicitly declined a new court decision."""
+
+    def __init__(self) -> None:
+        super().__init__("NocoDB refused the new court decision. Review the fields before trying again")
+
+
+class CreationVerificationError(Exception):
+    """An entered record ID could not be verified in the court decisions table."""
+
+    def __init__(self) -> None:
+        super().__init__("Could not confirm this court decision in NocoDB. Check the record ID and try again")
 
 
 class SubmittedPdfMissingError(LookupError):
@@ -188,17 +204,13 @@ def wake_nocodb() -> None:
 class ModerationService:
     """Records one moderation decision per suggestion.
 
-    Each decision holds a lock on the suggestion row from the undecided check until the
-    status is written, so concurrent decisions cannot both succeed, and a failure before
-    the CoLD write leaves the suggestion undecided for a retry.
+    A lock on the suggestion serializes decisions. Ordinary suggestions are inserted into
+    the main database before the suggestions database commits the status. Retrying after
+    a failed status commit can still duplicate those records.
 
-    The CoLD record is written to the main database (or NocoDB) and committed there
-    before the suggestions database commits the status; the two cannot share a
-    transaction. If that final status commit fails, the CoLD record remains while the
-    suggestion stays undecided, and approving it again inserts a second record.
-    For updates we commit the reviewed changes first, so an interrupted write can be
-    reconciled without sending a second PATCH or losing the original values. A failure
-    known to have written nothing clears them again, so the update can simply be retried.
+    For case analyses we commit the reviewed fields before the NocoDB write. A pending
+    operation blocks further decisions until we record the outcome or a moderator verifies
+    it. A confirmed refusal releases the analysis for another attempt.
     """
 
     def __init__(
@@ -226,13 +238,7 @@ class ModerationService:
             SuggestedEditError: the suggestion edits an existing record.
         """
         if category.target_table is None:
-            with self._analyses.lock_for_decision(suggestion_id) as analysis:
-                saved = approve_case_analyzer(analysis, self._nocodb_factory())
-                note = CASE_ANALYZER_APPROVAL_NOTE
-                if saved.unsaved_fields:
-                    note += f"; could not confirm: {', '.join(saved.unsaved_fields)}"
-                analysis.record_decision("approved", moderator, note=note, merged_id=saved.record_id)
-            return saved
+            return self.create_court_decision(suggestion_id, None, moderator)
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
             item = self._suggestions.get_suggestion_by_id(category.table, suggestion_id, session=session)
             if item is None:
@@ -275,10 +281,11 @@ class ModerationService:
         """
         return propose_court_decision(self._analysis(suggestion_id))
 
-    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> SavedRecord:
+    def create_court_decision(self, suggestion_id: int, selection: FieldSelection | None, moderator: str) -> SavedRecord:
         """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
 
-        A jurisdiction or PDF whose addition is not confirmed is reported in `unsaved_fields`.
+        The general approval endpoint publishes all fields. Save the record ID before adding
+        the jurisdiction and PDF so even a failed final commit leaves a record to check.
 
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
@@ -286,13 +293,72 @@ class ModerationService:
             AnalysisUnfinishedError: the case analysis is not finished.
             AnalysisChangedError: the analysis changed since the moderator chose the fields.
         """
+        operation_id = str(uuid4())
         with self._analyses.lock_for_decision(suggestion_id) as analysis:
-            created = approve_case_analyzer(analysis, self._nocodb_factory(), selection=selection)
-            note = f"Created a court decision with: {', '.join(selection.fields)}"
+            decision = propose_court_decision(analysis.item)
+            if selection is not None:
+                decision = decision.select(selection)
+            nocodb = self._nocodb_factory()
+            pending = {
+                "kind": "create",
+                "operation_id": operation_id,
+                "moderator": moderator,
+                "started_at": datetime.now(UTC).isoformat(),
+                "fields": decision.fields,
+                "record_id": None,
+            }
+            analysis.save_data({**analysis.item["data"], "pending_court_decision": pending})
+
+        refusal = None
+        with self._resume_operation(suggestion_id, operation_id, "create") as (analysis, data, pending):
+            try:
+                record_id = insert_court_decision(nocodb, decision)
+            except requests.HTTPError as exc:
+                if exc.response is None or not 400 <= exc.response.status_code < 500:
+                    raise
+                refusal = exc
+                del data["pending_court_decision"]
+            else:
+                pending["record_id"] = record_id
+            analysis.save_data(data)
+        if refusal is not None:
+            raise CreationRefusedError from refusal
+
+        with self._resume_operation(suggestion_id, operation_id, "create") as (analysis, data, pending):
+            created = add_court_decision_links(nocodb, decision, pending["record_id"])
+            note = (
+                CASE_ANALYZER_APPROVAL_NOTE
+                if selection is None
+                else f"Created a court decision with: {', '.join(selection.fields)}"
+            )
             if created.unsaved_fields:
                 note += f"; could not confirm: {', '.join(created.unsaved_fields)}"
+            del data["pending_court_decision"]
+            analysis.save_data(data)
             analysis.record_decision("approved", moderator, note=note, merged_id=created.record_id)
         return created
+
+    def reconcile_creation(self, suggestion_id: int, operation_id: str, record_id: int | None, moderator: str) -> None:
+        """Record a moderator's check without repeating the insert, link or upload."""
+        with self._resume_operation(suggestion_id, operation_id, "create") as (analysis, data, pending):
+            if pending["record_id"] is not None and record_id != pending["record_id"]:
+                raise StaleReconciliationError
+            if record_id is not None and pending["record_id"] is None:
+                try:
+                    row = self._nocodb_factory().get_row(COURT_DECISIONS_TABLE_ID, str(record_id), ["Id"])
+                except requests.RequestException as exc:
+                    raise CreationVerificationError from exc
+                if str(row.get("Id") or row.get("id")) != str(record_id):
+                    raise CreationVerificationError
+            data.setdefault("reconciled_court_decisions", []).append(
+                {**pending, "verified_by": moderator, "verified_record_id": record_id}
+            )
+            del data["pending_court_decision"]
+            analysis.save_data(data)
+            if record_id is not None:
+                analysis.record_decision(
+                    "approved", moderator, note=f"Verified creation of court decision record {record_id}", merged_id=record_id
+                )
 
     def find_same_date_decisions(self, suggestion_id: int) -> SameDateDecisions:
         """Return the existing court decisions with the jurisdiction and judgment date of a case analysis.
@@ -343,6 +409,7 @@ class ModerationService:
             chosen = comparison.select(fields, version)
             data = dict(analysis.item["data"])
             data["pending_court_decision"] = {
+                "kind": "update",
                 "operation_id": operation_id,
                 "record_id": comparison.record_id,
                 "cold_id": cold_id,
@@ -352,10 +419,8 @@ class ModerationService:
             analysis.save_data(data)
 
         outcome: CourtDecisionUpdate | Exception
-        with self._analyses.lock_for_decision(suggestion_id, resume_update=True) as analysis:
+        with self._resume_operation(suggestion_id, operation_id, "update") as (analysis, data, pending):
             item = analysis.item
-            data = dict(item["data"])
-            pending = self._pending_update(data, operation_id)
             analysis.lock_court_decision(pending["record_id"])
             try:
                 outcome = updater.update(item, updater.compare(item, cold_id), fields, version)
@@ -369,12 +434,21 @@ class ModerationService:
             raise outcome
         return outcome
 
-    @staticmethod
-    def _pending_update(data: dict[str, Any], operation_id: str) -> dict[str, Any]:
-        pending = data.get("pending_court_decision")
-        if not pending or pending["operation_id"] != operation_id:
-            raise StaleReconciliationError
-        return pending
+    @contextmanager
+    def _resume_operation(
+        self, suggestion_id: int, operation_id: str, kind: Literal["create", "update"]
+    ) -> Generator[tuple[LockedAnalysis, dict[str, Any], dict[str, Any]]]:
+        """Resume only the operation that was reviewed, under the same lock as a new decision.
+
+        Older interrupted updates have no kind. A creation must never be cleared by the
+        update recovery action, which knows nothing about a newly created record.
+        """
+        with self._analyses.lock_for_decision(suggestion_id, resume_operation=True) as analysis:
+            data = dict(analysis.item["data"])
+            pending = data.get("pending_court_decision")
+            if not pending or pending["operation_id"] != operation_id or pending.get("kind", "update") != kind:
+                raise StaleReconciliationError
+            yield analysis, data, pending
 
     def reconcile_court_decision(
         self, suggestion_id: int, operation_id: str, saved_fields: Sequence[str], moderator: str
@@ -384,9 +458,7 @@ class ModerationService:
         Raises:
             StaleReconciliationError: `operation_id` or a field is not part of the interrupted update.
         """
-        with self._analyses.lock_for_decision(suggestion_id, resume_update=True) as analysis:
-            data = dict(analysis.item["data"])
-            pending = self._pending_update(data, operation_id)
+        with self._resume_operation(suggestion_id, operation_id, "update") as (analysis, data, pending):
             changes = {change["field"]: change["current"] for change in pending["changes"]}
             if not set(saved_fields) <= changes.keys():
                 raise StaleReconciliationError
