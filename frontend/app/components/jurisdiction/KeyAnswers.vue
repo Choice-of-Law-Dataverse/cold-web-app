@@ -36,14 +36,8 @@ import {
 } from "@/composables/useAnswers";
 import { useDrawerList } from "@/composables/useDrawerList";
 import { useQuestions } from "@/composables/useFullTable";
-import { UNANSWERED } from "@/composables/useQuestionJurisdictions";
 import { KEY_QUESTION_IDS } from "@/config/keyQuestions";
-
-const NON_ANSWERS = new Set([
-  "Not applicable",
-  "Jurisdiction does not cover this question",
-  ...UNANSWERED,
-]);
+import { isShownAsDash, isUnanswered } from "@/utils/answerComparison";
 
 const props = defineProps<{
   /** Alpha-3 code of the country */
@@ -64,7 +58,8 @@ const rows = computed(() => {
   return KEY_QUESTION_IDS.flatMap((id) => {
     const question = questions.value?.find((item) => item.id === id)?.question;
     const answer = countryAnswers?.get(id);
-    if (!question || !answer || NON_ANSWERS.has(answer)) return [];
+    if (!question || !answer) return [];
+    if (isUnanswered(answer) || isShownAsDash(answer)) return [];
     return {
       id: `${props.jurisdictionCode}_${id}`,
       question,

@@ -74,11 +74,11 @@ import { useDrawerList } from "@/composables/useDrawerList";
 import { IN_ENTITY_DRAWER_KEY } from "@/composables/useEntityDrawer";
 import {
   questionSuffixOf,
-  UNANSWERED,
   useQuestionJurisdictions,
 } from "@/composables/useQuestionJurisdictions";
 import { tooltips } from "@/config/tooltips";
 import type { Question } from "@/types/entities/question";
+import { UNANSWERED } from "@/utils/answerComparison";
 import { cleanValue } from "@/utils/recordRows";
 import { toRelationSections } from "@/utils/relationSections";
 
