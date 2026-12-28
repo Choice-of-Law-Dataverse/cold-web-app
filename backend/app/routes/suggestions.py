@@ -410,7 +410,7 @@ def approve_suggestion(
         return StatusMessage(
             status="partial",
             message=(
-                f"The suggestion was approved, but these submitted fields were not saved: {', '.join(saved.unsaved_fields)}. "
+                f"The suggestion was approved, but this was not saved: {', '.join(saved.unsaved_fields)}. "
                 f"Check record {saved.record_id} in NocoDB and add what is missing there."
             ),
         )

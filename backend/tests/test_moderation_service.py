@@ -550,11 +550,11 @@ class FakeWriter:
         self.inserted.append((table_name, data))
         return SavedRecord(42, [])
 
-    def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> bool:
+    def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> list[str]:
         self.linked.append((table_name, record_id, value))
-        return True
+        return []
 
-    def link_themes(self, table_name: str, record_id: int, value: Any) -> bool:
+    def link_themes(self, table_name: str, record_id: int, value: Any) -> list[str]:
         return self.link_jurisdictions(table_name, record_id, value)
 
 
@@ -708,9 +708,14 @@ class TestUnsavedFields:
         [
             ({"jurisdiction": "Switzerland"}, [], [5]),
             ({"theme": None, "jurisdiction": " "}, [], []),
-            ({"theme": "Party autonomy"}, ["Theme"], []),
-            ({"theme": "Party autonomy", "jurisdiction": "Atlantis"}, ["Jurisdiction", "Theme"], []),
-            ({"jurisdiction": "Switzerland, Atlantis"}, ["Jurisdiction"], [5]),
+            ({"theme": ",", "jurisdiction": " , "}, [], []),
+            ({"theme": "Party autonomy"}, ["Theme (Party autonomy)"], []),
+            (
+                {"theme": "Party autonomy", "jurisdiction": "Atlantis"},
+                ["Jurisdiction (Atlantis)", "Theme (Party autonomy)"],
+                [],
+            ),
+            ({"jurisdiction": "Switzerland, Atlantis, Utopia"}, ["Jurisdiction (Atlantis, Utopia)"], [5]),
             ({"jurisdiction": "Moldova, Republic of"}, [], [6]),
             ({"jurisdiction": "CHE, mda"}, [], [5, 6]),
             ({"submitter_comments": "Please add"}, [], []),
@@ -734,7 +739,7 @@ class TestUnsavedFields:
         [
             ("literature", {"theme": "Rules of Law"}, "_nc_m2m_Themes_Literature", [], [9]),
             ("literature", {"theme": "Arbitration, Rules of law"}, "_nc_m2m_Themes_Literature", [], [8, 9]),
-            ("literature", {"theme": "Arbitrations"}, "_nc_m2m_Themes_Literature", ["Theme"], []),
+            ("literature", {"theme": "Arbitrations"}, "_nc_m2m_Themes_Literature", ["Theme (Arbitrations)"], []),
             (
                 "domestic-instruments",
                 {"themes": ["arbitration", "arbitration"]},
@@ -746,9 +751,10 @@ class TestUnsavedFields:
                 "domestic-instruments",
                 {"themes": ["Arbitration", "Contracts"]},
                 "_nc_m2m_Domestic_Instru_Themes",
-                ["Themes"],
+                ["Themes (Contracts)"],
                 [8],
             ),
+            ("domestic-instruments", {"themes": ["", " "]}, "_nc_m2m_Domestic_Instru_Themes", [], []),
         ],
     )
     def test_links_only_existing_themes(
@@ -773,14 +779,14 @@ class TestUnsavedFields:
     def test_a_failed_link_is_reported_without_undoing_the_approval(self) -> None:
         class FailingLink(FakeWriter):
             @override
-            def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> bool:
+            def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> list[str]:
                 raise RuntimeError("link failed")
 
-        suggestions = FakeSuggestions({"title": "A book", "jurisdiction": "Switzerland"})
+        suggestions = FakeSuggestions({"title": "A book", "jurisdiction": "Switzerland, France"})
 
         saved = _default_moderation(suggestions, FailingLink()).approve(LITERATURE, 3, MODERATOR)
 
-        assert saved == SavedRecord(42, ["Jurisdiction"])
+        assert saved == SavedRecord(42, ["Jurisdiction (Switzerland, France)"])
         assert ("mark", ("approved", 42, "locked-session")) in suggestions.calls
 
     @pytest.mark.parametrize(("path", "schema"), [(route[0], route[4]) for route in _TYPED_SUGGESTION_ROUTES])
@@ -859,9 +865,9 @@ class TestDecisionRoutes:
         assert result.status == "success"
 
     def test_approval_names_the_unsaved_fields(self) -> None:
-        moderation = FakeModeration(unsaved_fields=["Theme", "Jurisdiction"])
+        moderation = FakeModeration(unsaved_fields=["Date Publication", "Theme (Contracts)"])
 
         result = approve_suggestion("literature", 1, user=EDITOR, moderation=moderation)  # type: ignore[arg-type]
 
         assert result.status == "partial"
-        assert "not saved: Theme, Jurisdiction. Check record 42 in NocoDB" in result.message
+        assert "not saved: Date Publication, Theme (Contracts). Check record 42 in NocoDB" in result.message

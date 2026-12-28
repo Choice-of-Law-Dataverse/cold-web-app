@@ -22,7 +22,7 @@ from app.services.court_decision_update import (
     current_cold_id,
     find_same_date_decisions,
 )
-from app.services.moderation_writer import MainDBWriter, SavedRecord, has_value
+from app.services.moderation_writer import MainDBWriter, SavedRecord, submitted_names
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import (
     JURISDICTIONS_FIELD,
@@ -452,15 +452,13 @@ class ModerationService:
         writer = self._writer_factory()
         links = {key: record.pop(key) for key in (*JURISDICTION_PAYLOAD_KEYS, *THEME_PAYLOAD_KEYS) if key in record}
         inserted = writer.insert_record(target_table, record)
-        unsaved = list(inserted.unsaved_fields)
+        unsaved = [field_label(key) for key in inserted.unsaved_fields]
         for key, value in links.items():
-            if not has_value(value):
-                continue
             link = writer.link_themes if key in THEME_PAYLOAD_KEYS else writer.link_jurisdictions
             try:
-                linked = link(target_table, inserted.record_id, value)
+                unlinked = link(target_table, inserted.record_id, value)
             except Exception as e:
-                linked = False
+                unlinked = submitted_names(value)
                 logger.warning(
                     "Failed to link %s '%s' for %s record %s: %s",
                     key,
@@ -470,6 +468,6 @@ class ModerationService:
                     str(e),
                     exc_info=True,
                 )
-            if not linked:
-                unsaved.append(key)
-        return SavedRecord(inserted.record_id, [field_label(key) for key in unsaved])
+            if unlinked:
+                unsaved.append(f"{field_label(key)} ({', '.join(unlinked)})")
+        return SavedRecord(inserted.record_id, unsaved)

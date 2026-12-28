@@ -42,6 +42,14 @@ def has_value(value: Any) -> bool:
     return value is not None and value != [] and value != {}
 
 
+def submitted_names(submitted: Any) -> list[str]:
+    """Return the names in a submitted list or comma-separated text, without blanks."""
+    if not has_value(submitted):
+        return []
+    names = submitted if isinstance(submitted, (list, tuple)) else str(submitted).split(",")
+    return [name for name in (str(name).strip() for name in names) if name]
+
+
 class MainDBWriter:
     READ_ONLY_FIELDS: ClassVar[set[str]] = {
         "added_by",
@@ -351,41 +359,41 @@ class MainDBWriter:
 
     def _link(
         self, link: dict[str, str] | None, record_id: int, submitted: Any, find_id: Callable[[Session, str], int | None]
-    ) -> bool:
-        """Link a record to each submitted name that `find_id` knows, and return whether it knew all of them.
+    ) -> list[str]:
+        """Link a record to each submitted name that `find_id` knows, and return the names it does not know.
 
         `submitted` is a list or comma-separated text. Text is tried as one name before it is split, because
         names such as "Moldova, Republic of" have commas.
         """
-        if link is None or not has_value(submitted):
-            return False
+        names = submitted_names(submitted)
+        if link is None or not names:
+            return names
         with self.Session() as session:
-            if isinstance(submitted, (list, tuple)):
-                names = [str(name).strip() for name in submitted]
-            else:
+            if not isinstance(submitted, (list, tuple)):
                 text = str(submitted).strip()
-                names = [text] if find_id(session, text) is not None else [name.strip() for name in text.split(",")]
-            found = [find_id(session, name) for name in names if name]
+                if find_id(session, text) is not None:
+                    names = [text]
+            found = {name: find_id(session, name) for name in names}
 
             link_table = sa.Table(link["link_table"], self.metadata, autoload_with=self.engine)
             left, right = link_table.c[link["left_key"]], link_table.c[link["right_key"]]
-            for linked_id in dict.fromkeys(found_id for found_id in found if found_id is not None):
+            for linked_id in dict.fromkeys(found_id for found_id in found.values() if found_id is not None):
                 exists = sa.select(sa.literal(1)).where(left == record_id, right == linked_id).limit(1)
                 if session.execute(exists).scalar_one_or_none() is None:
                     session.execute(link_table.insert().values({left.name: record_id, right.name: linked_id}))
             session.commit()
-        return bool(found) and None not in found
+        return [name for name, found_id in found.items() if found_id is None]
 
-    def link_jurisdictions(self, table_name: str, record_id: int, submitted: Any) -> bool:
+    def link_jurisdictions(self, table_name: str, record_id: int, submitted: Any) -> list[str]:
         """Link a record to jurisdictions given by id, ISO3 code or name.
 
-        Returns whether every jurisdiction was recognised and linked.
+        Returns the submitted jurisdictions that were not recognised.
         """
         return self._link(self.JURISDICTION_LINKS.get(table_name), record_id, submitted, self._find_jurisdiction_id)
 
-    def link_themes(self, table_name: str, record_id: int, submitted: Any) -> bool:
+    def link_themes(self, table_name: str, record_id: int, submitted: Any) -> list[str]:
         """Link a record to existing themes given by name. Never creates a theme.
 
-        Returns whether every theme was recognised and linked.
+        Returns the submitted themes that were not recognised.
         """
         return self._link(self.THEME_LINKS.get(table_name), record_id, submitted, self._find_theme_id)
