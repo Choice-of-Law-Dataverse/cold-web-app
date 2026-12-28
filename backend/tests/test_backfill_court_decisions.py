@@ -7,9 +7,7 @@ from typing import Any, cast
 
 import httpx2
 import pytest
-import sqlalchemy as sa
 
-from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import NocoDBService
 from scripts import backfill_court_decisions as backfill
 
@@ -63,8 +61,7 @@ class FakeNocoDB:
 
 
 def apply(nocodb: FakeNocoDB, result: dict[str, Any], *, write: bool = True) -> str:
-    writer = MainDBWriter(sa.create_engine("sqlite://"))
-    return backfill.Backfill(cast(NocoDBService, nocodb), writer).apply(result, write=write)
+    return backfill.Backfill(cast(NocoDBService, nocodb)).apply(result, write=write)
 
 
 def test_writes_the_summary_and_its_mark_together() -> None:

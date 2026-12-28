@@ -24,28 +24,20 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-import sqlalchemy as sa
 
 from app.case_analyzer import analyze_case_streaming
 from app.case_analyzer.resume import jurisdiction_from_analyzer_data, load_cached_results
 from app.case_analyzer.steps import AnalysisStep, persisted_key
 from app.case_analyzer.validation import is_placeholder_text
 from app.config import config
-from app.services.moderation_writer import MainDBWriter
 from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
-from app.services.suggestion_approval import (
-    OPINION_LABELS,
-    merge_opinions,
-    normalize_for_approval,
-    prepare_nocodb_data,
-)
+from app.services.proposed_court_decision import OPINION_LABELS, merge_opinions, propose_court_decision
 from scripts.extract_court_decision_texts import extract, pdf_url
 from scripts.jev_eval import fetch_corpus
 
 UNREVIEWED_FIELD = "Unreviewed AI Summary"
 """Checkbox that is on while a record's summary is the analyzer's and no person has reviewed it."""
 
-CITATION_FIELD = "Case Citation"
 NOTES_FIELD = "Internal Notes"
 QUOTE_FIELD = "Quote"
 SUMMARY_FIELDS = (
@@ -192,28 +184,25 @@ def clean_quote(quote: str) -> str:
     return HEADING_MARK.sub("", LONE_NUMBER_LINE.sub("", quote)).strip()
 
 
-def proposed_fields(writer: MainDBWriter, result: dict[str, Any]) -> dict[str, Any]:
+def proposed_fields(result: dict[str, Any]) -> dict[str, Any]:
     """Return the NocoDB fields an analysis fills, named and formatted as approving it would.
 
     Leaves out what a moderator would remove: answers that there is no dissent or obiter, and traces of the PDF.
     """
-    normalized, _ = normalize_for_approval({"id": result["id"], "payload": result["steps"], "model": MODEL_NOTE})
-    data = writer.prepare_case_analyzer_for_court_decisions(normalized)
-    values = prepare_nocodb_data(writer, data)
+    values = propose_court_decision({"payload": result["steps"], "model": MODEL_NOTE}).values
     fields = merge_opinions(
-        {title: value for title, value in values.items() if title not in OPINION_LABELS or not NO_OPINION.match(str(value))}
+        {title: value for title, value in values.items() if title not in OPINION_LABELS or not NO_OPINION.match(value)}
     )
     if quote := fields.get(QUOTE_FIELD):
-        fields[QUOTE_FIELD] = clean_quote(str(quote))
+        fields[QUOTE_FIELD] = clean_quote(quote)
     return {title: value for title, value in fields.items() if title in (*SUMMARY_FIELDS, NOTES_FIELD)}
 
 
 class Backfill:
     """Writes analyses to court decisions that still have no summary, marking each as unreviewed."""
 
-    def __init__(self, nocodb: NocoDBService, writer: MainDBWriter) -> None:
+    def __init__(self, nocodb: NocoDBService) -> None:
         self._nocodb = nocodb
-        self._writer = writer
 
     def apply(self, result: dict[str, Any], *, write: bool) -> str:
         """Write one analysis, or only check that it could be written, and return the outcome.
@@ -226,7 +215,7 @@ class Backfill:
         """
         if reason := hold_reason(result):
             return f"held back: {reason}"
-        fields = proposed_fields(self._writer, result)
+        fields = proposed_fields(result)
         if not any(title in SUMMARY_FIELDS for title in fields):
             return "held back: the analysis has no summary"
 
@@ -292,8 +281,7 @@ def run_apply(args: argparse.Namespace) -> None:
         raise SystemExit("NOCODB_BASE_URL and NOCODB_API_TOKEN must be set in backend/.env")
     results = read_rows(args.results)
     chosen = [results[cold_id] for cold_id in (args.ids or results)][: args.limit]
-    writer = MainDBWriter(sa.create_engine("sqlite://"))
-    backfill = Backfill(NocoDBService(config.NOCODB_BASE_URL, config.NOCODB_API_TOKEN), writer)
+    backfill = Backfill(NocoDBService(config.NOCODB_BASE_URL, config.NOCODB_API_TOKEN))
     outcomes: Counter[str] = Counter()
     for result in chosen:
         outcome = backfill.apply(result, write=args.write)
