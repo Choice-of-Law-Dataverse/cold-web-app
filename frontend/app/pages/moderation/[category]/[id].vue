@@ -68,9 +68,7 @@
         @failed="refreshSuggestion()"
       />
       <CourtDecisionReviewPanel
-        v-else-if="
-          isCaseAnalyzer && isActionable && !suggestion.unpublishableReason
-        "
+        v-else-if="isCaseAnalyzer && isActionable && !publishingObstacle"
         v-model:updating="updating"
         :suggestion-id="suggestionId"
         :citation="caseCitation"
@@ -80,14 +78,21 @@
       />
 
       <UAlert
-        v-if="suggestion.unpublishableReason"
+        v-if="publishingObstacle"
         class="mb-6"
         color="warning"
         variant="subtle"
-        title="This Analysis Cannot Be Published as It Is"
+        :title="publishingObstacle"
         :ui="{ title: 'text-amber-900', description: 'text-amber-800' }"
         data-testid="unpublishable"
-        :description="`${suggestion.unpublishableReason}. The stored analysis is shown below.`"
+        :description="
+          [
+            suggestion.unpublishableReason,
+            'The stored analysis is shown below.',
+          ]
+            .filter(Boolean)
+            .join('. ')
+        "
       />
 
       <div v-if="isEditSuggestion" class="edit-banner mb-6">
@@ -492,6 +497,14 @@ const filteredPayload = computed(() => {
   return filtered;
 });
 
+const publishingObstacle = computed(() => {
+  if (suggestion.value?.unpublishableReason)
+    return "This Analysis Cannot Be Published as It Is";
+  return suggestion.value?.proposedFields?.length === 0
+    ? "Nothing in This Analysis Would Be Published"
+    : null;
+});
+
 const caseCitation = computed(
   () => suggestion.value?.searchText || suggestion.value?.caseCitation || "",
 );
@@ -503,7 +516,7 @@ const formatFieldName = (key: string): string => {
 const formatValue = (value: unknown): string => {
   if (value === null || value === undefined) return "N/A";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) return value.join(", ");
+  if (Array.isArray(value)) return value.map(formatValue).join(", ");
   if (typeof value === "object") return JSON.stringify(value, null, 2);
   return String(value);
 };

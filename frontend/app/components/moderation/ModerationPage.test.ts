@@ -283,6 +283,34 @@ describe("case analysis moderation page", () => {
     expect(wrapper.text()).toContain("Reject");
   });
 
+  it("shows the content of a list that cannot be published", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: { abstract: [{ text: "Hidden cause" }] },
+      proposedFields: null,
+      unpublishableReason: "Abstract holds structured data instead of text",
+    });
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.text()).toContain("Hidden cause");
+    expect(wrapper.text()).not.toContain("[object Object]");
+  });
+
+  it("says when nothing would be published", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...ANALYSIS,
+      payload: { file_name: "scan.pdf" },
+      proposedFields: [],
+    });
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.get("[data-testid=unpublishable]").text()).toContain(
+      "Nothing in This Analysis Would Be Published",
+    );
+    expect(wrapper.text()).toContain("scan.pdf");
+    expect(wrapper.text()).not.toContain("Create a new decision");
+  });
+
   it.each([
     ["the text the backend proposes", "BGE 140 III 473", "BGE 140 III 473"],
     ["the row's citation without one", null, "Extracted citation"],
