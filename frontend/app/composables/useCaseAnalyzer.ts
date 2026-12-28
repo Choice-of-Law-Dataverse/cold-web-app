@@ -34,13 +34,19 @@ export function useCaseAnalyzer(
   const isRecovering = ref(false);
   const toast = useToast();
 
+  function recordRefusal(error: unknown) {
+    if (error instanceof ApiError && error.code === "draft_submitted") {
+      isSubmitted.value = true;
+    }
+  }
+
   async function startAnalysis(
     draftId: number,
     jurisdictionInfo: JurisdictionInfo | null,
     resume = false,
     onJurisdictionDetected?: (jurisdiction: JurisdictionInfo) => void,
     jurisdictionConfirmed = false,
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<{ success: boolean; error?: string; errorCode?: string }> {
     isAnalyzing.value = true;
 
     try {
@@ -82,6 +88,7 @@ export function useCaseAnalyzer(
 
       return { success: true };
     } catch (err: unknown) {
+      recordRefusal(err);
       console.error("Analysis failed:", err);
       // Mark any in_progress steps as error
       for (const step of analysisSteps.value) {
@@ -97,6 +104,7 @@ export function useCaseAnalyzer(
       return {
         success: false,
         error: errorMessage,
+        errorCode: err instanceof ApiError ? err.code : undefined,
       };
     } finally {
       isAnalyzing.value = false;
@@ -143,6 +151,7 @@ export function useCaseAnalyzer(
 
       return { success: true, suggestionId: response.draftId };
     } catch (err) {
+      recordRefusal(err);
       console.error("Suggestion submission failed:", err);
       return {
         success: false,

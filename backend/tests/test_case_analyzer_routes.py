@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pymupdf
 import pytest
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from app.auth import EMAIL_CLAIM
@@ -24,6 +25,7 @@ from app.routes.case_analyzer import (
 from app.schemas.case_analyzer import (
     PDF_DATA_URL_PREFIX,
     ConfirmAnalysisRequest,
+    DraftRecoveryResponse,
     SubmitForApprovalRequest,
     UploadDocumentRequest,
 )
@@ -234,6 +236,7 @@ async def test_owner_recovers_and_submits_a_draft_without_stored_error_text() ->
     recovered = await get_draft_for_recovery(7, user=OWNER, store=store)
     submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, store=store)
 
+    assert isinstance(recovered, DraftRecoveryResponse)
     assert recovered.analyzer_data == {"abstract": {"abstract": "Text"}}
     store.submit.assert_called_once()
 
@@ -250,15 +253,19 @@ async def test_a_submitted_draft_is_not_analyzed_again(status: str, resume: bool
         "data": {"pdf_url": "https://storage.example/decision.pdf"},
     }
 
-    with pytest.raises(HTTPException) as exc_info:
-        await analyze_document(
-            ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=resume),
-            user=OWNER,
-            store=store,
-        )
+    store.submit.side_effect = AnalysisSubmittedError(status)
+    request = ConfirmAnalysisRequest(draft_id=7, jurisdiction=None, jurisdiction_confirmed=False, resume=resume)
+    analysis = await analyze_document(request, user=OWNER, store=store)
+    recovery = await get_draft_for_recovery(7, user=OWNER, store=store)
+    submission = submit_for_approval(SubmitForApprovalRequest(draft_id=7, submitted_data={}), user=OWNER, store=store)
 
-    assert exc_info.value.status_code == 400
-    assert status in exc_info.value.detail
+    for response in (analysis, recovery, submission):
+        assert isinstance(response, JSONResponse)
+        assert response.status_code == 400
+        body = json.loads(bytes(response.body))
+        assert body["code"] == "draft_submitted"
+        assert status in body["detail"]
+    store.start.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -281,9 +288,11 @@ async def test_a_draft_submitted_while_its_document_loads_is_not_analyzed() -> N
             user=OWNER,
             store=store,
         )
+        assert isinstance(response, StreamingResponse)
         body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert "already submitted" in body
+    assert _events(body)[-1]["code"] == "draft_submitted"
     analysis.assert_not_called()
 
 
@@ -308,6 +317,7 @@ async def test_failed_analysis_hides_the_internal_error() -> None:
             user=OWNER,
             store=store,
         )
+        assert isinstance(response, StreamingResponse)
         body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert ANALYSIS_FAILED_MESSAGE in body
@@ -343,6 +353,7 @@ async def test_submitting_a_draft_stops_its_running_analysis() -> None:
             user=OWNER,
             store=store,
         )
+        assert isinstance(response, StreamingResponse)
         body = "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
     assert "already submitted" in body
@@ -368,6 +379,7 @@ async def _analyze_stored_draft(store: MagicMock, analysis: Callable[..., Any], 
             user=OWNER,
             store=store,
         )
+        assert isinstance(response, StreamingResponse)
         return "".join([_decode_stream_chunk(chunk) async for chunk in response.body_iterator])
 
 
@@ -389,6 +401,9 @@ async def test_an_analysis_that_cannot_be_recorded_does_not_run(error: Exception
     body = await _analyze_stored_draft(store, analysis, resume=resume)
 
     assert message in body
+    assert _events(body)[-1]["code"] == (
+        "draft_not_found" if isinstance(error, SuggestionNotFoundError) else "analysis_not_started"
+    )
     assert "db-internal" not in body
     analysis.assert_not_called()
     store.save_step.assert_not_called()
@@ -420,6 +435,7 @@ async def test_an_author_learns_that_the_draft_was_submitted_before_its_run_ende
     events = _events(body)
     assert [event["step"] for event in events] == ["initializing", "error"]
     assert "already submitted" in events[-1]["error"]
+    assert events[-1]["code"] == "draft_submitted"
 
 
 def _events(body: str) -> list[dict[str, Any]]:
@@ -457,6 +473,7 @@ async def test_a_citation_error_does_not_end_the_run() -> None:
     events = _events(await _analyze_stored_draft(store, analysis))
 
     assert [event["step"] for event in events] == ["initializing", "case_citation", "analysis_complete"]
+    assert events[1]["terminal"] is False
     store.complete.assert_called_once_with(7)
     store.fail.assert_not_called()
 

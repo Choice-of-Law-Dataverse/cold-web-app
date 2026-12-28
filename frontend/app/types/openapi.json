@@ -666,7 +666,14 @@
             }
           },
           "400": {
-            "description": "Draft already submitted for moderation."
+            "description": "Draft already submitted for moderation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftSubmittedResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -729,7 +736,14 @@
             }
           },
           "400": {
-            "description": "Draft already submitted or in a non-submittable state."
+            "description": "Draft already submitted for moderation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftSubmittedResponse"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unable to identify the authenticated user."
@@ -854,7 +868,14 @@
             }
           },
           "400": {
-            "description": "Draft already submitted and cannot be recovered for editing."
+            "description": "Draft already submitted for moderation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftSubmittedResponse"
+                }
+              }
+            }
           },
           "403": {
             "description": "The draft belongs to a different user."
@@ -8910,6 +8931,20 @@
         "type": "object",
         "required": ["draftId", "status"],
         "title": "DraftRecoveryResponse"
+      },
+      "DraftSubmittedResponse": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "draft_submitted"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": ["code", "detail"],
+        "title": "DraftSubmittedResponse"
       },
       "EntityCountsResponse": {
         "properties": {

@@ -106,7 +106,7 @@ function getStatusColor(status: string): string {
           {{ step.label }}
         </span>
         <UButton
-          v-if="step.status === 'error' && !isSubmitted"
+          v-if="step.status === 'error' && !isSubmitted && !isAnalyzing"
           aria-label="Retry"
           size="xs"
           color="error"

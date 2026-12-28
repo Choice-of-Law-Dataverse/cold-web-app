@@ -1,4 +1,4 @@
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import type {
   AnalysisStepPayload,
   EditedAnalysisValues,
@@ -18,6 +18,10 @@ import { useCaseAnalyzer } from "~/composables/useCaseAnalyzer";
 export function useCaseAnalysisSession() {
   const stage = ref<"upload" | "analyzing">("upload");
   const error = ref<string | null>(null);
+  const retryOptions = ref<{
+    resume: boolean;
+    jurisdictionConfirmed: boolean;
+  } | null>(null);
   const analysisResults = ref<Record<string, AnalysisStepPayload>>({});
 
   const upload = useDocumentUpload();
@@ -65,10 +69,12 @@ export function useCaseAnalysisSession() {
     jurisdictionConfirmed = false,
   } = {}) {
     const draftId = upload.draftId.value;
-    if (!draftId) return;
+    if (!draftId || analyzer.isSubmitted.value || analyzer.isAnalyzing.value)
+      return;
 
     stage.value = "analyzing";
     error.value = null;
+    retryOptions.value = null;
 
     if (!resume) {
       steps.resetAnalysisSteps(new Set(["document_upload"]));
@@ -93,7 +99,21 @@ export function useCaseAnalysisSession() {
 
     if (!result.success) {
       error.value = result.error || "Analysis failed";
+      if (analyzer.isSubmitted.value || result.errorCode === "draft_not_found")
+        return;
+      if (
+        result.errorCode === "analysis_not_started" ||
+        (jurisdictionConfirmed && !Object.keys(analysisResults.value).length)
+      ) {
+        retryOptions.value = { resume, jurisdictionConfirmed };
+      } else if (result.errorCode === "analysis_failed") {
+        retryOptions.value = { resume: true, jurisdictionConfirmed: false };
+      }
     }
+  }
+
+  function retryAnalysis() {
+    return analyze(retryOptions.value ?? { resume: true });
   }
 
   /** Restarts the analysis with a legal system and jurisdiction set by the user. */
@@ -120,6 +140,12 @@ export function useCaseAnalysisSession() {
   }
 
   async function submit() {
+    if (
+      retryOptions.value ||
+      analyzer.isSubmitted.value ||
+      analyzer.isAnalyzing.value
+    )
+      return;
     const draftId = upload.draftId.value;
     if (!draftId) {
       error.value = "No analysis data available";
@@ -183,6 +209,7 @@ export function useCaseAnalysisSession() {
   function reset() {
     stage.value = "upload";
     error.value = null;
+    retryOptions.value = null;
     analysisResults.value = {};
     upload.reset();
     form.resetEditableForm();
@@ -205,9 +232,11 @@ export function useCaseAnalysisSession() {
     isAnalyzing: analyzer.isAnalyzing,
     isSubmitting: analyzer.isSubmitting,
     isSubmitted: analyzer.isSubmitted,
+    needsRetry: computed(() => retryOptions.value !== null),
     isRecovering: analyzer.isRecovering,
     uploadDocument,
     analyze,
+    retryAnalysis,
     reAnalyze,
     submit,
     recover,

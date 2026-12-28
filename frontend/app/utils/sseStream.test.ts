@@ -56,6 +56,25 @@ describe("streamSSE", () => {
     expect(onError).toHaveBeenCalledWith("Boom");
   });
 
+  it("keeps reading after a nonterminal step error", async () => {
+    const onEvent = vi.fn();
+    respondWith(
+      line({ step: "case_citation", status: "error", terminal: false }),
+      line({
+        step: "error",
+        status: "error",
+        code: "draft_submitted",
+        error: "Already submitted",
+      }),
+    );
+
+    await expect(streamSSE({ url: "/x", onEvent })).rejects.toMatchObject({
+      code: "draft_submitted",
+      message: "Already submitted",
+    });
+    expect(onEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects when a handler throws", async () => {
     respondWith(line({ step: "a", status: "completed" }));
 
@@ -85,10 +104,16 @@ describe("streamSSE", () => {
       vi
         .fn()
         .mockResolvedValue(
-          new Response(JSON.stringify({ detail }), { status: 400 }),
+          new Response(JSON.stringify({ detail, code: "draft_submitted" }), {
+            status: 400,
+          }),
         ),
     );
 
-    await expect(streamSSE({ url: "/x" })).rejects.toThrow(detail);
+    await expect(streamSSE({ url: "/x" })).rejects.toMatchObject({
+      message: detail,
+      code: "draft_submitted",
+      statusCode: 400,
+    });
   });
 });

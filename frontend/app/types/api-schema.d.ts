@@ -1909,6 +1909,12 @@ export interface components {
       caseCitation?: string | null;
       createdAt?: string | null;
     };
+    /** DraftSubmittedResponse */
+    DraftSubmittedResponse: {
+      /** @constant */
+      code: "draft_submitted";
+      detail: string;
+    };
     /** EntityCountsResponse */
     EntityCountsResponse: {
       counts: {
@@ -3761,7 +3767,9 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["DraftSubmittedResponse"];
+        };
       };
       /** @description Validation Error */
       422: {
@@ -3799,12 +3807,14 @@ export interface operations {
           "application/json": components["schemas"]["SubmitForApprovalResponse"];
         };
       };
-      /** @description Draft already submitted or in a non-submittable state. */
+      /** @description Draft already submitted for moderation. */
       400: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["DraftSubmittedResponse"];
+        };
       };
       /** @description Unable to identify the authenticated user. */
       401: {
@@ -3893,12 +3903,14 @@ export interface operations {
           "application/json": components["schemas"]["DraftRecoveryResponse"];
         };
       };
-      /** @description Draft already submitted and cannot be recovered for editing. */
+      /** @description Draft already submitted for moderation. */
       400: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["DraftSubmittedResponse"];
+        };
       };
       /** @description The draft belongs to a different user. */
       403: {

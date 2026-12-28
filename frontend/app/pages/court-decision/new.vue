@@ -44,7 +44,7 @@
           :is-analyzing="isAnalyzing"
           :is-submitted="isSubmitted"
           :current-phase="stage"
-          @retry="handleRetry"
+          @retry="retryAnalysis"
         />
       </div>
 
@@ -107,9 +107,11 @@
           :is-analyzing="isAnalyzing"
           :is-submitting="isSubmitting"
           :is-submitted="isSubmitted"
+          :needs-retry="needsRetry"
           :get-field-status="getFieldStatus"
           :is-field-loading="isFieldLoading"
           @submit="submit"
+          @retry="retryAnalysis"
           @reset="resetAnalysis"
           @re-analyze="handleReAnalyze"
         />
@@ -169,8 +171,10 @@ const {
   isAnalyzing,
   isSubmitting,
   isSubmitted,
+  needsRetry,
   isRecovering,
   analyze,
+  retryAnalysis,
   reAnalyze,
   submit,
   recover,
@@ -201,10 +205,6 @@ async function uploadDocument() {
     await navigateTo({ query: { draft: draftId.value.toString() } });
   }
   await analyze();
-}
-
-function handleRetry(_stepName: string) {
-  void analyze({ resume: true });
 }
 
 function handleReAnalyze(
