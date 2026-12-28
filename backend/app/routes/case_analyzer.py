@@ -410,6 +410,10 @@ async def analyze_document(
                     logger.info("Analysis stopped because draft %d was submitted", draft_id)
                     yield _stream_error(str(e), "draft_submitted")
 
+                except SuggestionNotFoundError:
+                    logger.info("Analysis stopped because draft %d was deleted", draft_id)
+                    yield _stream_error("Draft not found", "draft_not_found")
+
                 except Exception as e:
                     logger.exception("Analysis workflow failed: %s", str(e))
 
@@ -421,6 +425,9 @@ async def analyze_document(
                             store.fail(draft_id, {"message": ANALYSIS_FAILED_MESSAGE, "step": step_name or "unknown"})
                     except AnalysisSubmittedError as submitted:
                         yield _stream_error(str(submitted), "draft_submitted")
+                        return
+                    except SuggestionNotFoundError:
+                        yield _stream_error("Draft not found", "draft_not_found")
                         return
                     except Exception as db_error:
                         logger.exception("Failed to mark draft as failed: %s", str(db_error))

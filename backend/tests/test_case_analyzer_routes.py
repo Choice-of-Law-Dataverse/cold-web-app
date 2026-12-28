@@ -418,24 +418,42 @@ async def _analysis_with_failed_step(*_args: Any, **_kwargs: Any) -> AsyncGenera
     yield {"step": "col_extraction", "status": "error", "error": "Step failed"}
 
 
+async def _analysis_with_completed_step(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+    yield {"step": "col_extraction", "status": "completed", "data": {"col_sections": ["Text"]}}
+    yield {"step": "analysis_complete", "status": "completed"}
+
+
 async def _crashed_analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
     raise RuntimeError("model unavailable")
     yield {}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("analysis", [_finished_analysis, _analysis_with_failed_step, _crashed_analysis])
-async def test_an_author_learns_that_the_draft_was_submitted_before_its_run_ended(analysis: Callable[..., Any]) -> None:
+@pytest.mark.parametrize(
+    "analysis", [_finished_analysis, _analysis_with_completed_step, _analysis_with_failed_step, _crashed_analysis]
+)
+@pytest.mark.parametrize(
+    ("error", "code", "message"),
+    [
+        (AnalysisSubmittedError("pending"), "draft_submitted", "already submitted"),
+        (SuggestionNotFoundError("Case analysis 7 not found"), "draft_not_found", "Draft not found"),
+    ],
+    ids=["submitted", "deleted"],
+)
+async def test_an_author_learns_that_the_draft_was_submitted_or_deleted_during_its_run(
+    error: Exception, code: str, message: str, analysis: Callable[..., Any]
+) -> None:
     store = MagicMock()
-    store.complete.side_effect = AnalysisSubmittedError("pending")
-    store.fail.side_effect = AnalysisSubmittedError("pending")
+    store.save_step.side_effect = error
+    store.complete.side_effect = error
+    store.fail.side_effect = error
 
     body = await _analyze_stored_draft(store, analysis)
 
     events = _events(body)
     assert [event["step"] for event in events] == ["initializing", "error"]
-    assert "already submitted" in events[-1]["error"]
-    assert events[-1]["code"] == "draft_submitted"
+    assert message in events[-1]["error"]
+    assert events[-1]["code"] == code
 
 
 def _events(body: str) -> list[dict[str, Any]]:
