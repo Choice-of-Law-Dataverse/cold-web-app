@@ -5,11 +5,7 @@ export const UNANSWERED = new Set([
   "No information",
 ]);
 
-/**
- * Answers that tables show as a dash and treat as equal. "No data" stays out:
- * a jurisdiction nobody has studied would otherwise agree with every "Not
- * applicable" of another.
- */
+/** Answers that tables show as a dash. */
 const DASH_ANSWERS = new Set([
   "Not applicable",
   "Jurisdiction does not cover this question",
@@ -50,12 +46,13 @@ export function isShownAsDash(answer: string | null | undefined): boolean {
 }
 
 /**
- * Whether all sides give the same answer to a question. Answers shown as a
- * dash equal each other, and a missing answer next to a real one is a
- * mismatch. A question that no side has answered is not compared at all.
+ * Whether all sides give the same answer to a question. A missing answer next
+ * to any other is a mismatch, and answers shown as a dash equal each other. A
+ * question that no side has answered is not compared at all.
  */
 export function matchStatusOf(answers: string[]): MatchStatus {
   if (answers.length < 2 || answers.every(isUnanswered)) return "na";
+  if (answers.some(isUnanswered)) return "mismatch";
   const shown = answers.map((answer) =>
     isShownAsDash(answer) ? DASH : answer,
   );

@@ -20,7 +20,6 @@ describe("matchStatusOf", () => {
     ["Yes", "No", "mismatch"],
     ["Not applicable", "Not applicable", "match"],
     ["Not applicable", "No provision", "match"],
-    ["Not applicable", "No information", "match"],
     ["Yes", "Not applicable", "mismatch"],
   ])("compares %s with %s as a %s", (first, second, status) => {
     expect(matchStatusOf([first, second])).toBe(status);
@@ -31,13 +30,10 @@ describe("matchStatusOf", () => {
     "counts a missing answer (%j) next to a real one as a mismatch",
     (missing) => {
       expect(matchStatusOf([missing, "Yes"])).toBe("mismatch");
+      expect(matchStatusOf([missing, "Not applicable"])).toBe("mismatch");
       expect(matchStatusOf(["Yes", "Yes", missing])).toBe("mismatch");
     },
   );
-
-  it("does not let a jurisdiction without data agree with a dash", () => {
-    expect(matchStatusOf(["No data", "Not applicable"])).toBe("mismatch");
-  });
 
   it("does not compare a question that no side has answered", () => {
     expect(matchStatusOf(["No data", "No data"])).toBe("na");
@@ -70,7 +66,7 @@ describe("matchStatsOf", () => {
         ["Habitual residence of the parties; Other", "No information"],
         ["Other", "Other"],
       ]),
-    ).toEqual({ matching: 16, total: 38, percentage: 42 });
+    ).toEqual({ matching: 13, total: 38, percentage: 34 });
   });
 
   it("has no score when there is nothing to compare", () => {
