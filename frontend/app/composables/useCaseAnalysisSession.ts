@@ -175,7 +175,7 @@ export function useCaseAnalysisSession() {
       form.editableForm,
     );
 
-    if (!result.success) {
+    if (result && !result.success) {
       error.value = result.error || "Submission failed";
     }
   }

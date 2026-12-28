@@ -21,7 +21,9 @@ vi.mock("~/utils/sseStream", () => ({
   }),
 }));
 
-vi.stubGlobal("useToast", () => ({ add: vi.fn() }));
+const addToast = vi.fn();
+
+vi.stubGlobal("useToast", () => ({ add: addToast }));
 
 const getDraft = vi.fn();
 const postSubmission = vi.fn();
@@ -312,6 +314,49 @@ describe("useCaseAnalysisSession", () => {
           body: expect.objectContaining({ draftId: 8 }),
         }),
       );
+    },
+  );
+
+  it.each([
+    ["succeeds", { data: { draftId: 7 } }, "Submission Successful"],
+    [
+      "is refused",
+      { error: { code: "draft_submitted", detail: "Already submitted" } },
+      "Submission Failed",
+    ],
+  ])(
+    "keeps the next draft open when an abandoned submission %s",
+    async (_outcome, response, notification) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const abandoned = Promise.withResolvers<typeof response>();
+      const next = Promise.withResolvers<{ data: { draftId: number } }>();
+      postSubmission
+        .mockReturnValueOnce(abandoned.promise)
+        .mockReturnValueOnce(next.promise);
+      const session = startedSession();
+      const abandonedSubmission = session.submit();
+      session.reset();
+      session.draftId.value = 8;
+      const nextSubmission = session.submit();
+
+      abandoned.resolve(response);
+      await abandonedSubmission;
+
+      expect(session.isSubmitting.value).toBe(true);
+      expect(session.isSubmitted.value).toBe(false);
+      expect(session.error.value).toBeNull();
+      expect(addToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: notification,
+          description: expect.stringContaining("#7"),
+        }),
+      );
+
+      next.resolve({ data: { draftId: 8 } });
+      await nextSubmission;
+
+      expect(session.isSubmitting.value).toBe(false);
+      expect(session.isSubmitted.value).toBe(true);
     },
   );
 
