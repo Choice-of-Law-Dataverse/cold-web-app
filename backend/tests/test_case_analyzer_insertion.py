@@ -1,7 +1,4 @@
-#!/usr/bin/env python3
-"""
-Test case analyzer suggestion insertion into Court_Decisions table.
-"""
+"""Tests for reading case analyses as court decisions, and for publishing them."""
 
 import json
 from collections.abc import Callable
@@ -14,14 +11,13 @@ import sqlalchemy as sa
 from sqlalchemy.orm import sessionmaker
 
 from app.services.moderation_writer import MainDBWriter
-from app.services.suggestion_approval import (
+from app.services.proposed_court_decision import (
+    ProposedCourtDecision,
     StructuredDataError,
-    approve_case_analyzer,
     merge_opinions,
-    normalize_case_analyzer_payload,
-    normalize_for_approval,
-    prepare_nocodb_data,
+    propose_court_decision,
 )
+from app.services.suggestion_approval import approve_case_analyzer
 
 type PayloadBuilder = Callable[..., dict[str, Any]]
 
@@ -29,9 +25,7 @@ SUBMITTED_AT = datetime(2026, 4, 26, 19, 18, 49, 906107, tzinfo=UTC)
 
 
 def _nocodb_data_for(payload: dict[str, Any]) -> dict[str, Any]:
-    writer = MainDBWriter.__new__(MainDBWriter)
-    normalized = normalize_case_analyzer_payload(payload, {"id": 1, "created_at": SUBMITTED_AT})
-    return prepare_nocodb_data(writer, writer.prepare_case_analyzer_for_court_decisions(normalized))
+    return propose_court_decision({"id": 1, "created_at": SUBMITTED_AT, "payload": payload}).values
 
 
 def _new_format(**dates: Any) -> dict[str, Any]:
@@ -44,133 +38,6 @@ def _old_format(**dates: Any) -> dict[str, Any]:
 
 class TestCaseAnalyzerInsertion:
     """Tests for case analyzer insertion into Court_Decisions table."""
-
-    def test_prepare_case_analyzer_for_court_decisions_basic(self):
-        """Test basic transformation of normalized case analyzer data."""
-        # Create a mock writer (we don't need real DB connection for this test)
-        with patch.object(MainDBWriter, "__init__", return_value=None):
-            writer = MainDBWriter()
-            # Mock normalized case analyzer data
-            normalized = {
-                "case_citation": "Smith v. Jones [2024] EWCA Civ 123",
-                "date": "2024-03-15",
-                "abstract": "This case deals with choice of law in contract disputes.",
-                "relevant_facts": "The parties entered into a contract in 2020.",
-                "pil_provisions": "Rome I Regulation, Article 3",
-                "choice_of_law_issue": "Which law governs the contract?",
-                "courts_position": "The court held that English law applies.",
-                "jurisdiction": "United Kingdom",
-                "jurisdiction_type": "Common Law",
-                "choice_of_law_sections": "Section 3",
-                "theme": "Contract Law",
-                "model": "gpt-4",
-            }
-
-            result = writer.prepare_case_analyzer_for_court_decisions(normalized)
-
-            # Check direct mappings
-            assert result["case_citation"] == "Smith v. Jones [2024] EWCA Civ 123"
-            assert result["decision_date"] == "2024-03-15"
-            assert result["date"] == "15.03.2024"
-            assert result["abstract"] == "This case deals with choice of law in contract disputes."
-            assert result["relevant_facts"] == "The parties entered into a contract in 2020."
-            assert result["pil_provisions"] == "Rome I Regulation, Article 3"
-            assert result["choice_of_law_issue"] == "Which law governs the contract?"
-            assert result["courts_position"] == "The court held that English law applies."
-            assert result["jurisdiction"] == "United Kingdom"
-
-            # Check that metadata is combined in internal_notes
-            assert "internal_notes" in result
-            assert "Jurisdiction Type: Common Law" in result["internal_notes"]
-            assert result["quote"] == "Section 3"
-            assert "Theme: Contract Law" in result["internal_notes"]
-            assert "AI Model: gpt-4" in result["internal_notes"]
-
-    def test_prepare_case_analyzer_for_court_decisions_minimal(self):
-        """Test transformation with minimal data."""
-        with patch.object(MainDBWriter, "__init__", return_value=None):
-            writer = MainDBWriter()
-
-            normalized = {
-                "case_citation": "Test Case [2024]",
-                "jurisdiction": "Germany",
-            }
-
-            result = writer.prepare_case_analyzer_for_court_decisions(normalized)
-
-            assert result["case_citation"] == "Test Case [2024]"
-            assert result["jurisdiction"] == "Germany"
-            # Should not have internal_notes if no metadata present
-            assert "internal_notes" not in result
-
-    def test_prepare_case_analyzer_for_court_decisions_empty_values(self):
-        """Test transformation with None/empty values."""
-        with patch.object(MainDBWriter, "__init__", return_value=None):
-            writer = MainDBWriter()
-
-            normalized = {
-                "case_citation": None,
-                "date": None,
-                "abstract": "",
-                "jurisdiction": "France",
-                "jurisdiction_type": "",
-                "theme": None,
-            }
-
-            result = writer.prepare_case_analyzer_for_court_decisions(normalized)
-
-            # Should only include non-empty values
-            assert "case_citation" not in result
-            assert "date" not in result
-            assert "abstract" not in result
-            assert result["jurisdiction"] == "France"
-            # Empty/None metadata should not appear in internal_notes
-            assert "internal_notes" not in result
-
-    def test_prepare_case_analyzer_for_court_decisions_all_fields(self):
-        """Test transformation with all possible fields."""
-        with patch.object(MainDBWriter, "__init__", return_value=None):
-            writer = MainDBWriter()
-
-            normalized = {
-                "case_citation": "Complete Case [2024]",
-                "date": "2024-01-01",
-                "abstract": "Full abstract",
-                "relevant_facts": "Full facts",
-                "pil_provisions": "Full provisions",
-                "choice_of_law_issue": "Full issue",
-                "courts_position": "Full position",
-                "jurisdiction": "United States",
-                "jurisdiction_type": "Federal Common Law",
-                "choice_of_law_sections": "Sections 1-5",
-                "theme": "International Commerce",
-                "model": "gpt-4-turbo",
-                "username": "test_user",
-                "user_email": "test@example.com",
-            }
-
-            result = writer.prepare_case_analyzer_for_court_decisions(normalized)
-
-            # Check all expected fields are present
-            # 8 direct fields: case_citation, decision_date, date, abstract, relevant_facts, pil_provisions,
-            #                  choice_of_law_issue, courts_position
-            # 1 linking field: jurisdiction
-            # 1 combined field: internal_notes (from metadata)
-            expected_field_count = 11
-            assert len(result) == expected_field_count
-            assert result["case_citation"] == "Complete Case [2024]"
-            assert result["jurisdiction"] == "United States"
-
-            # Check internal notes contains all metadata
-            notes = result["internal_notes"]
-            assert "Jurisdiction Type: Federal Common Law" in notes
-            assert result["quote"] == "Sections 1-5"
-            assert "Theme: International Commerce" in notes
-            assert "AI Model: gpt-4-turbo" in notes
-
-            # username and user_email should not be in the result
-            assert "username" not in result
-            assert "user_email" not in result
 
     def test_insert_record_maps_id_number_and_ignores_legacy_audit_fields(self):
         engine = sa.create_engine("sqlite://")
@@ -208,23 +75,6 @@ class TestCaseAnalyzerInsertion:
         assert row.ID_Number == "case-123"
         assert row.created_by is None
         assert saved.unsaved_fields == []
-
-    def test_prepare_nocodb_data_uses_api_field_titles(self):
-        writer = MainDBWriter.__new__(MainDBWriter)
-
-        result = prepare_nocodb_data(
-            writer,
-            {
-                "case_citation": "Example",
-                "courts_position": "Position",
-                "jurisdiction": "GTM",
-            },
-        )
-
-        assert result == {
-            "Case Citation": "Example",
-            "Court's Position": "Position",
-        }
 
 
 @pytest.mark.parametrize("build_payload", [_new_format, _old_format])
@@ -280,11 +130,9 @@ class TestCaseCitation:
 
     def test_sparse_submission_keeps_corrected_citation(self):
         submitted = {"case_citation": "Corrected"}
-        normalized, legacy = normalize_for_approval(
-            {"case_citation": "Extracted", "submitted_data": submitted, "payload": submitted}
-        )
-        assert not legacy
-        assert normalized["case_citation"] == "Corrected"
+        item = {"case_citation": "Extracted", "submitted_data": submitted, "payload": submitted}
+
+        assert propose_court_decision(item).values == {"Case Citation": "Corrected"}
 
     @pytest.mark.parametrize(("country", "expected"), [("India", "Held.\n\nObiter Dicta: Aside."), ("France", "Held.")])
     def test_legacy_position_uses_same_opinion_rules(self, country: str, expected: str):
@@ -303,9 +151,9 @@ class TestCaseCitation:
         ],
     )
     def test_submitted_citation_wins(self, payload: dict[str, Any], expected: str):
-        normalized = normalize_case_analyzer_payload(payload, {"id": 1, "case_citation": "Extracted"})
+        item = {"id": 1, "case_citation": "Extracted", "payload": payload}
 
-        assert normalized["case_citation"] == expected
+        assert propose_court_decision(item).values["Case Citation"] == expected
 
 
 def _step(**result: Any) -> dict[str, Any]:
@@ -340,10 +188,48 @@ def _step_results(**overrides: Any) -> dict[str, Any]:
     }
 
 
+def _proposal(payload: dict[str, Any], **item: Any) -> ProposedCourtDecision:
+    return propose_court_decision({"id": 1, "model": "gpt-test", "payload": payload, **item})
+
+
 def _approved_data_for(payload: dict[str, Any]) -> dict[str, Any]:
-    writer = MainDBWriter.__new__(MainDBWriter)
-    normalized, _ = normalize_for_approval({"id": 1, "model": "gpt-test", "payload": payload})
-    return writer.prepare_case_analyzer_for_court_decisions(normalized)
+    return _proposal(payload).fields
+
+
+def test_every_submitted_field_is_published() -> None:
+    """The keys are those the analyzer form sends, in `buildCaseAnalyzerPayload`."""
+    submitted = {
+        "case_citation": "Citation",
+        "decision_date": "2015-04-27",
+        "jurisdiction": "Australia",
+        "choice_of_law_sections": "Sections.",
+        "themes": "Themes",
+        "abstract": "Abstract.",
+        "relevant_facts": "Facts.",
+        "legal_provisions": "Art. 3",
+        "choice_of_law_issue": "Issue?",
+        "courts_position": "Position.",
+        "obiter_dicta": "Aside.",
+        "dissenting_opinions": "Dissent.",
+        "draft_id": 1,
+        "raw_data": json.dumps({"jurisdiction": {"legal_system_type": "Common-law jurisdiction"}, "editedFields": {}}),
+    }
+
+    assert _proposal(submitted, submitted_data=submitted).fields == {
+        "Case Citation": "Citation",
+        "Date of Judgment": "2015-04-27",
+        "Date": "27.04.2015",
+        "Abstract": "Abstract.",
+        "Relevant Facts": "Facts.",
+        "PIL Provisions": "Art. 3",
+        "Choice of Law Issue": "Issue?",
+        "Court's Position": "Position.",
+        "Court's Position (Obiter Dicta)": "Aside.",
+        "Court's Position (Dissenting Opinions)": "Dissent.",
+        "Quote": "Sections.",
+        "Internal Notes": "Jurisdiction Type: Common-law jurisdiction\nTheme: Themes\nAI Model: gpt-test",
+        "Jurisdictions": "Australia",
+    }
 
 
 class TestUnsubmittedAnalysis:
@@ -351,33 +237,33 @@ class TestUnsubmittedAnalysis:
 
     def test_every_step_is_published_as_text(self):
         assert _approved_data_for(_step_results()) == {
-            "case_citation": "[2015] NSWSC 468",
-            "abstract": "Abstract.",
-            "relevant_facts": "Facts.",
-            "pil_provisions": "Art. 3, Art. 4",
-            "choice_of_law_issue": "Issue?",
-            "courts_position": "Position.",
-            "obiter_dicta": "Aside.",
-            "dissenting_opinions": "Dissent.",
-            "quote": "First passage.\n\nSecond passage.",
-            "jurisdiction": "Australia",
-            "internal_notes": (
+            "Case Citation": "[2015] NSWSC 468",
+            "Abstract": "Abstract.",
+            "Relevant Facts": "Facts.",
+            "PIL Provisions": "Art. 3, Art. 4",
+            "Choice of Law Issue": "Issue?",
+            "Court's Position": "Position.",
+            "Court's Position (Obiter Dicta)": "Aside.",
+            "Court's Position (Dissenting Opinions)": "Dissent.",
+            "Quote": "First passage.\n\nSecond passage.",
+            "Internal Notes": (
                 "Jurisdiction Type: Common-law jurisdiction\nTheme: Party autonomy, Tacit choice\nAI Model: gpt-test"
             ),
+            "Jurisdictions": "Australia",
         }
 
     def test_indian_decisions_keep_obiter_dicta(self):
         india = {"legal_system_type": "Indian jurisdiction", "precise_jurisdiction": "India"}
 
-        assert _approved_data_for(_step_results(jurisdiction=india))["obiter_dicta"] == "Aside."
+        assert _approved_data_for(_step_results(jurisdiction=india))["Court's Position (Obiter Dicta)"] == "Aside."
 
     def test_civil_law_decisions_have_no_opinions(self):
         france = {"legal_system_type": "Civil-law jurisdiction", "precise_jurisdiction": "France"}
 
         data = _approved_data_for(_step_results(jurisdiction=france))
 
-        assert data["courts_position"] == "Position."
-        assert not {"obiter_dicta", "dissenting_opinions"} & data.keys()
+        assert data["Court's Position"] == "Position."
+        assert not [title for title in data if title.startswith("Court's Position (")]
 
     def test_placeholders_are_not_published(self):
         payload = _step_results(
@@ -388,14 +274,14 @@ class TestUnsubmittedAnalysis:
 
         data = _approved_data_for(payload)
 
-        assert "case_citation" not in data
-        assert "pil_provisions" not in data
-        assert "Theme" not in data["internal_notes"]
+        assert "Case Citation" not in data
+        assert "PIL Provisions" not in data
+        assert "Theme" not in data["Internal Notes"]
 
     def test_an_incomplete_analysis_is_published_as_text(self):
         payload = {"relevant_facts": _step(relevant_facts="Facts.")}
 
-        assert _approved_data_for(payload) == {"relevant_facts": "Facts.", "internal_notes": "AI Model: gpt-test"}
+        assert _approved_data_for(payload) == {"Relevant Facts": "Facts.", "Internal Notes": "AI Model: gpt-test"}
 
     @pytest.mark.parametrize(
         ("payload", "field"),
@@ -418,7 +304,7 @@ class TestUnsubmittedAnalysis:
         ],
     )
     def test_listed_themes_are_published_as_text(self, payload: dict[str, Any]):
-        assert "Theme: Party autonomy, Tacit choice\n" in _approved_data_for(payload)["internal_notes"]
+        assert "Theme: Party autonomy, Tacit choice\n" in _approved_data_for(payload)["Internal Notes"]
 
 
 class TestClearedFields:
@@ -435,15 +321,102 @@ class TestClearedFields:
         raw_data = json.dumps({**self.ANALYSIS, "editedFields": {"themes": "", "choiceOfLawSections": ""}})
 
         assert _approved_data_for(_new_format(raw_data=raw_data)) == {
-            "abstract": "Abstract",
-            "internal_notes": "AI Model: gpt-test",
+            "Abstract": "Abstract",
+            "Internal Notes": "AI Model: gpt-test",
         }
 
     def test_older_submissions_keep_every_section_and_theme(self):
         data = _approved_data_for(_new_format(raw_data=json.dumps(self.ANALYSIS)))
 
-        assert data["quote"] == "First passage.\n\nSecond passage."
-        assert "Theme: Party autonomy, Tacit choice\n" in data["internal_notes"]
+        assert data["Quote"] == "First passage.\n\nSecond passage."
+        assert "Theme: Party autonomy, Tacit choice\n" in data["Internal Notes"]
+
+
+class TestOlderPayloads:
+    """Older payloads keep edits apart, nested in `data` or not; the edited text is what gets published."""
+
+    FIELDS: ClassVar = {
+        "abstract": "Draft.",
+        "abstract_edited": "Edited.",
+        "precise_jurisdiction": "Austria",
+        "precise_jurisdiction_edited": "India",
+        "jurisdiction": "Common law",
+        "col_section": ["Draft section", "Final section", " "],
+        "classification_edited": ["Tacit choice"],
+        "obiter_dicta": "Aside.",
+    }
+
+    @pytest.mark.parametrize("payload", [FIELDS, {"data": FIELDS}, {"data": json.dumps(FIELDS)}])
+    def test_edited_text_is_published(self, payload: dict[str, Any]) -> None:
+        assert _approved_data_for(payload) == {
+            "Abstract": "Edited.",
+            "Court's Position (Obiter Dicta)": "Aside.",
+            "Quote": "Final section",
+            "Internal Notes": "Jurisdiction Type: Common law\nTheme: Tacit choice\nAI Model: gpt-test",
+            "Jurisdictions": "India",
+        }
+
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_fields_named_as_in_a_submission_are_published_too(self, nested: bool) -> None:
+        fields = {
+            "abstract": "Draft.",
+            "abstract_edited": "Edited.",
+            "legal_provisions": "Art. 3",
+            "themes": ["Party autonomy", "Tacit choice"],
+            "choice_of_law_sections": ["First passage.", "Second passage."],
+            "jurisdiction": "Switzerland",
+        }
+
+        assert _approved_data_for({"data": fields} if nested else fields) == {
+            "Abstract": "Edited.",
+            "PIL Provisions": "Art. 3",
+            "Quote": "First passage.\n\nSecond passage.",
+            "Internal Notes": "Theme: Party autonomy, Tacit choice\nAI Model: gpt-test",
+            "Jurisdictions": "Switzerland",
+        }
+
+    @pytest.mark.parametrize("family", ["Common law", "Civil-law jurisdiction", "Mixed", "Unknown", "No court decision"])
+    def test_a_law_family_is_not_taken_for_a_country(self, family: str) -> None:
+        assert _proposal({"abstract_edited": "Edited.", "jurisdiction": family}).jurisdiction is None
+
+    @pytest.mark.parametrize("blank", [None, "", " ", []])
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_a_blank_edit_does_not_hide_the_original(self, blank: Any, nested: bool) -> None:
+        fields = {"abstract": "Draft.", "abstract_edited": blank}
+
+        assert _approved_data_for({"data": fields} if nested else fields)["Abstract"] == "Draft."
+
+    @pytest.mark.parametrize("payload", [{}, {"data": "{"}, {"file_name": "a.pdf"}, _new_format(raw_data="{", abstract=" ")])
+    def test_nothing_readable_proposes_no_text(self, payload: dict[str, Any]) -> None:
+        assert _approved_data_for(payload) == {"Internal Notes": "AI Model: gpt-test"}
+
+
+class TestSearchText:
+    """An analysis is looked up by its bare case number, which the stored record is most likely to have too."""
+
+    CITATION = "Bundesgericht, BGE 140 III 473, 28.10.2014"
+
+    def _submitted(self, citation: str, identifier: Any) -> dict[str, Any]:
+        results = {"case_citation": {"case_citation": citation, "identifier": identifier}}
+        return _new_format(case_citation=citation, raw_data=json.dumps({"analysisResults": results}))
+
+    def test_prefers_the_extracted_number(self) -> None:
+        assert _proposal(self._submitted(self.CITATION, "BGE 140 III 473")).search_text == "BGE 140 III 473"
+
+    def test_reads_the_number_of_an_unsubmitted_analysis(self) -> None:
+        payload = {"case_citation": _step(case_citation=self.CITATION, identifier="BGE 140 III 473")}
+
+        assert _proposal(payload).search_text == "BGE 140 III 473"
+
+    def test_uses_the_citation_when_the_author_replaced_the_number(self) -> None:
+        assert _proposal(self._submitted("BGE 141 III 1", "BGE 140 III 473")).search_text == "BGE 141 III 1"
+
+    @pytest.mark.parametrize("identifier", [None, "", "NA", ["1"]])
+    def test_uses_the_citation_without_a_number(self, identifier: Any) -> None:
+        assert _proposal(self._submitted("NATIONAL 1", identifier)).search_text == "NATIONAL 1"
+
+    def test_uses_the_extracted_citation_when_the_author_gave_none(self) -> None:
+        assert _proposal(_new_format(), case_citation="Extracted").search_text == "Extracted"
 
 
 @pytest.mark.parametrize("stored_url", ["https://storage.example/uploaded.pdf", None])
@@ -454,11 +427,7 @@ def test_approval_attaches_only_the_pdf_stored_with_the_draft(stored_url: str | 
     item = {"id": 7, "payload": submitted, "submitted_data": submitted, "data": {"pdf_url": stored_url}}
 
     with patch("app.services.suggestion_approval.download_blob_with_managed_identity", return_value=b"%PDF") as download:
-        approve_case_analyzer(MagicMock(item=item), MainDBWriter.__new__(MainDBWriter), nocodb)
+        approve_case_analyzer(MagicMock(item=item), nocodb)
 
     assert [call.args[0] for call in download.call_args_list] == ([stored_url] if stored_url else [])
     assert nocodb.upload_file.call_count == len(download.call_args_list)
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

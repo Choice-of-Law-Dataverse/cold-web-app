@@ -2822,6 +2822,10 @@ export interface components {
       source?: string | null;
       moderationStatus?: string | null;
       caseCitation?: string | null;
+      /** @description Jurisdiction a case analysis would publish. Null for other categories. */
+      jurisdiction?: string | null;
+      /** @description Decision date a case analysis would publish. Null for other categories. */
+      decisionDate?: string | null;
       tokenSub?: string | null;
       username?: string | null;
       userEmail?: string | null;
@@ -3341,6 +3345,12 @@ export interface components {
         components["schemas"]["PendingCourtDecisionUpdate"] | null;
       /** @description Name of the PDF a case analysis was made from, or null when it has none. */
       submittedPdfName?: string | null;
+      /** @description Everything a case analysis would publish, as the preview lists it. Null for other categories, and when `unpublishable_reason` says why it cannot be published. */
+      proposedFields?: components["schemas"]["NewCourtDecisionField"][] | null;
+      /** @description Why a case analysis cannot be published as it is stored, or null when it can. */
+      unpublishableReason?: string | null;
+      /** @description Text that finds the analyzed decision among the existing ones, such as its case number. */
+      searchText?: string | null;
       createdAt?: string | null;
       caseCitation?: string | null;
       payload?: {

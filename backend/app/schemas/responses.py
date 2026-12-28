@@ -6,7 +6,7 @@ from pydantic.alias_generators import to_camel
 
 from app.schemas.requests import FTSFilterOption
 from app.schemas.search_result import AnySearchResult
-from app.schemas.suggestions import PendingCourtDecisionUpdate
+from app.schemas.suggestions import NewCourtDecisionField, PendingCourtDecisionUpdate
 
 
 class FullTextSearchResponse(BaseModel):
@@ -47,6 +47,10 @@ class PendingSuggestionItem(BaseModel):
     source: str | None = None
     moderation_status: str | None = None
     case_citation: str | None = None
+    jurisdiction: str | None = Field(None, description="Jurisdiction a case analysis would publish. Null for other categories.")
+    decision_date: str | None = Field(
+        None, description="Decision date a case analysis would publish. Null for other categories."
+    )
     token_sub: str | None = None
     username: str | None = None
     user_email: str | None = None
@@ -63,6 +67,17 @@ class SuggestionDetailItem(BaseModel):
     pending_court_decision: PendingCourtDecisionUpdate | None = None
     submitted_pdf_name: str | None = Field(
         None, description="Name of the PDF a case analysis was made from, or null when it has none."
+    )
+    proposed_fields: list[NewCourtDecisionField] | None = Field(
+        None,
+        description="Everything a case analysis would publish, as the preview lists it. "
+        "Null for other categories, and when `unpublishable_reason` says why it cannot be published.",
+    )
+    unpublishable_reason: str | None = Field(
+        None, description="Why a case analysis cannot be published as it is stored, or null when it can."
+    )
+    search_text: str | None = Field(
+        None, description="Text that finds the analyzed decision among the existing ones, such as its case number."
     )
     created_at: datetime | None = None
     case_citation: str | None = None

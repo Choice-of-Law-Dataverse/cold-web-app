@@ -41,7 +41,7 @@ from app.services.moderation import (
 )
 from app.services.moderation_writer import MainDBWriter, SavedRecord
 from app.services.nocodb import WriteOutcomeUnknownError
-from app.services.suggestion_approval import AnalysisChangedError, FieldSelection
+from app.services.proposed_court_decision import AnalysisChangedError, FieldSelection
 from app.services.suggestions import (
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
@@ -165,20 +165,19 @@ class TestCaseAnalyzerDecisions:
         assert row["moderation_status"] == "approved"
         assert row["data"]["moderation_note"] == f"{CASE_ANALYZER_APPROVAL_NOTE}; could not confirm: Jurisdictions"
 
-    def test_legacy_payload_is_normalized_inside_the_decision(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+    def test_legacy_payload_is_published(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
-        _insert_analysis(
-            engine,
-            table,
-            submitted_data=None,
-            data={"abstract": "Legacy abstract.", "precise_jurisdiction": "Switzerland"},
-        )
+        legacy = {"abstract": "Draft.", "abstract_edited": "Edited.", "precise_jurisdiction": "Switzerland"}
+        _insert_analysis(engine, table, submitted_data=None, data=legacy)
+        nocodb = FakeNocoDB()
 
-        _moderation(CaseAnalysisStore(table), FakeNocoDB()).approve(CASE_ANALYZER, 1, MODERATOR)
+        _moderation(CaseAnalysisStore(table), nocodb).approve(CASE_ANALYZER, 1, MODERATOR)
 
+        assert nocodb.created == [{"Abstract": "Edited."}]
+        assert len(nocodb.links) == 1
         row = _row(engine, table)
         assert row["moderation_status"] == "approved"
-        assert row["data"]["normalized"]["abstract"] == "Legacy abstract."
+        assert legacy.items() <= row["data"].items()
 
     def test_failed_approval_leaves_suggestion_pending(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
@@ -187,9 +186,7 @@ class TestCaseAnalyzerDecisions:
         with pytest.raises(RuntimeError, match="NocoDB unavailable"):
             _moderation(CaseAnalysisStore(table), FakeNocoDB(fail_create=True)).approve(CASE_ANALYZER, 1, MODERATOR)
 
-        row = _row(engine, table)
-        assert row["moderation_status"] == "pending"
-        assert "normalized" not in row["data"]
+        assert _row(engine, table)["moderation_status"] == "pending"
 
     def test_second_decision_is_refused(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
