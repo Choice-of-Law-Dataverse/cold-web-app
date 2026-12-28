@@ -1,4 +1,4 @@
-import { AUTH0_ROLES_CLAIM, MODERATOR_ROLES } from "@/config/auth";
+import { isModerator } from "@/config/auth";
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const session = useUser();
@@ -10,17 +10,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     );
   }
 
-  const roles: unknown = session.value[AUTH0_ROLES_CLAIM];
-
-  const hasRequiredRole =
-    Array.isArray(roles) &&
-    roles.some(
-      (role) =>
-        typeof role === "string" &&
-        MODERATOR_ROLES.some((allowed) => allowed === role.toLowerCase()),
-    );
-
-  if (!hasRequiredRole) {
+  if (!isModerator(session.value)) {
     throw createError({
       statusCode: 403,
       statusMessage: "Access Denied",
