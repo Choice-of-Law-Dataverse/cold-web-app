@@ -111,3 +111,17 @@ but the per-theme tables need reports from the current harness.
 | relevant_facts, col_issue, courts_position, abstract | Jev's probability that the answer agrees with the curated text |
 
 Obiter dicta and dissenting opinions have no curated values and are not scored.
+
+# Search eval
+
+Compares the search index of this checkout with the live API, on published records only:
+
+```bash
+uv run python -m evals.search --split dev --show-misses
+```
+
+Most cases look for one known record by its title, a misspelled title, its citation, its parties or its
+author; the others are topics with a rule for what counts as relevant. Tune on `dev`, and run
+`--split test` once, to confirm a change you already decided on. Records and live answers are cached in
+`backend/analyzer-eval/search/`; pass `--refresh` after the published data or the deployed search
+changes.
