@@ -16,7 +16,7 @@ from app.case_analyzer import (
     extract_text_from_pdf,
 )
 from app.case_analyzer.resume import jurisdiction_from_analyzer_data, load_cached_results
-from app.case_analyzer.steps import AnalysisStep, persisted_key
+from app.case_analyzer.steps import NON_ABORTING_STEPS, AnalysisStep, persisted_key
 from app.case_analyzer.utils.pdf_handler import is_pdf
 from app.schemas.case_analyzer import (
     PDF_DATA_URL_PREFIX,
@@ -355,84 +355,44 @@ async def analyze_document(
                         jurisdiction_override=jurisdiction_override,
                         file_name=file_name if isinstance(file_name, str) else None,
                     )
-                    generator_exhausted = False
-                    analysis_completed = False
-
-                    while not generator_exhausted:
-                        # Create task for getting next item from generator
+                    while True:
                         next_task = asyncio.create_task(async_gen.__anext__())
-
-                        # Wait for task with periodic heartbeats
-                        while True:
-                            done, _ = await asyncio.wait(
-                                {next_task},
-                                timeout=HEARTBEAT_INTERVAL_SECONDS,
-                            )
-
-                            if done:
-                                # Task completed - get result (may raise StopAsyncIteration)
-                                try:
-                                    result = next_task.result()
-                                except StopAsyncIteration:
-                                    # Generator exhausted - exit outer loop
-                                    next_task = None
-                                    generator_exhausted = True
-                                    break
-
-                                next_task = None
-                                step_name = result.get("step")
-
-                                if step_name == AnalysisStep.ANALYSIS_COMPLETE:
-                                    analysis_completed = True
-
-                                if result.get("status") == "completed" and result.get("data"):
-                                    if step_name:
-                                        persist_key = persisted_key(step_name)
-                                        try:
-                                            step_payload = result.get("data")
-                                            if step_payload and isinstance(step_payload, dict):
-                                                with logfire.span(
-                                                    "persist_case_analyzer_step",
-                                                    step=persist_key,
-                                                    draft_id=draft_id,
-                                                ):
-                                                    store.save_step(draft_id, persist_key, step_payload)
-                                        except AnalysisSubmittedError:
-                                            await async_gen.aclose()
-                                            raise
-                                        except Exception as e:
-                                            logger.exception("Failed to update step %s in database: %s", step_name, str(e))
-
-                                event_data = json.dumps(result)
-                                yield f"data: {event_data}\n\n"
-                                break  # Exit inner loop, get next item
-                            else:
-                                # Timeout - send heartbeat to keep connection alive
+                        while not next_task.done():
+                            done, _ = await asyncio.wait({next_task}, timeout=HEARTBEAT_INTERVAL_SECONDS)
+                            if not done:
                                 yield 'data: {"step": "heartbeat", "status": "in_progress"}\n\n'
 
-                    if analysis_completed:
                         try:
+                            result = next_task.result()
+                        except StopAsyncIteration:
+                            raise RuntimeError("Analysis ended without a final event") from None
+                        next_task = None
+                        step_name = result.get("step")
+
+                        if step_name == AnalysisStep.ANALYSIS_COMPLETE:
+                            await async_gen.aclose()
                             with logfire.span("finalize_case_analyzer_draft", draft_id=draft_id):
                                 store.complete(draft_id)
-                        except AnalysisSubmittedError:
-                            raise
-                        except Exception as e:
-                            logger.exception("Failed to mark draft as completed: %s", str(e))
+                            yield f"data: {json.dumps({**result, 'data': {'done': True}})}\n\n"
+                            return
 
-                        done_payload = {
-                            "step": AnalysisStep.ANALYSIS_COMPLETE,
-                            "status": "completed",
-                            "data": {"done": True},
-                        }
-                        yield f"data: {json.dumps(done_payload)}\n\n"
-                    else:
-                        try:
-                            with logfire.span("fail_case_analyzer_draft", draft_id=draft_id):
-                                store.fail(draft_id)
-                        except AnalysisSubmittedError:
-                            raise
-                        except Exception as e:
-                            logger.exception("Failed to mark draft as failed: %s", str(e))
+                        if result.get("status") == "error" and step_name not in NON_ABORTING_STEPS:
+                            await async_gen.aclose()
+                            store.fail(draft_id)
+                            yield f"data: {json.dumps(result)}\n\n"
+                            return
+
+                        step_payload = result.get("data")
+                        if step_name and result.get("status") == "completed" and isinstance(step_payload, dict):
+                            persist_key = persisted_key(step_name)
+                            try:
+                                with logfire.span("persist_case_analyzer_step", step=persist_key, draft_id=draft_id):
+                                    store.save_step(draft_id, persist_key, step_payload)
+                            except Exception:
+                                await async_gen.aclose()
+                                raise
+
+                        yield f"data: {json.dumps(result)}\n\n"
 
                 except asyncio.CancelledError:
                     # Client disconnected - clean up gracefully

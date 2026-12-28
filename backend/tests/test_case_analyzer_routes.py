@@ -1,6 +1,7 @@
 """Focused route tests for case-analyzer authorization and upload limits."""
 
 import base64
+import json
 from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -395,7 +396,7 @@ async def test_an_analysis_that_cannot_be_recorded_does_not_run(error: Exception
 
 
 async def _finished_analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
-    yield {"step": "analysis_complete", "status": "completed", "data": {"done": True}}
+    yield {"step": "analysis_complete", "status": "completed"}
 
 
 async def _analysis_with_failed_step(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
@@ -416,5 +417,70 @@ async def test_an_author_learns_that_the_draft_was_submitted_before_its_run_ende
 
     body = await _analyze_stored_draft(store, analysis)
 
-    assert "already submitted" in body
-    assert ANALYSIS_FAILED_MESSAGE not in body
+    events = _events(body)
+    assert [event["step"] for event in events] == ["initializing", "error"]
+    assert "already submitted" in events[-1]["error"]
+
+
+def _events(body: str) -> list[dict[str, Any]]:
+    return [json.loads(line.removeprefix("data: ")) for line in body.splitlines() if line.startswith("data: ")]
+
+
+@pytest.mark.asyncio
+async def test_completion_is_sent_once_after_the_draft_is_saved() -> None:
+    store = MagicMock()
+    events = _events(await _analyze_stored_draft(store, _finished_analysis))
+
+    assert [event["step"] for event in events] == ["initializing", "analysis_complete"]
+    assert events[-1]["data"] == {"done": True}
+    store.complete.assert_called_once_with(7)
+    store.save_step.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_step_is_reported_after_recording_the_failure() -> None:
+    store = MagicMock()
+    events = _events(await _analyze_stored_draft(store, _analysis_with_failed_step))
+
+    assert events[-1] == {"step": "col_extraction", "status": "error", "error": "Step failed"}
+    store.fail.assert_called_once_with(7)
+    store.complete.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_citation_error_does_not_end_the_run() -> None:
+    async def analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+        yield {"step": "case_citation", "status": "error", "error": "No citation"}
+        yield {"step": "analysis_complete", "status": "completed"}
+
+    store = MagicMock()
+    events = _events(await _analyze_stored_draft(store, analysis))
+
+    assert [event["step"] for event in events] == ["initializing", "case_citation", "analysis_complete"]
+    store.complete.assert_called_once_with(7)
+    store.fail.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["save_step", "complete"])
+async def test_a_failed_write_never_reports_unsaved_progress(failure: str) -> None:
+    async def analysis(*_args: Any, **_kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+        yield {"step": "col_extraction", "status": "completed", "data": {"col_sections": ["Text"]}}
+        yield {"step": "abstract", "status": "completed", "data": {"abstract": "Summary"}}
+        yield {"step": "analysis_complete", "status": "completed"}
+
+    store = MagicMock()
+    error = RuntimeError("connection to db-internal refused")
+    if failure == "save_step":
+        store.save_step.side_effect = [None, error]
+    else:
+        store.complete.side_effect = error
+
+    events = _events(await _analyze_stored_draft(store, analysis))
+
+    saved = ["col_extraction"] if failure == "save_step" else ["col_extraction", "abstract"]
+    assert [event["step"] for event in events] == ["initializing", *saved, "error"]
+    assert events[-1]["error"] == ANALYSIS_FAILED_MESSAGE
+    store.fail.assert_called_once()
+    if failure == "save_step":
+        store.complete.assert_not_called()
