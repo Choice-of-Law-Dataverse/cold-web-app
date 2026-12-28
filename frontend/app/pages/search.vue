@@ -16,6 +16,7 @@
       v-model:filters="filter"
       :data="{ tables: searchResults }"
       :total-matches="totalMatches"
+      :corrected-query="correctedQuery"
       :loading="loading"
       :can-load-more="hasNextPage && !isFetchingNextPage"
       :has-query="!!searchQuery"
@@ -95,6 +96,10 @@ const searchResults = computed(() => {
 const totalMatches = computed(() => {
   return searchData.value?.pages?.[0]?.totalMatches || 0;
 });
+
+const correctedQuery = computed(
+  () => searchData.value?.pages?.[0]?.correctedQuery,
+);
 
 const loading = computed(() => isLoading.value || isFetchingNextPage.value);
 const apiError = computed(() => error.value?.message || null);
