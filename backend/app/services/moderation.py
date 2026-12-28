@@ -94,10 +94,10 @@ RESERVED_PAYLOAD_FIELDS = frozenset(
     }
 )
 
-JURISDICTION_FIELDS = ("jurisdiction", "jurisdiction_link")
+JURISDICTION_PAYLOAD_KEYS = ("jurisdiction", "jurisdiction_link")
 """Submitted fields that are saved as links to jurisdictions instead of in a column."""
 
-THEME_FIELDS = ("theme", "themes")
+THEME_PAYLOAD_KEYS = ("theme", "themes")
 """Submitted fields that are saved as links to existing themes instead of in a column."""
 
 CASE_ANALYZER_APPROVAL_NOTE = "Automatically inserted into Court_Decisions table via NocoDB API"
@@ -450,13 +450,13 @@ class ModerationService:
         record = {key: value for key, value in payload.items() if key not in RESERVED_PAYLOAD_FIELDS}
         category.normalize_record(record)
         writer = self._writer_factory()
-        links = {key: record.pop(key) for key in (*JURISDICTION_FIELDS, *THEME_FIELDS) if key in record}
+        links = {key: record.pop(key) for key in (*JURISDICTION_PAYLOAD_KEYS, *THEME_PAYLOAD_KEYS) if key in record}
         inserted = writer.insert_record(target_table, record)
         unsaved = list(inserted.unsaved_fields)
         for key, value in links.items():
             if not has_value(value):
                 continue
-            link = writer.link_themes if key in THEME_FIELDS else writer.link_jurisdictions
+            link = writer.link_themes if key in THEME_PAYLOAD_KEYS else writer.link_jurisdictions
             try:
                 linked = link(target_table, inserted.record_id, value)
             except Exception as e:

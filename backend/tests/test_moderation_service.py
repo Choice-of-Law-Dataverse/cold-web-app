@@ -31,9 +31,9 @@ from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalys
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
-    JURISDICTION_FIELDS,
+    JURISDICTION_PAYLOAD_KEYS,
     RESERVED_PAYLOAD_FIELDS,
-    THEME_FIELDS,
+    THEME_PAYLOAD_KEYS,
     ModerationService,
     SuggestedEditError,
     UnknownCategoryError,
@@ -789,9 +789,9 @@ class TestUnsavedFields:
         assert category.target_table is not None
         destinations = set(MainDBWriter.COLUMN_MAPPINGS[category.target_table])
         if category.target_table in MainDBWriter.JURISDICTION_LINKS:
-            destinations.update(JURISDICTION_FIELDS)
+            destinations.update(JURISDICTION_PAYLOAD_KEYS)
         if category.target_table in MainDBWriter.THEME_LINKS:
-            destinations.update(THEME_FIELDS)
+            destinations.update(THEME_PAYLOAD_KEYS)
 
         without_destination = schema.model_fields.keys() - destinations - RESERVED_PAYLOAD_FIELDS
 
