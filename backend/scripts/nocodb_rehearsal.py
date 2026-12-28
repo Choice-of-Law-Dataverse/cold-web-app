@@ -258,7 +258,7 @@ def direct_write_smoke(engine: Engine, database_url: str, schema: str) -> dict[s
     writer = MainDBWriter(engine)
     record_id: int | None = None
     try:
-        record_id = writer.insert_record("Court_Decisions", {"case_citation": marker})
+        record_id = writer.insert_record("Court_Decisions", {"case_citation": marker}).record_id
         writer.link_jurisdictions("Court_Decisions", record_id, jurisdiction_code)
         with engine.connect() as connection:
             schema_name = quote(connection, schema)

@@ -22,11 +22,10 @@ from app.services.court_decision_update import (
     current_cold_id,
     find_same_date_decisions,
 )
-from app.services.moderation_writer import MainDBWriter
+from app.services.moderation_writer import MainDBWriter, SavedRecord, has_value
 from app.services.nocodb import NocoDBService
 from app.services.suggestion_approval import (
     JURISDICTIONS_FIELD,
-    CreatedCourtDecision,
     FieldSelection,
     NewCourtDecision,
     approve_case_analyzer,
@@ -95,6 +94,9 @@ RESERVED_PAYLOAD_FIELDS = frozenset(
     }
 )
 
+JURISDICTION_FIELDS = ("jurisdiction", "jurisdiction_link")
+"""Submitted fields that are saved as links to jurisdictions instead of in a column."""
+
 CASE_ANALYZER_APPROVAL_NOTE = "Automatically inserted into Court_Decisions table via NocoDB API"
 
 NOTHING_WRITTEN_ERRORS = (
@@ -143,6 +145,11 @@ class SubmittedPdf:
 
     name: str
     content: bytes
+
+
+def field_label(field: str) -> str:
+    """Return a submitted field's name as the moderation page shows it."""
+    return field.replace("_", " ").title()
 
 
 def category_for_slug(slug: str) -> ModerationCategory:
@@ -204,8 +211,11 @@ class ModerationService:
         self._writer_factory = writer_factory
         self._nocodb_factory = nocodb_factory
 
-    def approve(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> int:
-        """Insert an undecided suggestion into CoLD, mark it approved and return the new record id.
+    def approve(self, category: ModerationCategory, suggestion_id: int, moderator: str) -> SavedRecord:
+        """Insert an undecided suggestion into CoLD and mark it approved.
+
+        Submitted fields that CoLD has no place for, and additions that are not confirmed, are reported in
+        `unsaved_fields` and noted on the suggestion.
 
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
@@ -215,18 +225,27 @@ class ModerationService:
         """
         if category.target_table is None:
             with self._analyses.lock_for_decision(suggestion_id) as analysis:
-                merged_id = approve_case_analyzer(analysis, self._writer_factory(), self._nocodb_factory()).record_id
-                analysis.record_decision("approved", moderator, note=CASE_ANALYZER_APPROVAL_NOTE, merged_id=merged_id)
-            return merged_id
+                saved = approve_case_analyzer(analysis, self._writer_factory(), self._nocodb_factory())
+                note = CASE_ANALYZER_APPROVAL_NOTE
+                if saved.unsaved_fields:
+                    note += f"; could not confirm: {', '.join(saved.unsaved_fields)}"
+                analysis.record_decision("approved", moderator, note=note, merged_id=saved.record_id)
+            return saved
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
             item = self._suggestions.get_suggestion_by_id(category.table, suggestion_id, session=session)
             if item is None:
                 raise RuntimeError(f"Locked suggestion {suggestion_id} could not be read")
-            merged_id = self._insert_into_target(category, category.target_table, item.get("payload") or {})
+            saved = self._insert_into_target(category, category.target_table, item.get("payload") or {})
             self._suggestions.mark_status(
-                category.table, suggestion_id, "approved", moderator, merged_id=merged_id, session=session
+                category.table,
+                suggestion_id,
+                "approved",
+                moderator,
+                note=f"Not saved: {', '.join(saved.unsaved_fields)}" if saved.unsaved_fields else None,
+                merged_id=saved.record_id,
+                session=session,
             )
-        return merged_id
+        return saved
 
     def _analysis(self, suggestion_id: int) -> dict[str, Any]:
         item = self._analyses.get(suggestion_id)
@@ -256,7 +275,7 @@ class ModerationService:
         normalized, _ = normalize_for_approval(item)
         return propose_court_decision(self._writer_factory(), item, normalized)
 
-    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> CreatedCourtDecision:
+    def create_court_decision(self, suggestion_id: int, selection: FieldSelection, moderator: str) -> SavedRecord:
         """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
 
         A jurisdiction or PDF whose addition is not confirmed is reported in `unsaved_fields`.
@@ -422,24 +441,30 @@ class ModerationService:
         with self._suggestions.lock_for_moderation(category.table, suggestion_id) as session:
             self._suggestions.mark_status(category.table, suggestion_id, "rejected", moderator, session=session)
 
-    def _insert_into_target(self, category: ModerationCategory, target_table: str, payload: dict[str, Any]) -> int:
+    def _insert_into_target(self, category: ModerationCategory, target_table: str, payload: dict[str, Any]) -> SavedRecord:
         if payload.get("edit_entity_id"):
             raise SuggestedEditError(str(payload["edit_entity_id"]))
         record = {key: value for key, value in payload.items() if key not in RESERVED_PAYLOAD_FIELDS}
         category.normalize_record(record)
         writer = self._writer_factory()
-        merged_id = writer.insert_record(target_table, record)
-        for key in ("jurisdiction", "jurisdiction_link"):
-            if record.get(key):
-                try:
-                    writer.link_jurisdictions(target_table, merged_id, record[key])
-                except Exception as e:
-                    logger.warning(
-                        "Failed to link jurisdiction '%s' for %s record %s: %s",
-                        record[key],
-                        target_table,
-                        merged_id,
-                        str(e),
-                        exc_info=True,
-                    )
-        return merged_id
+        jurisdictions = {key: record.pop(key) for key in JURISDICTION_FIELDS if key in record}
+        inserted = writer.insert_record(target_table, record)
+        unsaved = list(inserted.unsaved_fields)
+        for key, value in jurisdictions.items():
+            if not has_value(value):
+                continue
+            try:
+                linked = writer.link_jurisdictions(target_table, inserted.record_id, value)
+            except Exception as e:
+                linked = False
+                logger.warning(
+                    "Failed to link jurisdiction '%s' for %s record %s: %s",
+                    value,
+                    target_table,
+                    inserted.record_id,
+                    str(e),
+                    exc_info=True,
+                )
+            if not linked:
+                unsaved.append(key)
+        return SavedRecord(inserted.record_id, [field_label(key) for key in unsaved])

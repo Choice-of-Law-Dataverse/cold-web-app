@@ -389,6 +389,7 @@ async def get_suggestion_detail(
         "Mark a suggestion as approved and insert its data into the main CoLD database. "
         "For case-analyzer suggestions, this runs the full approval pipeline. "
         "For other categories, the payload is written directly to the target table. "
+        "Returns status `partial` and names the submitted fields that were not saved, if any. "
         "Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, "
         "when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; "
         "a failed approval leaves the suggestion pending. Requires editor or admin role."
@@ -403,7 +404,15 @@ def approve_suggestion(
     moderation_category = _category_or_404(category)
     moderator_email = extract_user_identity(user) or "unknown"
     with _decision_errors("approve", category, suggestion_id):
-        moderation.approve(moderation_category, suggestion_id, moderator_email)
+        saved = moderation.approve(moderation_category, suggestion_id, moderator_email)
+    if saved.unsaved_fields:
+        return StatusMessage(
+            status="partial",
+            message=(
+                f"The suggestion was approved, but these submitted fields were not saved: {', '.join(saved.unsaved_fields)}. "
+                f"Check record {saved.record_id} in NocoDB and add what is missing there."
+            ),
+        )
     return StatusMessage(status="success", message="Suggestion approved successfully")
 
 

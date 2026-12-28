@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, ClassVar
@@ -23,6 +24,21 @@ def parse_day(value: Any) -> date | None:
         return datetime.fromisoformat(text).date()
     except ValueError:
         return None
+
+
+@dataclass(frozen=True)
+class SavedRecord:
+    """A record just added to CoLD, and the submitted fields that may be missing from it."""
+
+    record_id: int
+    unsaved_fields: list[str]
+
+
+def has_value(value: Any) -> bool:
+    """Return whether a submitted value holds anything to save. `False` and 0 do."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value is not None and value != [] and value != {}
 
 
 class MainDBWriter:
@@ -126,6 +142,25 @@ class MainDBWriter:
         },
     }
 
+    JURISDICTION_LINKS: ClassVar[dict[str, dict[str, str]]] = {
+        "Court_Decisions": {
+            "link_table": "_nc_m2m_Jurisdictions_Court_Decisions",
+            "left_key": "Court_Decisions_id",
+            "right_key": "Jurisdictions_id",
+        },
+        "Domestic_Instruments": {
+            "link_table": "_nc_m2m_Jurisdictions_Domestic_Instru",
+            "left_key": "Domestic_Instruments_id",
+            "right_key": "Jurisdictions_id",
+        },
+        "Literature": {
+            "link_table": "_nc_m2m_Jurisdictions_Literature",
+            "left_key": "Literature_id",
+            "right_key": "Jurisdictions_id",
+        },
+    }
+    """Target table -> the NocoDB table that links its records to jurisdictions."""
+
     # Field labels for metadata in Internal_Notes
     CASE_ANALYZER_METADATA_LABELS: ClassVar[dict[str, str]] = {
         "jurisdiction_type": "Jurisdiction Type",
@@ -176,7 +211,8 @@ class MainDBWriter:
                 return val
         return val
 
-    def insert_record(self, table_name: str, data: dict[str, Any]) -> int:
+    def insert_record(self, table_name: str, data: dict[str, Any]) -> SavedRecord:
+        """Insert the values that have a column in `table_name` and report the submitted fields that have none."""
         # Reflect table structure lazily
         table = sa.Table(table_name, self.metadata, autoload_with=self.engine)
         valid_columns = {col.name for col in table.columns}
@@ -184,12 +220,14 @@ class MainDBWriter:
         mapping = self.COLUMN_MAPPINGS.get(table_name, {})
 
         coerced: dict[str, Any] = {}
+        unsaved: list[str] = []
         for key, value in data.items():
             if key in self.READ_ONLY_FIELDS:
                 continue
             db_key = mapping.get(key, key)
             if db_key not in valid_columns:
-                # Skip keys that don't exist on the target table
+                if has_value(value):
+                    unsaved.append(key)
                 continue
             col = table.c[db_key]
             # Treat empty string as NULL for non-text columns
@@ -219,7 +257,7 @@ class MainDBWriter:
             result = session.execute(stmt)
             new_id = result.scalar_one()
             session.commit()
-            return int(new_id)
+            return SavedRecord(int(new_id), unsaved)
 
     def prepare_case_analyzer_for_court_decisions(self, normalized: dict[str, Any]) -> dict[str, Any]:
         """
@@ -274,8 +312,8 @@ class MainDBWriter:
         return prepared
 
     # --- Jurisdictions linking helpers ---
-    def _resolve_jurisdiction_ids(self, raw_value: Any) -> list[int]:
-        """Return a list of Jurisdictions.id resolved from user input.
+    def _resolve_jurisdiction_ids(self, raw_value: Any) -> list[int | None]:
+        """Return the Jurisdictions.id of each jurisdiction in user input, or None for one that is not recognised.
         Accepts: integer id, numeric string id, ISO3 code (Alpha_3_Code), or Name; comma-separated list supported.
         """
         if raw_value is None:
@@ -290,7 +328,7 @@ class MainDBWriter:
             return []
 
         jur_table = sa.Table("Jurisdictions", self.metadata, autoload_with=self.engine)
-        found: list[int] = []
+        found: list[int | None] = []
         with self.Session() as session:
             for v in values:
                 # Try numeric id first
@@ -313,39 +351,23 @@ class MainDBWriter:
                 # Try exact name match (case-insensitive)
                 q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Name) == v.lower())
                 row = session.execute(q).scalar_one_or_none()
-                if row is not None:
-                    found.append(int(row))
-                    continue
+                found.append(int(row) if row is not None else None)
         return found
 
-    def link_jurisdictions(self, table_name: str, record_id: int, jurisdiction_value: Any) -> None:
+    def link_jurisdictions(self, table_name: str, record_id: int, jurisdiction_value: Any) -> bool:
         """Link one or more jurisdictions to a record using NocoDB m2m link tables.
         table_name: target main table (e.g., 'Court_Decisions')
         jurisdiction_value: input that can be an id, ISO3, Name, or comma-separated values.
+
+        Returns whether every jurisdiction was recognised and linked.
         """
-        link_map: dict[str, dict[str, str]] = {
-            "Court_Decisions": {
-                "link_table": "_nc_m2m_Jurisdictions_Court_Decisions",
-                "left_key": "Court_Decisions_id",
-                "right_key": "Jurisdictions_id",
-            },
-            "Domestic_Instruments": {
-                "link_table": "_nc_m2m_Jurisdictions_Domestic_Instru",
-                "left_key": "Domestic_Instruments_id",
-                "right_key": "Jurisdictions_id",
-            },
-            "Literature": {
-                "link_table": "_nc_m2m_Jurisdictions_Literature",
-                "left_key": "Literature_id",
-                "right_key": "Jurisdictions_id",
-            },
-        }
-        meta = link_map.get(table_name)
+        meta = self.JURISDICTION_LINKS.get(table_name)
         if not meta:
-            return
-        jur_ids = self._resolve_jurisdiction_ids(jurisdiction_value)
+            return False
+        resolved = self._resolve_jurisdiction_ids(jurisdiction_value)
+        jur_ids = [jid for jid in resolved if jid is not None]
         if not jur_ids:
-            return
+            return False
 
         link_table = sa.Table(meta["link_table"], self.metadata, autoload_with=self.engine)
         left_col = link_table.c[meta["left_key"]]
@@ -358,3 +380,4 @@ class MainDBWriter:
                 if exists is None:
                     session.execute(link_table.insert().values({meta["left_key"]: record_id, meta["right_key"]: jid}))
             session.commit()
+        return len(jur_ids) == len(resolved)
