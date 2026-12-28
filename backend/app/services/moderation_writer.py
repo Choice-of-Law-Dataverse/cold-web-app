@@ -1,28 +1,38 @@
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import config
 from app.services.db_manager import db_manager
 
-PUBLISHED_DATE_FORMAT = "%d.%m.%Y"
+
+@dataclass(frozen=True)
+class SavedRecord:
+    """A record just added to CoLD, and the submitted fields that may be missing from it."""
+
+    record_id: int
+    unsaved_fields: list[str]
 
 
-def parse_day(value: Any) -> date | None:
-    """Return the day a date in the published or ISO format names, or None when it is not a full day."""
-    text = str(value or "").strip()
-    try:
-        return date.strptime(text, PUBLISHED_DATE_FORMAT)
-    except ValueError:
-        pass
-    try:
-        return datetime.fromisoformat(text).date()
-    except ValueError:
-        return None
+def has_value(value: Any) -> bool:
+    """Return whether a submitted value holds anything to save. `False` and 0 do."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value is not None and value != [] and value != {}
+
+
+def submitted_names(submitted: Any) -> list[str]:
+    """Return the names in a submitted list or comma-separated text, without blanks."""
+    if not has_value(submitted):
+        return []
+    names = submitted if isinstance(submitted, (list, tuple)) else str(submitted).split(",")
+    return [name for name in (str(name).strip() for name in names) if name]
 
 
 class MainDBWriter:
@@ -110,28 +120,40 @@ class MainDBWriter:
             "url": "Url",
             "publication_date": "Date",
         },
-        # Case Analyzer (maps normalized fields to Court_Decisions columns)
-        # Note: Some fields are combined into Internal_Notes via prepare_case_analyzer_for_court_decisions()
-        "Case_Analyzer": {
-            "case_citation": "Case_Citation",
-            "date": "Date_of_Judgment",
-            "abstract": "Abstract",
-            "relevant_facts": "Relevant_Facts",
-            "pil_provisions": "PIL_Provisions",
-            "choice_of_law_issue": "Choice_of_Law_Issue",
-            "courts_position": "Court_s_Position",
-            "choice_of_law_sections": "Quote",
-            "internal_notes": "Internal_Notes",
-            # jurisdiction is used for linking, not direct column mapping
-        },
     }
 
-    # Field labels for metadata in Internal_Notes
-    CASE_ANALYZER_METADATA_LABELS: ClassVar[dict[str, str]] = {
-        "jurisdiction_type": "Jurisdiction Type",
-        "theme": "Theme",
-        "model": "AI Model",
+    JURISDICTION_LINKS: ClassVar[dict[str, dict[str, str]]] = {
+        "Court_Decisions": {
+            "link_table": "_nc_m2m_Jurisdictions_Court_Decisions",
+            "left_key": "Court_Decisions_id",
+            "right_key": "Jurisdictions_id",
+        },
+        "Domestic_Instruments": {
+            "link_table": "_nc_m2m_Jurisdictions_Domestic_Instru",
+            "left_key": "Domestic_Instruments_id",
+            "right_key": "Jurisdictions_id",
+        },
+        "Literature": {
+            "link_table": "_nc_m2m_Jurisdictions_Literature",
+            "left_key": "Literature_id",
+            "right_key": "Jurisdictions_id",
+        },
     }
+    """Target table -> the NocoDB table that links its records to jurisdictions."""
+
+    THEME_LINKS: ClassVar[dict[str, dict[str, str]]] = {
+        "Domestic_Instruments": {
+            "link_table": "_nc_m2m_Domestic_Instru_Themes",
+            "left_key": "Domestic_Instruments_id",
+            "right_key": "Themes_id",
+        },
+        "Literature": {
+            "link_table": "_nc_m2m_Themes_Literature",
+            "left_key": "Literature_id",
+            "right_key": "Themes_id",
+        },
+    }
+    """Target table -> the NocoDB table that links its records to themes."""
 
     @staticmethod
     def _parse_date(val: Any) -> Any:
@@ -176,7 +198,8 @@ class MainDBWriter:
                 return val
         return val
 
-    def insert_record(self, table_name: str, data: dict[str, Any]) -> int:
+    def insert_record(self, table_name: str, data: dict[str, Any]) -> SavedRecord:
+        """Insert the values that have a column in `table_name` and report the submitted fields that have none."""
         # Reflect table structure lazily
         table = sa.Table(table_name, self.metadata, autoload_with=self.engine)
         valid_columns = {col.name for col in table.columns}
@@ -184,12 +207,14 @@ class MainDBWriter:
         mapping = self.COLUMN_MAPPINGS.get(table_name, {})
 
         coerced: dict[str, Any] = {}
+        unsaved: list[str] = []
         for key, value in data.items():
             if key in self.READ_ONLY_FIELDS:
                 continue
             db_key = mapping.get(key, key)
             if db_key not in valid_columns:
-                # Skip keys that don't exist on the target table
+                if has_value(value):
+                    unsaved.append(key)
                 continue
             col = table.c[db_key]
             # Treat empty string as NULL for non-text columns
@@ -219,142 +244,68 @@ class MainDBWriter:
             result = session.execute(stmt)
             new_id = result.scalar_one()
             session.commit()
-            return int(new_id)
+            return SavedRecord(int(new_id), unsaved)
 
-    def prepare_case_analyzer_for_court_decisions(self, normalized: dict[str, Any]) -> dict[str, Any]:
+    def _find_jurisdiction_id(self, session: Session, value: str) -> int | None:
+        """Return the id of the jurisdiction whose id, ISO3 code or name is `value`, in that order."""
+        jurisdictions = sa.Table("Jurisdictions", self.metadata, autoload_with=self.engine)
+        matches = [
+            sa.func.lower(jurisdictions.c.Alpha_3_Code) == value.lower(),
+            sa.func.lower(jurisdictions.c.Name) == value.lower(),
+        ]
+        try:
+            matches.insert(0, jurisdictions.c.id == int(value))
+        except ValueError:
+            pass
+        for match in matches:
+            found = session.execute(sa.select(jurisdictions.c.id).where(match)).scalar_one_or_none()
+            if found is not None:
+                return int(found)
+        return None
+
+    def _find_theme_id(self, session: Session, value: str) -> int | None:
+        """Return the id of the theme named `value`, ignoring case."""
+        themes = sa.Table("Themes", self.metadata, autoload_with=self.engine)
+        query = sa.select(themes.c.id).where(sa.func.lower(themes.c.Theme) == value.lower())
+        return session.execute(query).scalar_one_or_none()
+
+    def _link(
+        self, link: dict[str, str] | None, record_id: int, submitted: Any, find_id: Callable[[Session, str], int | None]
+    ) -> list[str]:
+        """Link a record to each submitted name that `find_id` knows, and return the names it does not know.
+
+        `submitted` is a list or comma-separated text. Text is tried as one name before it is split, because
+        names such as "Moldova, Republic of" have commas.
         """
-        Transform normalized case_analyzer data into Court_Decisions-compatible format.
-        Combines multiple metadata fields into Internal_Notes.
-
-        The decision date is the date of judgment, a column that takes only full days. It also
-        fills the general date, in the published format that search sorts by. Anything less than
-        a full day, such as a year, fills only the general date.
-        """
-        prepared: dict[str, Any] = {}
-
-        # Direct mappings
-        if normalized.get("case_citation"):
-            prepared["case_citation"] = normalized["case_citation"]
-        if normalized.get("date"):
-            day = parse_day(normalized["date"])
-            if day is None:
-                prepared["date"] = normalized["date"]
-            else:
-                prepared["decision_date"] = day.isoformat()
-                prepared["date"] = day.strftime(PUBLISHED_DATE_FORMAT)
-        if normalized.get("abstract"):
-            prepared["abstract"] = normalized["abstract"]
-        if normalized.get("relevant_facts"):
-            prepared["relevant_facts"] = normalized["relevant_facts"]
-        if normalized.get("pil_provisions"):
-            prepared["pil_provisions"] = normalized["pil_provisions"]
-        if normalized.get("choice_of_law_issue"):
-            prepared["choice_of_law_issue"] = normalized["choice_of_law_issue"]
-        if normalized.get("courts_position"):
-            prepared["courts_position"] = normalized["courts_position"]
-        for opinion in ("obiter_dicta", "dissenting_opinions"):
-            text = str(normalized.get(opinion) or "").strip()
-            if text:
-                prepared[opinion] = text
-        if normalized.get("choice_of_law_sections"):
-            prepared["quote"] = normalized["choice_of_law_sections"]
-
-        # Store jurisdiction for linking (not a direct column)
-        if normalized.get("jurisdiction"):
-            prepared["jurisdiction"] = normalized["jurisdiction"]
-
-        # Combine metadata fields into Internal_Notes
-        notes_parts: list[str] = []
-        for field_key, label in self.CASE_ANALYZER_METADATA_LABELS.items():
-            if normalized.get(field_key):
-                notes_parts.append(f"{label}: {normalized[field_key]}")
-        if notes_parts:
-            prepared["internal_notes"] = "\n".join(notes_parts)
-
-        return prepared
-
-    # --- Jurisdictions linking helpers ---
-    def _resolve_jurisdiction_ids(self, raw_value: Any) -> list[int]:
-        """Return a list of Jurisdictions.id resolved from user input.
-        Accepts: integer id, numeric string id, ISO3 code (Alpha_3_Code), or Name; comma-separated list supported.
-        """
-        if raw_value is None:
-            return []
-        values: list[str]
-        if isinstance(raw_value, (list, tuple)):
-            values = [str(v) for v in raw_value]
-        else:
-            values = [s.strip() for s in str(raw_value).split(",")]
-        values = [v for v in values if v]
-        if not values:
-            return []
-
-        jur_table = sa.Table("Jurisdictions", self.metadata, autoload_with=self.engine)
-        found: list[int] = []
+        names = submitted_names(submitted)
+        if link is None or not names:
+            return names
         with self.Session() as session:
-            for v in values:
-                # Try numeric id first
-                try:
-                    vid = int(v)
-                except ValueError:
-                    vid = None
-                if vid is not None:
-                    q = sa.select(jur_table.c.id).where(jur_table.c.id == vid)
-                    row = session.execute(q).scalar_one_or_none()
-                    if row is not None:
-                        found.append(int(row))
-                        continue
-                # Try ISO3 code (Alpha_3_Code)
-                q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Alpha_3_Code) == v.lower())
-                row = session.execute(q).scalar_one_or_none()
-                if row is not None:
-                    found.append(int(row))
-                    continue
-                # Try exact name match (case-insensitive)
-                q = sa.select(jur_table.c.id).where(sa.func.lower(jur_table.c.Name) == v.lower())
-                row = session.execute(q).scalar_one_or_none()
-                if row is not None:
-                    found.append(int(row))
-                    continue
-        return found
+            if not isinstance(submitted, (list, tuple)):
+                text = str(submitted).strip()
+                if find_id(session, text) is not None:
+                    names = [text]
+            found = {name: find_id(session, name) for name in names}
 
-    def link_jurisdictions(self, table_name: str, record_id: int, jurisdiction_value: Any) -> None:
-        """Link one or more jurisdictions to a record using NocoDB m2m link tables.
-        table_name: target main table (e.g., 'Court_Decisions')
-        jurisdiction_value: input that can be an id, ISO3, Name, or comma-separated values.
-        """
-        link_map: dict[str, dict[str, str]] = {
-            "Court_Decisions": {
-                "link_table": "_nc_m2m_Jurisdictions_Court_Decisions",
-                "left_key": "Court_Decisions_id",
-                "right_key": "Jurisdictions_id",
-            },
-            "Domestic_Instruments": {
-                "link_table": "_nc_m2m_Jurisdictions_Domestic_Instru",
-                "left_key": "Domestic_Instruments_id",
-                "right_key": "Jurisdictions_id",
-            },
-            "Literature": {
-                "link_table": "_nc_m2m_Jurisdictions_Literature",
-                "left_key": "Literature_id",
-                "right_key": "Jurisdictions_id",
-            },
-        }
-        meta = link_map.get(table_name)
-        if not meta:
-            return
-        jur_ids = self._resolve_jurisdiction_ids(jurisdiction_value)
-        if not jur_ids:
-            return
-
-        link_table = sa.Table(meta["link_table"], self.metadata, autoload_with=self.engine)
-        left_col = link_table.c[meta["left_key"]]
-        right_col = link_table.c[meta["right_key"]]
-        with self.Session() as session:
-            for jid in jur_ids:
-                # Avoid duplicate link
-                exists_q = sa.select(sa.literal(1)).where(sa.and_(left_col == record_id, right_col == jid)).limit(1)
-                exists = session.execute(exists_q).scalar_one_or_none()
-                if exists is None:
-                    session.execute(link_table.insert().values({meta["left_key"]: record_id, meta["right_key"]: jid}))
+            link_table = sa.Table(link["link_table"], self.metadata, autoload_with=self.engine)
+            left, right = link_table.c[link["left_key"]], link_table.c[link["right_key"]]
+            for linked_id in dict.fromkeys(found_id for found_id in found.values() if found_id is not None):
+                exists = sa.select(sa.literal(1)).where(left == record_id, right == linked_id).limit(1)
+                if session.execute(exists).scalar_one_or_none() is None:
+                    session.execute(link_table.insert().values({left.name: record_id, right.name: linked_id}))
             session.commit()
+        return [name for name, found_id in found.items() if found_id is None]
+
+    def link_jurisdictions(self, table_name: str, record_id: int, submitted: Any) -> list[str]:
+        """Link a record to jurisdictions given by id, ISO3 code or name.
+
+        Returns the submitted jurisdictions that were not recognised.
+        """
+        return self._link(self.JURISDICTION_LINKS.get(table_name), record_id, submitted, self._find_jurisdiction_id)
+
+    def link_themes(self, table_name: str, record_id: int, submitted: Any) -> list[str]:
+        """Link a record to existing themes given by name. Never creates a theme.
+
+        Returns the submitted themes that were not recognised.
+        """
+        return self._link(self.THEME_LINKS.get(table_name), record_id, submitted, self._find_theme_id)

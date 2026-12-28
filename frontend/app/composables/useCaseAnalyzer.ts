@@ -8,7 +8,7 @@ import type {
 import {
   buildCaseAnalyzerPayload,
   extractErrorMessage,
-} from "~/utils/analyzerPayloadParser";
+} from "~/utils/analyzerSubmission";
 import { useApiClient } from "@/composables/useApiClient";
 import { ApiError, toApiError } from "@/utils/apiError";
 import { streamSSE, type SSEEvent } from "~/utils/sseStream";

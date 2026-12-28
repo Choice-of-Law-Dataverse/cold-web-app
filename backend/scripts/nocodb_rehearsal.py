@@ -16,10 +16,6 @@ DEFAULT_SCHEMA = "p1q5x3pj29vkrdr"
 DEFAULT_DATA_VIEWS_SCHEMA = "data_views"
 EXPECTED_DATA_VIEW_OBJECTS = 69
 
-MAPPING_TARGETS = {
-    "Case_Analyzer": "Court_Decisions",
-}
-
 LINK_TABLES = {
     "_nc_m2m_Jurisdictions_Court_Decisions": {
         "Court_Decisions_id",
@@ -32,6 +28,14 @@ LINK_TABLES = {
     "_nc_m2m_Jurisdictions_Literature": {
         "Literature_id",
         "Jurisdictions_id",
+    },
+    "_nc_m2m_Domestic_Instru_Themes": {
+        "Domestic_Instruments_id",
+        "Themes_id",
+    },
+    "_nc_m2m_Themes_Literature": {
+        "Literature_id",
+        "Themes_id",
     },
 }
 
@@ -103,12 +107,11 @@ def validate_column_mappings(inspector: Inspector, schema: str) -> list[dict[str
     from app.services.moderation_writer import MainDBWriter
 
     missing: list[dict[str, str]] = []
-    for mapping_name, mappings in MainDBWriter.COLUMN_MAPPINGS.items():
-        table = MAPPING_TARGETS.get(mapping_name, mapping_name)
+    for table, mappings in MainDBWriter.COLUMN_MAPPINGS.items():
         columns = {column["name"] for column in inspector.get_columns(table, schema=schema)}
         for column in sorted(set(mappings.values())):
             if column not in columns:
-                missing.append({"mapping": mapping_name, "table": table, "column": column})
+                missing.append({"table": table, "column": column})
     return missing
 
 
@@ -258,7 +261,7 @@ def direct_write_smoke(engine: Engine, database_url: str, schema: str) -> dict[s
     writer = MainDBWriter(engine)
     record_id: int | None = None
     try:
-        record_id = writer.insert_record("Court_Decisions", {"case_citation": marker})
+        record_id = writer.insert_record("Court_Decisions", {"case_citation": marker}).record_id
         writer.link_jurisdictions("Court_Decisions", record_id, jurisdiction_code)
         with engine.connect() as connection:
             schema_name = quote(connection, schema)

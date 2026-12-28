@@ -216,6 +216,12 @@ const showCancelModal = ref(false);
 
 useHead({ title: "New Literature — CoLD" });
 
+/** The chosen jurisdiction. The dropdown's placeholder option has no `coldId`. */
+function selectedJurisdictionLabel(): string | undefined {
+  const [selected] = selectedJurisdiction.value;
+  return selected?.coldId ? selected.label : undefined;
+}
+
 const {
   errors,
   comments,
@@ -257,7 +263,7 @@ const {
       : undefined,
     isbn: isbn.value || undefined,
     issn: issn.value || undefined,
-    jurisdiction: selectedJurisdiction.value[0]?.label || undefined,
+    jurisdiction: selectedJurisdictionLabel(),
     theme: theme.value || undefined,
   }),
 });

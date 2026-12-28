@@ -76,7 +76,6 @@ import SchipTheme from "@/components/ui/SchipTheme.vue";
 import { processAnswerText } from "@/composables/useAnswers";
 import { useEntityDrawer } from "@/composables/useEntityDrawer";
 import { useOpenRecord } from "@/composables/useOpenRecord";
-import { UNANSWERED } from "@/composables/useQuestionJurisdictions";
 import { themeSearchPath, useRecordTags } from "@/composables/useRecordTags";
 import { ASSET_BASE_URL } from "@/config/assets";
 import {
@@ -85,6 +84,7 @@ import {
   getTypeColorClass,
 } from "@/config/entityRegistry";
 import { searchResultField, type AnySearchResult } from "@/types/search";
+import { UNANSWERED } from "@/utils/answerComparison";
 import { extractYear } from "@/utils/format";
 import { fieldText, recordTitle } from "@/utils/recordFields";
 

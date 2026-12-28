@@ -32,13 +32,6 @@ export interface EditedAnalysisValues {
   caseDissentingOpinions: string;
 }
 
-export interface AnalyzerFieldConfig {
-  label: string;
-  keys: string[];
-  nestedKeys?: string[];
-  joinWith?: string;
-}
-
 export interface CaseAnalyzerSuggestionPayload {
   draft_id?: number;
   username?: string;
@@ -65,13 +58,6 @@ export interface CaseAnalyzerSuggestionPayload {
   raw_data?: string | Record<string, unknown>;
 }
 
-export interface StoredAnalyzerSnapshot {
-  correlationId?: string;
-  jurisdiction?: JurisdictionInfo;
-  analysisResults?: Record<string, AnalysisStepPayload>;
-  editedFields?: EditedAnalysisValues;
-}
-
 export interface AnalysisStep {
   name: string;
   label: string;
@@ -82,85 +68,6 @@ export interface AnalysisStep {
 }
 
 export type AnalysisStepPayload = Record<string, unknown>;
-
-export const ANALYZER_FIELD_MAP: Record<
-  keyof EditedAnalysisValues,
-  AnalyzerFieldConfig
-> = {
-  caseCitation: {
-    label: "Case Citation",
-    keys: ["case_citation_edited", "case_citation"],
-    nestedKeys: ["case_citation"],
-  },
-  decisionDate: {
-    label: "Decision Date",
-    keys: [
-      "decision_date_edited",
-      "date_of_judgment_edited",
-      "date_edited",
-      "decision_date",
-      "date_of_judgment",
-      "date",
-    ],
-  },
-  jurisdiction: {
-    label: "Jurisdiction",
-    keys: ["jurisdiction_edited", "jurisdiction"],
-    nestedKeys: ["precise_jurisdiction"],
-  },
-  choiceOfLawSections: {
-    label: "Choice of Law Sections",
-    keys: [
-      "col_sections_edited",
-      "choice_of_law_sections",
-      "col_sections",
-      "col_extraction",
-    ],
-    nestedKeys: ["col_sections"],
-  },
-  themes: {
-    label: "Themes",
-    keys: ["themes_edited", "themes", "theme_classification"],
-    nestedKeys: ["themes"],
-    joinWith: ", ",
-  },
-  caseAbstract: {
-    label: "Abstract",
-    keys: ["abstract_edited", "abstract"],
-    nestedKeys: ["abstract"],
-  },
-  caseRelevantFacts: {
-    label: "Relevant Facts",
-    keys: ["relevant_facts_edited", "relevant_facts"],
-    nestedKeys: ["relevant_facts"],
-  },
-  casePILProvisions: {
-    label: "PIL Provisions",
-    keys: ["legal_provisions_edited", "legal_provisions", "pil_provisions"],
-    nestedKeys: ["legal_provisions", "pil_provisions"],
-    joinWith: ", ",
-  },
-  caseChoiceofLawIssue: {
-    label: "Choice of Law Issue",
-    keys: ["choice_of_law_issue_edited", "choice_of_law_issue", "col_issue"],
-    nestedKeys: ["choice_of_law_issue", "col_issue"],
-  },
-  caseCourtsPosition: {
-    label: "Court's Position",
-    keys: ["courts_position_edited", "courts_position"],
-    nestedKeys: ["courts_position"],
-  },
-  caseObiterDicta: {
-    label: "Obiter Dicta",
-    keys: ["obiter_dicta_edited", "obiter_dicta"],
-    nestedKeys: ["obiter_dicta"],
-  },
-  caseDissentingOpinions: {
-    label: "Dissenting Opinions",
-    keys: ["dissenting_opinions_edited", "dissenting_opinions"],
-    nestedKeys: ["dissenting_opinions"],
-  },
-};
 
 /**
  * The analysis step that produces each form field, and the key holding the
@@ -191,11 +98,6 @@ export type AnalyzerResultField = keyof typeof ANALYZER_FIELD_SOURCES;
 export const ANALYZER_RESULT_FIELDS = Object.keys(
   ANALYZER_FIELD_SOURCES,
 ) as AnalyzerResultField[];
-
-/** Steps whose results feed the form, in no particular order. */
-export const ANALYSIS_STEP_KEYS = ANALYZER_RESULT_FIELDS.map(
-  (field) => ANALYZER_FIELD_SOURCES[field].step,
-);
 
 export function emptyAnalyzerValues(): EditedAnalysisValues {
   return {

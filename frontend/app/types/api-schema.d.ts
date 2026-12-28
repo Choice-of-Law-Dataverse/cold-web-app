@@ -516,7 +516,7 @@ export interface paths {
     put?: never;
     /**
      * Approve a suggestion
-     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
+     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
      */
     post: operations["approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post"];
     delete?: never;
@@ -2827,6 +2827,10 @@ export interface components {
       source?: string | null;
       moderationStatus?: string | null;
       caseCitation?: string | null;
+      /** @description Jurisdiction a case analysis would publish. Null for other categories. */
+      jurisdiction?: string | null;
+      /** @description Decision date a case analysis would publish. Null for other categories. */
+      decisionDate?: string | null;
       tokenSub?: string | null;
       username?: string | null;
       userEmail?: string | null;
@@ -3346,6 +3350,12 @@ export interface components {
         components["schemas"]["PendingCourtDecisionUpdate"] | null;
       /** @description Name of the PDF a case analysis was made from, or null when it has none. */
       submittedPdfName?: string | null;
+      /** @description Everything a case analysis would publish, as the preview lists it. Null for other categories, and when `unpublishable_reason` says why it cannot be published. */
+      proposedFields?: components["schemas"]["NewCourtDecisionField"][] | null;
+      /** @description Why a case analysis cannot be published as it is stored, or null when it can. */
+      unpublishableReason?: string | null;
+      /** @description Text that finds the analyzed decision among the existing ones, such as its case number. */
+      searchText?: string | null;
       createdAt?: string | null;
       caseCitation?: string | null;
       payload?: {
