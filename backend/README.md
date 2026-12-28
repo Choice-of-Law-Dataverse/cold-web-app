@@ -88,7 +88,7 @@ View types:
 
 - **Base views** (`vw_*`): flatten NocoDB tables into query-friendly columns
 - **Relation views** (`vw_*_relations`): pre-compute entity relationships as JSONB arrays
-- **Search function** (`search_all_v2`): full-text search across all base views
+- **Search function** (`search_all_v2`): lists the searchable records, and searches them until the in-memory index has loaded
 - **Detail function** (`get_entity_detail`): single-entity lookup returning base + relation data
 
 ### SQL Style

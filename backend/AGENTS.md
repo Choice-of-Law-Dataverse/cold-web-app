@@ -20,11 +20,18 @@ Data is served through SQL views managed by Alembic in `alembic_views/`:
 
 - **Base views** (`vw_*`): flatten NocoDB tables into query-friendly columns.
 - **Relation views** (`vw_*_relations`): pre-compute entity relationships as JSONB arrays.
-- **`search_all_v2`**: full-text search across all base views.
+- **`search_all_v2`**: lists the searchable records and is the fallback while the search index loads.
 - **`get_entity_detail`**: single-entity lookup returning base and relation data.
 
 Relation sort order belongs in `data_views.get_entity_detail` (`jsonb_agg ... ORDER BY`), not in
 Python services or frontend comparators.
+
+## Search
+
+A search with words is answered by the in-memory index in `app/services/search_index.py`, which
+`search_index_store.py` reloads from the database. Synonyms and names of jurisdictions are in
+`search_terms.py`. After changing any of them, compare the ranking with the live API:
+`uv run python -m evals.search --split dev --show-misses`.
 
 ## Configuration
 

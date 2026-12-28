@@ -1,6 +1,7 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib.metadata import version as package_version
 
 import logfire
@@ -22,6 +23,8 @@ from app.routes import (
 )
 from app.services.db_manager import db_manager, suggestions_db_manager
 from app.services.http_session_manager import http_session_manager
+from app.services.search import SearchService
+from app.services.search_index_store import search_index_store
 
 APP_VERSION = package_version("backend")
 
@@ -33,6 +36,7 @@ logging.basicConfig(level=getattr(logging, config.LOG_LEVEL.upper()), handlers=[
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     """Manage application lifespan - startup and shutdown."""
     logger = logging.getLogger(__name__)
+    index_refresh: asyncio.Task[None] | None = None
 
     with logfire.span("application_startup"):
         logger.info("Initializing connection pools...")
@@ -40,6 +44,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         if config.SQL_CONN_STRING:
             db_manager.initialize(config.SQL_CONN_STRING)
             logger.info("Main database connection pool initialized")
+            index_refresh = asyncio.create_task(search_index_store.keep_fresh(SearchService().searchable_records))
         else:
             logger.warning("SQL_CONN_STRING not configured, database operations will fail")
 
@@ -57,6 +62,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 
     with logfire.span("application_shutdown"):
         logger.info("Shutting down connection pools...")
+
+        if index_refresh is not None:
+            index_refresh.cancel()
+            with suppress(asyncio.CancelledError):
+                await index_refresh
 
         db_manager.dispose()
         suggestions_db_manager.dispose()

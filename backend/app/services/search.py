@@ -8,10 +8,13 @@ from sqlalchemy.exc import ProgrammingError
 from app.config import config
 from app.services.database import Database
 from app.services.filter_builder import build_filter_clause
+from app.services.search_index import PROVISION_TABLES, SearchRecord, provision_texts
+from app.services.search_index_store import search_index_store
 
 _SAFE_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_.]*$")
 _SAFE_COLUMN = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 _UNDEFINED_COLUMN_SQLSTATE = "42703"
+_ALL_RECORDS = 1_000_000
 
 logger = logging.getLogger(__name__)
 
@@ -288,8 +291,59 @@ class SearchService:
         sort_by_date: bool = False,
         response_type: str = "parsed",
     ) -> dict[str, Any]:
-        if filters is None:
-            filters = []
+        """Search the in-memory index, or the database while there is no index or no search term."""
+        filters = filters or []
+        index = search_index_store.current
+        corrected_query = None
+        if index is not None and search_string and search_string.strip():
+            tables, jurisdictions, themes = self._extract_filters(filters)
+            found = index.search(search_string, tables, jurisdictions, themes, page, page_size, sort_by_date)
+            rows = [
+                {
+                    "source_table": hit.source_table,
+                    "id": hit.record_id,
+                    "complete_record": hit.complete_record,
+                    "rank": hit.rank,
+                    "result_date": hit.result_date,
+                }
+                for hit in found.hits
+            ]
+            total_matches, corrected_query = found.total_matches, found.corrected_query
+        else:
+            rows, total_matches = self._search_database(search_string, filters, page, page_size, sort_by_date)
+        return {
+            "query": search_string,
+            "corrected_query": corrected_query,
+            "filters": filters,
+            "total_matches": total_matches,
+            "page": page,
+            "page_size": page_size,
+            "results": self._search_results(rows, response_type),
+        }
+
+    def searchable_records(self) -> list[SearchRecord]:
+        """Every record that search covers, with the text of its legal provisions."""
+        rows, _ = self._search_database(None, [], page=1, page_size=_ALL_RECORDS, sort_by_date=False)
+        provisions = provision_texts(record for table in PROVISION_TABLES for record in self.full_table(table))
+        records = []
+        for row in rows:
+            complete = row["complete_record"] or {}
+            result_date = row["result_date"]
+            records.append(
+                SearchRecord(
+                    source_table=row["source_table"],
+                    record_id=row["id"],
+                    complete_record=complete,
+                    result_date=str(result_date) if result_date else None,
+                    provisions=provisions.get(str(complete.get("cold_id")), ""),
+                )
+            )
+        return records
+
+    def _search_database(
+        self, search_string: str | None, filters: list[Any], page: int, page_size: int, sort_by_date: bool
+    ) -> tuple[list[dict[str, Any]], int]:
+        """The matching rows of one page, and the number of matches on all pages."""
         tables, jurisdictions, themes = self._extract_filters(filters)
         params = {
             "search_term": search_string,
@@ -327,6 +381,10 @@ class SearchService:
         logger.debug("search_all_v2 returned %d rows (total_matches=%d)", len(rows), total_matches)
         if not rows and total_matches > 0:
             logger.warning("search SQL:\n%s\nparams: %s", sql, params)
+        return rows, total_matches
+
+    @staticmethod
+    def _search_results(rows: list[dict[str, Any]], response_type: str) -> list[dict[str, Any]]:
         parsed_results = []
         raw_results = []
         for row in rows:
@@ -360,33 +418,10 @@ class SearchService:
                 )
 
         if response_type == "raw":
-            return {
-                "query": search_string,
-                "filters": filters,
-                "total_matches": total_matches,
-                "page": page,
-                "page_size": page_size,
-                "results": raw_results,
-            }
+            return raw_results
         if response_type == "both":
-            combined = [{"parsed": p, "raw": r} for p, r in zip(parsed_results, raw_results, strict=False)]
-            return {
-                "query": search_string,
-                "filters": filters,
-                "total_matches": total_matches,
-                "page": page,
-                "page_size": page_size,
-                "results": combined,
-            }
-
-        return {
-            "query": search_string,
-            "filters": filters,
-            "total_matches": total_matches,
-            "page": page,
-            "page_size": page_size,
-            "results": parsed_results,
-        }
+            return [{"parsed": p, "raw": r} for p, r in zip(parsed_results, raw_results, strict=True)]
+        return parsed_results
 
     def get_specialists_by_jurisdiction(self, jurisdiction_alpha_code: str) -> list[dict[str, Any]]:
         schema = config.NOCODB_POSTGRES_SCHEMA

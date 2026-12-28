@@ -15,7 +15,9 @@ export interface paths {
      * Full-text search across all CoLD datasets
      * @description Searches across all CoLD datasets: Answers, HCCH Answers, Court Decisions, Domestic/Regional/International Instruments and their Legal Provisions, Literature, Arbitral Awards, Arbitral Rules, Arbitral Provisions, Arbitral Institutions, Jurisdictions, and Questions.
      *
-     *     Results are ranked by relevance and returned in a paginated envelope. Use the repeatable query parameters `tables`, `jurisdictions`, and `themes` to narrow results. Pass each filter value as a separate parameter, e.g. `?tables=Answers&tables=Court+Decisions&jurisdictions=Switzerland`.
+     *     Results are ranked by relevance and returned in a paginated envelope. Accents, word endings and common synonyms are ignored (`UK` finds the United Kingdom). A misspelled word is corrected, and `correctedQuery` then holds the query that was searched. Put words in double quotes to find that exact phrase. When few records contain every word, records that contain only the most distinctive ones follow.
+     *
+     *     Use the repeatable query parameters `tables`, `jurisdictions`, and `themes` to narrow results. Pass each filter value as a separate parameter, e.g. `?tables=Answers&tables=Court+Decisions&jurisdictions=Switzerland`.
      *
      *     Set `sort_by_date=true` to order results chronologically (newest first) instead of by relevance.
      */
@@ -2045,6 +2047,8 @@ export interface components {
     FullTextSearchResponse: {
       /** @description The search query string that was submitted. */
       query?: string | null;
+      /** @description The query that was searched instead, when a misspelled word was corrected. */
+      correctedQuery?: string | null;
       /** @description Active filters applied to the search. */
       filters?: components["schemas"]["FTSFilterOption"][] | null;
       /** @description Total number of matching records across all pages. */
