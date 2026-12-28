@@ -10,12 +10,14 @@ import pytest
 import sqlalchemy as sa
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.auth import require_editor_or_admin
 from app.routes.case_analyzer import submit_for_approval
 from app.routes.suggestions import (
+    _TYPED_SUGGESTION_ROUTES,
     approve_suggestion,
     create_court_decision,
     delete_suggestion,
@@ -29,15 +31,17 @@ from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalys
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
+    JURISDICTION_PAYLOAD_KEYS,
+    RESERVED_PAYLOAD_FIELDS,
+    THEME_PAYLOAD_KEYS,
     ModerationService,
     SuggestedEditError,
     UnknownCategoryError,
     category_for_slug,
 )
-from app.services.moderation_writer import MainDBWriter
+from app.services.moderation_writer import MainDBWriter, SavedRecord
 from app.services.nocodb import WriteOutcomeUnknownError
 from app.services.proposed_court_decision import AnalysisChangedError, FieldSelection
-from app.services.suggestion_approval import CreatedCourtDecision
 from app.services.suggestions import (
     SuggestionAlreadyModeratedError,
     SuggestionNotFoundError,
@@ -132,9 +136,9 @@ class TestCaseAnalyzerDecisions:
         _insert_analysis(engine, table)
         nocodb = FakeNocoDB()
 
-        merged_id = _moderation(CaseAnalysisStore(table), nocodb).approve(CASE_ANALYZER, 1, MODERATOR)
+        saved = _moderation(CaseAnalysisStore(table), nocodb).approve(CASE_ANALYZER, 1, MODERATOR)
 
-        assert merged_id == 77
+        assert saved == SavedRecord(77, [])
         assert nocodb.created[0]["Abstract"] == "Abstract text."
         assert nocodb.links[0]["linked_record_ids"] == [5]
         row = _row(engine, table)
@@ -143,7 +147,9 @@ class TestCaseAnalyzerDecisions:
         assert row["data"]["merged_record_id"] == 77
         assert row["data"]["moderation_note"] == CASE_ANALYZER_APPROVAL_NOTE
 
-    def test_an_unconfirmed_link_does_not_undo_the_approval(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+    def test_an_unconfirmed_link_is_reported_without_undoing_the_approval(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table]
+    ) -> None:
         class UnconfirmedLink(FakeNocoDB):
             @override
             def link_records(self, **kwargs: Any) -> None:
@@ -152,8 +158,12 @@ class TestCaseAnalyzerDecisions:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table)
 
-        assert _moderation(CaseAnalysisStore(table), UnconfirmedLink()).approve(CASE_ANALYZER, 1, MODERATOR) == 77
-        assert _row(engine, table)["moderation_status"] == "approved"
+        saved = _moderation(CaseAnalysisStore(table), UnconfirmedLink()).approve(CASE_ANALYZER, 1, MODERATOR)
+
+        assert saved == SavedRecord(77, ["Jurisdictions"])
+        row = _row(engine, table)
+        assert row["moderation_status"] == "approved"
+        assert row["data"]["moderation_note"] == f"{CASE_ANALYZER_APPROVAL_NOTE}; could not confirm: Jurisdictions"
 
     def test_legacy_payload_is_published(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
@@ -303,7 +313,7 @@ class TestCreateFromChosenFields:
         moderation = _moderation(CaseAnalysisStore(case_analyzer_table[1]), nocodb)
         selection = FieldSelection(fields, moderation.preview_court_decision(1).version)
 
-        assert moderation.create_court_decision(1, selection, MODERATOR) == CreatedCourtDecision(77, [])
+        assert moderation.create_court_decision(1, selection, MODERATOR) == SavedRecord(77, [])
 
         assert nocodb.created == [created]
         assert len(nocodb.links) == links
@@ -507,6 +517,7 @@ class FakeSuggestions:
         self.payload = payload
         self.decided = decided
         self.calls: list[tuple[str, Any]] = []
+        self.note: str | None = None
 
     @contextmanager
     def lock_for_moderation(self, table: str, suggestion_id: int) -> Generator[str]:
@@ -521,6 +532,7 @@ class FakeSuggestions:
 
     def mark_status(self, table: str, suggestion_id: int, status: str, moderator: str, **kwargs: Any) -> None:
         self.calls.append(("mark", (status, kwargs.get("merged_id"), kwargs.get("session"))))
+        self.note = kwargs.get("note")
 
 
 class FakeWriter:
@@ -529,17 +541,21 @@ class FakeWriter:
         self.inserted: list[tuple[str, dict[str, Any]]] = []
         self.linked: list[tuple[str, int, Any]] = []
 
-    def insert_record(self, table_name: str, data: dict[str, Any]) -> int:
+    def insert_record(self, table_name: str, data: dict[str, Any]) -> SavedRecord:
         if self.fail_insert:
             raise RuntimeError("insert failed")
         self.inserted.append((table_name, data))
-        return 42
+        return SavedRecord(42, [])
 
-    def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> None:
+    def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> list[str]:
         self.linked.append((table_name, record_id, value))
+        return []
+
+    def link_themes(self, table_name: str, record_id: int, value: Any) -> list[str]:
+        return self.link_jurisdictions(table_name, record_id, value)
 
 
-def _default_moderation(suggestions: FakeSuggestions, writer: FakeWriter) -> ModerationService:
+def _default_moderation(suggestions: FakeSuggestions, writer: FakeWriter | MainDBWriter) -> ModerationService:
     return ModerationService(
         suggestions,  # type: ignore[arg-type]
         CaseAnalysisStore(),
@@ -561,15 +577,15 @@ class TestDefaultCategoryDecisions:
         )
         writer = FakeWriter()
 
-        merged_id = _default_moderation(suggestions, writer).approve(category_for_slug("domestic-instruments"), 3, MODERATOR)
+        saved = _default_moderation(suggestions, writer).approve(category_for_slug("domestic-instruments"), 3, MODERATOR)
 
-        assert merged_id == 42
+        assert saved == SavedRecord(42, [])
+        assert suggestions.note is None
         table_name, record = writer.inserted[0]
         assert table_name == "Domestic_Instruments"
         assert record == {
             "entry_into_force": "2019-01-01",
             "official_title": "PIL Act",
-            "jurisdiction": "CHE",
             "date_year_of_entry_into_force": "2019",
         }
         assert writer.linked == [("Domestic_Instruments", 42, "CHE")]
@@ -623,14 +639,177 @@ class TestDefaultCategoryDecisions:
         assert writer.inserted == [("Literature", {"entry_into_force": "2019-01-01"})]
 
 
-class FakeModeration:
-    def __init__(self, error: Exception | None = None) -> None:
-        self.error = error
+FIELDS_WITHOUT_DESTINATION = {
+    "court-decisions": {"date_publication"},
+}
+"""Accepted fields that approval cannot save and reports to the moderator instead."""
 
-    def approve(self, category: Any, suggestion_id: int, moderator: str) -> int:
+
+class TestUnsavedFields:
+    """Approval names the submitted fields that did not reach CoLD."""
+
+    @pytest.fixture
+    def writer(self) -> Iterator[MainDBWriter]:
+        engine = sa.create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        metadata = sa.MetaData()
+        sa.Table("Literature", metadata, sa.Column("id", sa.Integer, primary_key=True), sa.Column("Title", sa.Text))
+        sa.Table(
+            "Domestic_Instruments",
+            metadata,
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("Official_Title", sa.Text),
+        )
+        themes = sa.Table("Themes", metadata, sa.Column("id", sa.Integer, primary_key=True), sa.Column("Theme", sa.Text))
+        sa.Table(
+            "_nc_m2m_Themes_Literature",
+            metadata,
+            sa.Column("Literature_id", sa.Integer),
+            sa.Column("Themes_id", sa.Integer),
+        )
+        sa.Table(
+            "_nc_m2m_Domestic_Instru_Themes",
+            metadata,
+            sa.Column("Domestic_Instruments_id", sa.Integer),
+            sa.Column("Themes_id", sa.Integer),
+        )
+        jurisdictions = sa.Table(
+            "Jurisdictions",
+            metadata,
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("Name", sa.Text),
+            sa.Column("Alpha_3_Code", sa.Text),
+        )
+        sa.Table(
+            "_nc_m2m_Jurisdictions_Literature",
+            metadata,
+            sa.Column("Literature_id", sa.Integer),
+            sa.Column("Jurisdictions_id", sa.Integer),
+        )
+        metadata.create_all(engine)
+        with engine.begin() as connection:
+            connection.execute(
+                jurisdictions.insert(),
+                [
+                    {"id": 5, "Name": "Switzerland", "Alpha_3_Code": "CHE"},
+                    {"id": 6, "Name": "Moldova, Republic of", "Alpha_3_Code": "MDA"},
+                ],
+            )
+            connection.execute(themes.insert(), [{"id": 8, "Theme": "Arbitration"}, {"id": 9, "Theme": "Rules of law"}])
+        writer = MainDBWriter(engine)
+        writer.metadata = sa.MetaData()
+        yield writer
+        engine.dispose()
+
+    @pytest.mark.parametrize(
+        ("submitted", "unsaved", "links"),
+        [
+            ({"jurisdiction": "Switzerland"}, [], [5]),
+            ({"theme": None, "jurisdiction": " "}, [], []),
+            ({"theme": ",", "jurisdiction": " , "}, [], []),
+            ({"theme": "Party autonomy"}, ["Theme (Party autonomy)"], []),
+            (
+                {"theme": "Party autonomy", "jurisdiction": "Atlantis"},
+                ["Jurisdiction (Atlantis)", "Theme (Party autonomy)"],
+                [],
+            ),
+            ({"jurisdiction": "Switzerland, Atlantis, Utopia"}, ["Jurisdiction (Atlantis, Utopia)"], [5]),
+            ({"jurisdiction": "Moldova, Republic of"}, [], [6]),
+            ({"jurisdiction": "CHE, mda"}, [], [5, 6]),
+            ({"submitter_comments": "Please add"}, [], []),
+        ],
+    )
+    def test_reports_what_was_not_saved(
+        self, writer: MainDBWriter, submitted: dict[str, Any], unsaved: list[str], links: list[int]
+    ) -> None:
+        suggestions = FakeSuggestions({"title": "A book", **submitted})
+
+        saved = _default_moderation(suggestions, writer).approve(LITERATURE, 3, MODERATOR)
+
+        assert saved == SavedRecord(1, unsaved)
+        assert suggestions.note == (f"Not saved: {', '.join(unsaved)}" if unsaved else None)
+        with writer.engine.connect() as connection:
+            linked = connection.scalars(sa.text('SELECT "Jurisdictions_id" FROM "_nc_m2m_Jurisdictions_Literature"'))
+            assert list(linked) == links
+
+    @pytest.mark.parametrize(
+        ("slug", "submitted", "link_table", "unsaved", "links"),
+        [
+            ("literature", {"theme": "Rules of Law"}, "_nc_m2m_Themes_Literature", [], [9]),
+            ("literature", {"theme": "Arbitration, Rules of law"}, "_nc_m2m_Themes_Literature", [], [8, 9]),
+            ("literature", {"theme": "Arbitrations"}, "_nc_m2m_Themes_Literature", ["Theme (Arbitrations)"], []),
+            (
+                "domestic-instruments",
+                {"themes": ["arbitration", "arbitration"]},
+                "_nc_m2m_Domestic_Instru_Themes",
+                [],
+                [8],
+            ),
+            (
+                "domestic-instruments",
+                {"themes": ["Arbitration", "Contracts"]},
+                "_nc_m2m_Domestic_Instru_Themes",
+                ["Themes (Contracts)"],
+                [8],
+            ),
+            ("domestic-instruments", {"themes": ["", " "]}, "_nc_m2m_Domestic_Instru_Themes", [], []),
+        ],
+    )
+    def test_links_only_existing_themes(
+        self,
+        writer: MainDBWriter,
+        slug: str,
+        submitted: dict[str, Any],
+        link_table: str,
+        unsaved: list[str],
+        links: list[int],
+    ) -> None:
+        title = {"title": "A book"} if slug == "literature" else {"official_title": "An act"}
+        suggestions = FakeSuggestions({**title, **submitted})
+
+        saved = _default_moderation(suggestions, writer).approve(category_for_slug(slug), 3, MODERATOR)
+
+        assert saved == SavedRecord(1, unsaved)
+        with writer.engine.connect() as connection:
+            assert list(connection.scalars(sa.text(f'SELECT "Themes_id" FROM "{link_table}"'))) == links
+            assert connection.scalar(sa.text('SELECT count(*) FROM "Themes"')) == 2
+
+    def test_a_failed_link_is_reported_without_undoing_the_approval(self) -> None:
+        class FailingLink(FakeWriter):
+            @override
+            def link_jurisdictions(self, table_name: str, record_id: int, value: Any) -> list[str]:
+                raise RuntimeError("link failed")
+
+        suggestions = FakeSuggestions({"title": "A book", "jurisdiction": "Switzerland, France"})
+
+        saved = _default_moderation(suggestions, FailingLink()).approve(LITERATURE, 3, MODERATOR)
+
+        assert saved == SavedRecord(42, ["Jurisdiction (Switzerland, France)"])
+        assert ("mark", ("approved", 42, "locked-session")) in suggestions.calls
+
+    @pytest.mark.parametrize(("path", "schema"), [(route[0], route[4]) for route in _TYPED_SUGGESTION_ROUTES])
+    def test_every_accepted_field_has_a_destination_or_is_known_to_have_none(self, path: str, schema: type[BaseModel]) -> None:
+        category = category_for_slug(path.strip("/"))
+        assert category.target_table is not None
+        destinations = set(MainDBWriter.COLUMN_MAPPINGS[category.target_table])
+        if category.target_table in MainDBWriter.JURISDICTION_LINKS:
+            destinations.update(JURISDICTION_PAYLOAD_KEYS)
+        if category.target_table in MainDBWriter.THEME_LINKS:
+            destinations.update(THEME_PAYLOAD_KEYS)
+
+        without_destination = schema.model_fields.keys() - destinations - RESERVED_PAYLOAD_FIELDS
+
+        assert without_destination == FIELDS_WITHOUT_DESTINATION.get(category.slug, set())
+
+
+class FakeModeration:
+    def __init__(self, error: Exception | None = None, unsaved_fields: list[str] | None = None) -> None:
+        self.error = error
+        self.unsaved_fields = unsaved_fields or []
+
+    def approve(self, category: Any, suggestion_id: int, moderator: str) -> SavedRecord:
         if self.error:
             raise self.error
-        return 1
+        return SavedRecord(42, self.unsaved_fields)
 
     def reject(self, category: Any, suggestion_id: int, moderator: str) -> None:
         if self.error:
@@ -681,3 +860,20 @@ class TestDecisionRoutes:
     def test_success(self) -> None:
         result = approve_suggestion("literature", 1, user=EDITOR, moderation=FakeModeration())  # type: ignore[arg-type]
         assert result.status == "success"
+
+    def test_approval_names_the_unsaved_fields(self) -> None:
+        moderation = FakeModeration(unsaved_fields=["Date Publication", "Theme (Contracts)"])
+
+        result = approve_suggestion("literature", 1, user=EDITOR, moderation=moderation)  # type: ignore[arg-type]
+
+        assert result.status == "partial"
+        assert "not saved: Date Publication, Theme (Contracts). Check record 42 in NocoDB" in result.message
+
+    def test_approving_a_case_analysis_does_not_claim_an_unconfirmed_addition_failed(self) -> None:
+        moderation = FakeModeration(unsaved_fields=["Official Source (PDF)"])
+
+        result = approve_suggestion("case-analyzer", 1, user=EDITOR, moderation=moderation)  # type: ignore[arg-type]
+
+        assert result.status == "partial"
+        assert "these may be missing: Official Source (PDF). Check record 42 in NocoDB" in result.message
+        assert "not saved" not in result.message

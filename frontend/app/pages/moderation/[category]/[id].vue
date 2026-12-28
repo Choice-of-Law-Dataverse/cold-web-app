@@ -525,8 +525,9 @@ const handleApprove = async () => {
   showApproveConfirm.value = false;
   approving.value = true;
   try {
-    const result = await approveSuggestion(category.value, suggestionId.value);
-    await handleUpdated(result.message || "Suggestion approved successfully!");
+    await handleSaved(
+      await approveSuggestion(category.value, suggestionId.value),
+    );
   } catch (err: unknown) {
     errorMessage.value =
       err instanceof Error ? err.message : "Failed to approve suggestion";

@@ -516,7 +516,7 @@ export interface paths {
     put?: never;
     /**
      * Approve a suggestion
-     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
+     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
      */
     post: operations["approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post"];
     delete?: never;

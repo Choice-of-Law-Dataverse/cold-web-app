@@ -2,11 +2,11 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 from app.services.azure_storage import download_blob_with_managed_identity
 from app.services.case_analysis_store import LockedAnalysis
+from app.services.moderation_writer import SavedRecord
 from app.services.nocodb import (
     COURT_DECISIONS_JURISDICTIONS_FIELD_ID,
     COURT_DECISIONS_PDF_FIELD_ID,
@@ -112,14 +112,6 @@ def normalize_domestic_instruments(updated_fields: dict[str, Any]) -> None:
         updated_fields["date_year_of_entry_into_force"] = str(updated_fields["entry_into_force"])[:4]
 
 
-@dataclass(frozen=True)
-class CreatedCourtDecision:
-    """A new court decision, and the published fields that may be missing from it."""
-
-    record_id: int
-    unsaved_fields: list[str]
-
-
 def _added_to_new_record(merged_id: int | str, add: Callable[[], bool]) -> bool:
     """Return whether an addition to a record just created is confirmed.
 
@@ -137,7 +129,7 @@ def approve_case_analyzer(
     nocodb_service: NocoDBService,
     *,
     selection: FieldSelection | None = None,
-) -> CreatedCourtDecision:
+) -> SavedRecord:
     """Insert a case analysis into Court_Decisions via the NocoDB API.
 
     Publishes only the fields in `selection`, or every field without one. A jurisdiction or PDF whose
@@ -169,4 +161,4 @@ def approve_case_analyzer(
     ):
         unsaved.append(PDF_FIELD)
 
-    return CreatedCourtDecision(int(merged_id), unsaved)
+    return SavedRecord(int(merged_id), unsaved)

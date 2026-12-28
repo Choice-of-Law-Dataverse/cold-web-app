@@ -1,6 +1,7 @@
 import { computed, type Ref } from "vue";
 import { useFullTableWithFilters } from "@/composables/useFullTable";
 import type { AnswerResponse } from "@/types/entities/answer";
+import { isUnanswered } from "@/utils/answerComparison";
 
 export interface Jurisdiction {
   name: string;
@@ -19,12 +20,6 @@ export interface QuestionJurisdictionsData {
   answerGroups: Map<string, Jurisdiction[]>;
 }
 
-/** Recorded when nobody has answered the question for a jurisdiction. */
-export const UNANSWERED = new Set([
-  "No data",
-  "Nothing found",
-  "No information",
-]);
 const PRIORITY_ORDER = ["Yes", "No", "Not applicable"];
 
 function processAnswers(
@@ -49,7 +44,7 @@ function processAnswers(
 
   for (const record of relevantRecords) {
     const answer = record.answer;
-    if (!answer || !answer.trim() || UNANSWERED.has(answer)) {
+    if (!answer || isUnanswered(answer)) {
       continue;
     }
 

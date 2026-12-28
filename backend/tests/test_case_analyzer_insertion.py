@@ -57,7 +57,7 @@ class TestCaseAnalyzerInsertion:
         writer.metadata = sa.MetaData()
         writer.Session = sessionmaker(bind=engine, expire_on_commit=False)
 
-        record_id = writer.insert_record(
+        saved = writer.insert_record(
             "Court_Decisions",
             {
                 "id_number": "case-123",
@@ -67,11 +67,14 @@ class TestCaseAnalyzerInsertion:
 
         with engine.connect() as connection:
             row = connection.execute(
-                sa.select(court_decisions.c.ID_Number, court_decisions.c.created_by).where(court_decisions.c.id == record_id)
+                sa.select(court_decisions.c.ID_Number, court_decisions.c.created_by).where(
+                    court_decisions.c.id == saved.record_id
+                )
             ).one()
 
         assert row.ID_Number == "case-123"
         assert row.created_by is None
+        assert saved.unsaved_fields == []
 
 
 @pytest.mark.parametrize("build_payload", [_new_format, _old_format])
