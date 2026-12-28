@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, defineComponent, ref } from "vue";
@@ -28,9 +28,8 @@ vi.mock("@/composables/useEntityDrawer", () => ({
 vi.stubGlobal("computed", computed);
 vi.stubGlobal("ref", ref);
 vi.stubGlobal("definePageMeta", () => {});
-vi.stubGlobal("useRoute", () => ({
-  params: { category: "case-analyzer", id: "1" },
-}));
+const route = { params: { category: "case-analyzer", id: "1" } };
+vi.stubGlobal("useRoute", () => route);
 vi.stubGlobal("useToast", () => toast);
 vi.stubGlobal("navigateTo", vi.fn());
 vi.stubGlobal(
@@ -276,4 +275,47 @@ describe("case analysis moderation page", () => {
       1,
     );
   });
+});
+
+describe("submitted record moderation page", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    route.params.category = "literature";
+    api.getSuggestionDetail.mockResolvedValue({
+      id: 1,
+      payload: { title: "A book", theme: "Party autonomy" },
+    });
+  });
+
+  afterEach(() => {
+    route.params.category = "case-analyzer";
+  });
+
+  it.each([
+    ["success", false],
+    ["partial", true],
+  ])(
+    "warns after a %s approval when fields were not saved",
+    async (status, warns) => {
+      const { wrapper, click } = await mountPage();
+      api.approveSuggestion.mockResolvedValue({
+        status,
+        message: "Outcome of the approval",
+      });
+
+      await click("Approve");
+      await wrapper
+        .get("[role='dialog']")
+        .findAll("button")
+        .find((entry) => entry.text() === "Approve")!
+        .trigger("click");
+      await flushPromises();
+
+      expect(api.approveSuggestion).toHaveBeenCalledWith("literature", 1);
+      const dialog = wrapper.get("[role='dialog']");
+      expect(dialog.text()).toContain("Outcome of the approval");
+      expect(dialog.text().includes("Something May Be Missing")).toBe(warns);
+      expect(dialog.text().includes("Success")).toBe(!warns);
+    },
+  );
 });

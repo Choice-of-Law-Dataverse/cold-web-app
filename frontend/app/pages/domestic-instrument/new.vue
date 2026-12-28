@@ -287,8 +287,10 @@ const showCancelModal = ref(false);
 
 useHead({ title: "New Domestic Instrument — CoLD" });
 
+/** The chosen jurisdiction. The dropdown's placeholder option has no `coldId`. */
 function selectedJurisdictionLabel(): string | undefined {
-  return selectedJurisdiction.value[0]?.label || undefined;
+  const [selected] = selectedJurisdiction.value;
+  return selected?.coldId ? selected.label : undefined;
 }
 
 const {
