@@ -11,7 +11,7 @@ const mockRoute = {
 
 const push = vi.fn();
 
-vi.mock("vue-router", () => ({
+vi.mock("#imports", () => ({
   useRoute: () => mockRoute,
   useRouter: () => ({ push }),
 }));

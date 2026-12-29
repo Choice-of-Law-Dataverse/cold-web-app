@@ -1,5 +1,6 @@
 import { computed } from "vue";
-import { useRoute, useRouter, type LocationQuery } from "vue-router";
+import type { LocationQuery } from "vue-router";
+import { useRoute, useRouter } from "#imports";
 import type { SearchFilters, SearchParams } from "@/types/api";
 
 /** Older links joined selections with a bare comma. A comma followed by a space belongs to a name. */
@@ -27,6 +28,10 @@ export function hasSearchFilters(filters: SearchFilters) {
   );
 }
 
+/**
+ * The search an address asks for, and its filters to change it with. The route comes from Nuxt, which
+ * keeps it on the search page while the next page loads; the one from vue-router has already moved on.
+ */
 export function useSearchFilters() {
   const route = useRoute();
   const router = useRouter();

@@ -7,6 +7,11 @@ import type { paths } from "@/types/api-schema";
 import { searchQueryOptions } from "./useSearch";
 import { searchParamsFromQuery, useSearchFilters } from "./useSearchFilters";
 
+vi.mock("#imports", async () => {
+  const { useRoute, useRouter } = await import("vue-router");
+  return { useRoute, useRouter };
+});
+
 describe("search filters", () => {
   it("sends each selection as one API parameter, including names with commas", async () => {
     const fetch = vi.fn(async (_request: Request) =>
