@@ -77,7 +77,7 @@ router = APIRouter(
         "Accents, word endings, and common synonyms are ignored (`UK` finds the United Kingdom). "
         "A misspelled word is corrected, and `correctedQuery` then holds the query that was searched. "
         "Put words in double quotes to find that exact phrase. "
-        "When few records contain every word, records that contain only the most distinctive ones follow.\n\n"
+        "When few records contain every word, records that contain only the most distinctive ones are listed too, after the others when sorted by date.\n\n"
         "Use the repeatable query parameters `tables`, `jurisdictions`, and `themes` to narrow results. "
         "Pass each filter value as a separate parameter, e.g. "
         "`?tables=Answers&tables=Court+Decisions&jurisdictions=Switzerland`.\n\n"

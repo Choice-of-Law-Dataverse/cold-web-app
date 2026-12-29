@@ -136,7 +136,7 @@ CoLD search is a full-text search over every published record. Visitors can ente
 - Common synonyms and names of jurisdictions are understood, so `UK` finds records of the United Kingdom.
 - A misspelled word is corrected, and the results say which query was searched instead.
 - Words in double quotes must appear as that exact phrase.
-- When few records contain every word, records that contain only the most distinctive words follow.
+- When few records contain every word, records that contain only the most distinctive words are listed too, after the others when sorted by date.
 
 An exact title, citation, or CoLD ID, such as `CD-CHE-1020`, puts its record first.
 

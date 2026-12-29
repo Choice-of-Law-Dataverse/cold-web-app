@@ -109,6 +109,11 @@ class TestParseQuery:
         assert term.jurisdiction == "united states of america"
         assert "u s" not in term.alternatives
 
+    def test_a_name_with_a_possessive_is_looked_up(self):
+        [term] = _parse("Chinese").terms
+
+        assert "people s republic of china" in term.alternatives
+
     def test_the_number_of_rome_i_does_not_find_every_mention_of_rome(self):
         assert _parse("Rome I").terms[0].alternatives == ("rome i", "593 2008")
         assert _parse("593/2008").terms[0].alternatives == ("593 2008",)

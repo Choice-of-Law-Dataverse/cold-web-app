@@ -197,7 +197,7 @@ chosen AS (
         row_number() OVER (
             ORDER BY
                 r.unanswered,
-                r.complete DESC,
+                CASE WHEN :sort_by_date THEN r.complete END DESC,
                 CASE WHEN :sort_by_date THEN r.result_date END DESC NULLS LAST,
                 r.exact DESC,
                 r.rank DESC,
@@ -294,7 +294,7 @@ def _build_synonyms() -> dict[Tokens, Term]:
         canonical = tokenize(name)
         phrases = [canonical, *(tokenize(alias) for alias in aliases)]
         elsewhere = tuple(
-            _joined(phrase) for phrase in phrases if not STOP_WORDS.issuperset(phrase) and all(len(word) > 1 for word in phrase)
+            _joined(phrase) for phrase in phrases if not STOP_WORDS.issuperset(phrase) and any(len(word) > 1 for word in phrase)
         )
         term = Term("", elsewhere, jurisdiction=_joined(canonical), required=True)
         synonyms.update(dict.fromkeys(phrases, term))
