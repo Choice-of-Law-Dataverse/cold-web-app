@@ -44,7 +44,7 @@ class AnalysisUnfinishedError(Exception):
         self.status = status
 
 
-class PendingDecisionUpdateError(Exception):
+class PendingDecisionWriteError(Exception):
     """An interrupted write must be reconciled before another moderation decision."""
 
     def __init__(self) -> None:
@@ -65,10 +65,10 @@ def _require_no_pending_operation(record: dict[str, Any]) -> None:
     """Refuse an analysis while an interrupted court decision write awaits its outcome.
 
     Raises:
-        PendingDecisionUpdateError: the outcome of the write is not recorded yet.
+        PendingDecisionWriteError: the outcome of the write is not recorded yet.
     """
     if record["data"].get("pending_court_decision"):
-        raise PendingDecisionUpdateError
+        raise PendingDecisionWriteError
 
 
 def _persistable_citation(value: Any) -> str | None:
@@ -274,7 +274,7 @@ class CaseAnalysisStore:
         Raises:
             SuggestionNotFoundError: the analysis does not exist.
             AnalysisSubmittedError: the analysis was submitted before.
-            PendingDecisionUpdateError: an interrupted court decision write awaits its outcome.
+            PendingDecisionWriteError: an interrupted court decision write awaits its outcome.
         """
         with self._change_open(analysis_id) as (session, record):
             _require_no_pending_operation(record)
@@ -300,7 +300,7 @@ class CaseAnalysisStore:
         Raises:
             SuggestionNotFoundError: the analysis does not exist.
             SuggestionAlreadyModeratedError: the analysis already carries a decision.
-            PendingDecisionUpdateError: an interrupted write awaits its outcome and `resume_operation` is not set.
+            PendingDecisionWriteError: an interrupted write awaits its outcome and `resume_operation` is not set.
             AnalysisUnfinishedError: the analysis is not finished and `resume_operation` is not set.
         """
         with self._change(analysis_id) as (session, record):
@@ -317,7 +317,7 @@ class CaseAnalysisStore:
 
         Raises:
             SuggestionNotFoundError: the analysis does not exist.
-            PendingDecisionUpdateError: an interrupted court decision write awaits its outcome.
+            PendingDecisionWriteError: an interrupted court decision write awaits its outcome.
         """
         with self._change(analysis_id) as (session, record):
             _require_no_pending_operation(record)

@@ -27,7 +27,7 @@ from app.routes.suggestions import (
 )
 from app.schemas.suggestions import CourtDecisionUpdateRequest
 from app.services import moderation, suggestion_approval
-from app.services.case_analysis_store import PendingDecisionUpdateError
+from app.services.case_analysis_store import PendingDecisionWriteError
 from app.services.court_decision_update import (
     NUMBER_SEPARATORS,
     CourtDecisionAmbiguousError,
@@ -172,7 +172,7 @@ class FakeAnalyses:
         if self.decided is not None:
             raise SuggestionAlreadyModeratedError(self.decided)
         if not resume_operation and self.stored.get("pending_court_decision"):
-            raise PendingDecisionUpdateError
+            raise PendingDecisionWriteError
         previous = self.stored
         yield FakeAnalysis(self, item)
         if resume_operation and self.fail_final_commit:
@@ -390,7 +390,7 @@ class TestUpdate:
         pending = analyses.stored["pending_court_decision"]
         assert pending["changes"][0]["current"] == "Curated position."
         analyses.fail_final_commit = False
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.update_court_decision(1, COLD_ID, ["Court's Position"], version, MODERATOR)
         with pytest.raises(StaleReconciliationError):
             service.reconcile_court_decision(1, "stale", verified, MODERATOR)

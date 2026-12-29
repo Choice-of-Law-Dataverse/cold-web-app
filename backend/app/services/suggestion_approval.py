@@ -131,7 +131,7 @@ def insert_court_decision(nocodb: NocoDBService, decision: ProposedCourtDecision
     return int(record_id)
 
 
-def add_court_decision_links(nocodb_service: NocoDBService, decision: ProposedCourtDecision, merged_id: int) -> SavedRecord:
+def add_jurisdiction_and_pdf(nocodb_service: NocoDBService, decision: ProposedCourtDecision, merged_id: int) -> SavedRecord:
     """Report unconfirmed additions without retrying creation of the saved decision."""
     jurisdiction_ids = resolve_jurisdiction_ids(nocodb_service, decision.jurisdiction)
     unsaved: list[str] = []

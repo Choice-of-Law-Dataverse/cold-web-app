@@ -27,7 +27,7 @@ from app.schemas.suggestions import (
     SuggestionPayload,
     SuggestionResponse,
 )
-from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionUpdateError
+from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionWriteError
 from app.services.court_decision_update import (
     CourtDecisionAmbiguousError,
     CourtDecisionChangedError,
@@ -244,7 +244,7 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         SuggestionAlreadyModeratedError,
         AnalysisUnfinishedError,
         SuggestedEditError,
-        PendingDecisionUpdateError,
+        PendingDecisionWriteError,
         StaleReconciliationError,
     ) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e

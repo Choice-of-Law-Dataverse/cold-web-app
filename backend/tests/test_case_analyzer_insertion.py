@@ -17,7 +17,7 @@ from app.services.proposed_court_decision import (
     merge_opinions,
     propose_court_decision,
 )
-from app.services.suggestion_approval import add_court_decision_links
+from app.services.suggestion_approval import add_jurisdiction_and_pdf
 
 type PayloadBuilder = Callable[..., dict[str, Any]]
 
@@ -426,7 +426,7 @@ def test_approval_attaches_only_the_pdf_stored_with_the_draft(stored_url: str | 
     item = {"id": 7, "payload": submitted, "submitted_data": submitted, "data": {"pdf_url": stored_url}}
 
     with patch("app.services.suggestion_approval.download_blob_with_managed_identity", return_value=b"%PDF") as download:
-        add_court_decision_links(nocodb, propose_court_decision(item), 3)
+        add_jurisdiction_and_pdf(nocodb, propose_court_decision(item), 3)
 
     assert [call.args[0] for call in download.call_args_list] == ([stored_url] if stored_url else [])
     assert nocodb.upload_file.call_count == len(download.call_args_list)

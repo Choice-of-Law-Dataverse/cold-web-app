@@ -35,7 +35,7 @@ from app.services.proposed_court_decision import (
     propose_court_decision,
     submitted_pdf,
 )
-from app.services.suggestion_approval import add_court_decision_links, insert_court_decision, normalize_domestic_instruments
+from app.services.suggestion_approval import add_jurisdiction_and_pdf, insert_court_decision, normalize_domestic_instruments
 from app.services.suggestions import SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
@@ -325,7 +325,7 @@ class ModerationService:
             raise CreationRefusedError from refusal
 
         with self._resume_operation(suggestion_id, operation_id, "create") as (analysis, data, pending):
-            created = add_court_decision_links(nocodb, decision, pending["record_id"])
+            created = add_jurisdiction_and_pdf(nocodb, decision, pending["record_id"])
             note = (
                 CASE_ANALYZER_APPROVAL_NOTE
                 if selection is None

@@ -31,7 +31,7 @@ from app.routes.suggestions import (
 )
 from app.schemas.suggestions import CourtDecisionCreateRequest, ReconcileCreationRequest
 from app.services import suggestion_approval
-from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionUpdateError
+from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionWriteError
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
@@ -129,13 +129,13 @@ class TestCaseAnalyzerDecisions:
             analysis.save_data({"pending_court_decision": {"operation_id": "test"}})
         assert _row(engine, table)["moderation_status"] == "completed"
         service = _moderation(analyses, FakeNocoDB())
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.approve(CASE_ANALYZER, 1, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.reject(CASE_ANALYZER, 1, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             analyses.delete(1)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             analyses.submit(1, {"abstract": "late edit"})
         assert _row(engine, table)["data"]["pending_court_decision"]["operation_id"] == "test"
 
@@ -314,7 +314,7 @@ class TestCreationRecovery:
         pending = _row(engine, table)["data"]["pending_court_decision"]
         assert pending["record_id"] == known_id
         assert pending["fields"]["Jurisdictions"] == "Switzerland"
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.approve(CASE_ANALYZER, 1, MODERATOR)
         if known_id is not None:
             for wrong in (None, 123):
@@ -356,13 +356,13 @@ class TestCreationRecovery:
         assert pending["recordId"] is None
         assert pending["fields"] == {"Abstract": "Abstract text."}
         operation = pending["operationId"]
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.create_court_decision(1, selection, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.approve(CASE_ANALYZER, 1, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.reject(CASE_ANALYZER, 1, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             store.delete(1)
         with pytest.raises(StaleReconciliationError):
             service.reconcile_court_decision(1, operation, [], MODERATOR)
@@ -968,7 +968,7 @@ class TestDecisionRoutes:
         ("error", "status_code"),
         [
             (SuggestionNotFoundError("missing"), 404),
-            (PendingDecisionUpdateError(), 409),
+            (PendingDecisionWriteError(), 409),
             (RuntimeError("boom"), 500),
         ],
     )
