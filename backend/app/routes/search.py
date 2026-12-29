@@ -74,7 +74,7 @@ router = APIRouter(
         "Literature, Arbitral Awards, Arbitral Rules, Arbitral Provisions, "
         "Arbitral Institutions, Jurisdictions, and Questions.\n\n"
         "Results are ranked by relevance and returned in a paginated envelope. "
-        "Accents, word endings and common synonyms are ignored (`UK` finds the United Kingdom). "
+        "Accents, word endings, and common synonyms are ignored (`UK` finds the United Kingdom). "
         "A misspelled word is corrected, and `correctedQuery` then holds the query that was searched. "
         "Put words in double quotes to find that exact phrase. "
         "When few records contain every word, records that contain only the most distinctive ones follow.\n\n"

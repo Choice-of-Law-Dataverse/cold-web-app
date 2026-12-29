@@ -132,15 +132,15 @@ Every page is also available as Markdown by adding `.md` to its path, for exampl
 
 CoLD search is a full-text search over every published record. Visitors can enter ordinary words without special operators:
 
-- Accents, capitals, common English word endings and stop words make no difference.
+- Accents, capitals, common English word endings, and stop words make no difference.
 - Common synonyms and names of jurisdictions are understood, so `UK` finds records of the United Kingdom.
 - A misspelled word is corrected, and the results say which query was searched instead.
 - Words in double quotes must appear as that exact phrase.
 - When few records contain every word, records that contain only the most distinctive words follow.
 
-An exact title, citation or CoLD ID, such as `CD-CHE-1020`, puts its record first.
+An exact title, citation, or CoLD ID, such as `CD-CHE-1020`, puts its record first.
 
-Searchable text is assembled from the identifiers and the most useful display and relationship fields for each supported record type. Depending on the dataset, this can include titles, citations, translations, provisions, questionnaire text and answers, abstracts, jurisdictions, legal families, themes, and linked records. An instrument is also found by the text of its legal provisions. These search documents are maintained in database views that are refreshed every 15 minutes, so a newly published record can take a little longer to appear in search than on its own page. The OpenAPI response models describe the fields returned to clients.
+Searchable text is assembled from the identifiers and the most useful display and relationship fields for each supported record type. Depending on the dataset, this can include titles, citations, translations, provisions, questionnaire text and answers, abstracts, jurisdictions, and themes. An instrument is also found by the text of its legal provisions. These search documents are maintained in database views that are refreshed every 15 minutes, so a newly published or corrected record can take a little longer to appear in search than on its own page, and a deleted one can stay listed until the next refresh. The OpenAPI response models describe the fields returned to clients.
 
 The search endpoint supports:
 

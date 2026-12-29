@@ -228,9 +228,13 @@ graph TD
     SV --> IIS[international_instruments]
     SV --> LS[literature]
     
-    %% Search Function
-    SV --> SF[search_all function]
-    SF --> API[FastAPI Search Endpoints]
+    %% Ranked Search
+    SV --> SF[search_all_v2 function]
+    SF --> SD[search_documents]
+    SD --> SW[search_words]
+    SF -->|browsing| API[FastAPI Search Endpoints]
+    SD -->|ranking| API
+    SW -->|typo correction| API
 ```
 
 ### Search Views (without `_complete`)
@@ -242,7 +246,9 @@ graph LR
     subgraph "Full-Text Search System"
         FTS[Full-Text Search Views] --> TSV[tsvector columns]
         TSV --> GIN[GIN Indexes]
-        GIN --> SF[search_all function]
+        GIN --> SF[search_all_v2 function]
+        SF --> SD[search_documents<br/>weighted text]
+        SD --> SW[search_words<br/>typo correction]
     end
     
     subgraph "Search Views"
@@ -263,9 +269,8 @@ graph LR
     SV6 --> FTS
     SV7 --> FTS
     
-    SF --> PAGINATED[Paginated Results]
-    SF --> FILTERED[Filtered by Jurisdiction/Theme]
-    SF --> RANKED[Relevance Ranked]
+    SF --> LISTED[Records Listed Without Search Words]
+    SD --> RANKED[Records Ranked by Relevance]
 ```
 
 ## Data Flow and Transformation Pipeline
@@ -307,7 +312,7 @@ graph TD
 ### 1. **Comprehensive Data Model**
 - **18 base tables** covering all aspects of choice of law data
 - **32 junction tables** for many-to-many relationships
-- **23 materialized views** for optimized queries
+- **Materialized views** for optimized queries
 
 ### 2. **Advanced Search Capabilities**
 - Full-text search across all entity types
@@ -337,6 +342,7 @@ SELECT data_views.refresh_all_materialized_views();
 This function:
 - Detects views with unique indexes for concurrent refresh
 - Falls back to non-concurrent refresh when needed
+- Refreshes the `search_*` views last, because they are built from the others
 - Provides logging for monitoring refresh operations
 
 ## Files in this Directory
