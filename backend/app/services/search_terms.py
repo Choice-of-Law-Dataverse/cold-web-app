@@ -5,6 +5,8 @@ punctuation before comparing. Add to these tables when a search misses records f
 then run `python -m evals.search` to check that nothing else got worse.
 """
 
+_ABSENCE_OF_CHOICE = ("absence of choice", "absence of a choice", "failure to choose")
+
 EQUIVALENT_TERMS: tuple[tuple[str, ...], ...] = (
     ("tacit", "implied", "implicit"),
     ("tacitly", "impliedly", "implicitly"),
@@ -14,7 +16,7 @@ EQUIVALENT_TERMS: tuple[tuple[str, ...], ...] = (
     ("overriding mandatory", "internationally mandatory", "lois de police", "Eingriffsnormen"),
     ("non-State law", "rules of law", "lex mercatoria"),
     ("party autonomy", "freedom of choice"),
-    ("absence of choice", "no choice of law", "did not choose", "not chosen"),
+    _ABSENCE_OF_CHOICE,
     ("closest connection", "most significant relationship", "closely connected"),
     ("conflict of laws", "private international law"),
     ("governing law", "applicable law", "proper law"),
@@ -24,13 +26,21 @@ EQUIVALENT_TERMS: tuple[tuple[str, ...], ...] = (
     ("PICC", "UNIDROIT Principles"),
     ("PILA", "IPRG", "LDIP", "Private International Law Act"),
     ("CISG", "Convention on Contracts for the International Sale of Goods", "Vienna Sales Convention"),
-    ("Rome I", "593/2008"),
     ("Rome Convention", "1980 Rome Convention", "Convention on the law applicable to contractual obligations"),
     ("Mexico Convention", "Inter-American Convention on the Law Applicable to International Contracts"),
     ("BGH", "Bundesgerichtshof"),
     ("BGer", "BGE", "Bundesgericht", "Swiss Federal Supreme Court", "Federal Supreme Court of Switzerland"),
 )
 """Groups whose members mean the same to a choice of law researcher."""
+
+ONE_WAY_TERMS: dict[str, tuple[str, ...]] = {
+    "no choice of law": _ABSENCE_OF_CHOICE,
+    "did not choose": _ABSENCE_OF_CHOICE,
+    "not chosen": _ABSENCE_OF_CHOICE,
+    "Rome I": ("Rome I", "593/2008"),
+}
+"""What to look up for an expression that is no use as a synonym itself. PostgreSQL ignores words such as "not" and
+"I", so looking up "not chosen" would find every record with "chosen", and "Rome I" every record with "Rome"."""
 
 JURISDICTION_ALIASES: dict[str, tuple[str, ...]] = {
     "Argentina": ("Argentine", "Argentinian"),
@@ -105,10 +115,17 @@ JURISDICTION_ALIASES: dict[str, tuple[str, ...]] = {
 }
 """Other names for a jurisdiction, keyed by the name CoLD publishes."""
 
-STOP_WORDS = frozenset(
-    """a about all also am an and any are as at be been being but by can could did do does for from had
+VERSUS_WORDS = frozenset({"v", "vs", "versus"})
+"""Words between the parties to a case. `data_views.search_normalize` removes the same ones from every record, so a
+search that kept them, even in a quoted phrase, would find nothing."""
+
+STOP_WORDS = (
+    frozenset(
+        """a about all also am an and any are as at be been being but by can could did do does for from had
     happen happens has have how i if in into is it its may me might must my no not of on or our shall should so
-    such than that the their them then there these they this those to under upon us v versus vs was we were what
-    when where whether which who whom whose why will with would you your""".split()
+    such than that the their them then there these they this those to under upon us was we were what when where
+    whether which who whom whose why will with would you your""".split()
+    )
+    | VERSUS_WORDS
 )
 """Words a query can lose without changing what it asks for."""

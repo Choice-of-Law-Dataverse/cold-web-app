@@ -84,6 +84,38 @@ class TestParseQuery:
     def test_the_name_leaves_out_versus(self):
         assert _parse("Vita Food v Rules").name == "vita food rules"
 
+    @pytest.mark.parametrize("query", ['"Vita Food v Rules"', '"Vita Food vs. Rules"'])
+    def test_a_quoted_case_name_leaves_out_versus(self, query: str):
+        assert [term.alternatives for term in _parse(query).terms] == [("vita food rules",)]
+
+    def test_a_quoted_phrase_is_required_even_when_repeated_without_quotes(self):
+        assert [(term.literal, term.required) for term in _parse('"rules" rules party').terms] == [
+            ("rules", True),
+            ("party", False),
+        ]
+
+    @pytest.mark.parametrize("query", ["absence of choice", "did not choose", "not chosen", "no choice of law"])
+    def test_a_missing_choice_is_not_looked_up_as_any_choice(self, query: str):
+        [term] = _parse(query).terms
+        assert term.alternatives == ("absence of choice", "absence of a choice", "failure to choose")
+
+    @pytest.mark.parametrize("query", ["section 3", "Sec. 3", "s 3"])
+    def test_a_section_is_not_looked_up_as_a_bare_number(self, query: str):
+        [term] = _parse(query).terms
+        assert term.alternatives == ("section 3", "sec 3")
+
+    def test_initials_of_a_jurisdiction_are_understood_but_not_looked_up(self):
+        [term] = _parse("U.S.").terms
+        assert term.jurisdiction == "united states of america"
+        assert "u s" not in term.alternatives
+
+    def test_the_number_of_rome_i_does_not_find_every_mention_of_rome(self):
+        assert _parse("Rome I").terms[0].alternatives == ("rome i", "593 2008")
+        assert _parse("593/2008").terms[0].alternatives == ("593 2008",)
+
+    def test_a_correction_is_shown_where_the_word_was_typed(self):
+        assert _parse('"mandatry rules" mandatry').corrected_query == '"mandatry rules" mandatory'
+
     def test_only_the_first_words_of_a_long_query_are_looked_up(self):
         vocabulary = _Vocabulary()
         parse_query(" ".join(f"xqzz{number}" for number in range(5000)), vocabulary)

@@ -15,14 +15,18 @@ from typing import Any, Protocol
 from rapidfuzz import process
 from rapidfuzz.distance import OSA
 
-from app.services.search_terms import EQUIVALENT_TERMS, JURISDICTION_ALIASES, STOP_WORDS
+from app.services.search_terms import EQUIVALENT_TERMS, JURISDICTION_ALIASES, ONE_WAY_TERMS, STOP_WORDS, VERSUS_WORDS
 
 Tokens = tuple[str, ...]
 
+_ARTICLE = ("article", "art", "arts", "articles")
+_SECTION = ("section", "sec")
 PINPOINT_WORDS: dict[str, tuple[str, ...]] = {
-    word: group for group in (("article", "art", "arts", "articles"), ("section", "sec", "s")) for word in group
+    **dict.fromkeys(_ARTICLE, _ARTICLE),
+    **dict.fromkeys((*_SECTION, "s"), _SECTION),
 }
-"""Words that, before a number, point to a place inside an instrument."""
+"""Words that, before a number, point to a place inside an instrument, with the words to look up for each. "s" is not
+looked up, because PostgreSQL ignores it and would find every record with the number."""
 
 MIN_CORRECTED_LENGTH = 4
 MIN_PREFIX_LENGTH = 4
@@ -193,6 +197,7 @@ chosen AS (
         row_number() OVER (
             ORDER BY
                 r.unanswered,
+                r.complete DESC,
                 CASE WHEN :sort_by_date THEN r.result_date END DESC NULLS LAST,
                 r.exact DESC,
                 r.rank DESC,
@@ -245,6 +250,7 @@ class Term:
     jurisdiction: str | None = None
     """The jurisdiction the term names. It is matched in full, so that "Guinea" is not found by "Equatorial"."""
     required: bool = False
+    """Whether every result must match it, as it must a jurisdiction or a quoted phrase."""
     pinpoint: bool = False
     """Whether it points inside a record, as "article 3" does, and so is no part of a record's name."""
 
@@ -272,15 +278,24 @@ def _joined(tokens: Iterable[str]) -> str:
 
 
 def _build_synonyms() -> dict[Tokens, Term]:
+    """The term each known expression stands for.
+
+    Names of jurisdictions that are common words ("US") or initials ("U.S.") are recognized but not looked up in the
+    text, where they would find unrelated records.
+    """
     synonyms: dict[Tokens, Term] = {}
     for group in EQUIVALENT_TERMS:
         phrases = [tokenize(term) for term in group]
         term = Term("", tuple(dict.fromkeys(_joined(phrase) for phrase in phrases)))
         synonyms.update(dict.fromkeys(phrases, term))
+    for typed, group in ONE_WAY_TERMS.items():
+        synonyms[tokenize(typed)] = Term("", tuple(_joined(tokenize(term)) for term in group))
     for name, aliases in JURISDICTION_ALIASES.items():
         canonical = tokenize(name)
         phrases = [canonical, *(tokenize(alias) for alias in aliases)]
-        elsewhere = tuple(_joined(phrase) for phrase in phrases if not STOP_WORDS.issuperset(phrase))
+        elsewhere = tuple(
+            _joined(phrase) for phrase in phrases if not STOP_WORDS.issuperset(phrase) and all(len(word) > 1 for word in phrase)
+        )
         term = Term("", elsewhere, jurisdiction=_joined(canonical), required=True)
         synonyms.update(dict.fromkeys(phrases, term))
     return synonyms
@@ -305,15 +320,15 @@ def _correct(word: str, vocabulary: Vocabulary) -> str | None:
 
 def _read_words(query: str, vocabulary: Vocabulary) -> tuple[list[_Word], str | None]:
     """Split the query into words, completing or correcting those no record contains."""
-    typed: list[tuple[_Word, str]] = []
+    typed: list[tuple[_Word, tuple[int, int]]] = []
     remaining = MAX_QUERY_WORDS
     for match in _CHUNK.finditer(query):
         quoted = match.group(1) is not None
         text = match.group(1) if quoted else match.group(2)
-        tokens = tuple(token[:MAX_WORD_LENGTH] for token in tokenize(text)[:remaining])
+        tokens = tuple(token[:MAX_WORD_LENGTH] for token in tokenize(text) if token not in VERSUS_WORDS)[:remaining]
         if tokens:
             remaining -= len(tokens)
-            typed.append((_Word(tokens, quoted), text))
+            typed.append((_Word(tokens, quoted), match.span()))
 
     unsure = [
         word.tokens[0]
@@ -323,8 +338,8 @@ def _read_words(query: str, vocabulary: Vocabulary) -> tuple[list[_Word], str | 
     known = vocabulary.known(list(dict.fromkeys(unsure))) if unsure else {}
 
     words: list[_Word] = []
-    corrected = query
-    for word, text in typed:
+    corrections: list[tuple[int, int, str]] = []
+    for word, (start, end) in typed:
         token = word.tokens[0]
         is_known, starts_a_word = (
             known.get(token, (True, False)) if len(word.tokens) == 1 and not word.quoted else (True, False)
@@ -335,9 +350,12 @@ def _read_words(query: str, vocabulary: Vocabulary) -> tuple[list[_Word], str | 
             words.append(replace(word, prefix=True))
         elif correction := _correct(token, vocabulary):
             words.append(_Word((correction,)))
-            corrected = re.sub(rf"(?<!\w){re.escape(text)}(?!\w)", correction, corrected, count=1)
+            corrections.append((start, end, correction))
         else:
             words.append(word)
+    corrected = query
+    for start, end, correction in reversed(corrections):
+        corrected = corrected[:start] + correction + corrected[end:]
     return words, corrected if corrected != query else None
 
 
@@ -376,11 +394,16 @@ def _read_terms(words: list[_Word]) -> list[Term]:
         else:
             position += 1
             if word.quoted or len(word.tokens) != 1 or word.tokens[0] not in STOP_WORDS:
-                terms.append(Term(_joined(word.tokens), (_joined(word.tokens),), prefix=word.prefix))
-    return list({term.alternatives: term for term in terms}.values())
+                phrase = _joined(word.tokens)
+                terms.append(Term(phrase, (phrase,), prefix=word.prefix, required=word.quoted))
+    unique: dict[Tokens, Term] = {}
+    for term in terms:
+        if term.required or term.alternatives not in unique:
+            unique[term.alternatives] = term
+    return list(unique.values())
 
 
 def parse_query(query: str, vocabulary: Vocabulary) -> ParsedQuery:
     words, corrected_query = _read_words(query, vocabulary)
-    name = _joined(token for word in words for token in word.tokens if token not in {"v", "vs", "versus"})
+    name = _joined(token for word in words for token in word.tokens)
     return ParsedQuery(_read_terms(words), name, corrected_query)
