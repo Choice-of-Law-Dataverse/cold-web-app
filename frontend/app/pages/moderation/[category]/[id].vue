@@ -58,15 +58,26 @@
         color="error"
         :title="lastUpdateError"
       />
-      <CourtDecisionRecovery
-        v-if="isCaseAnalyzer && suggestion.pendingCourtDecision"
-        :key="suggestion.pendingCourtDecision.operationId"
-        :pending="suggestion.pendingCourtDecision"
-        :suggestion-id="suggestionId"
-        @resolved="handleUpdated"
-        @returned="handleReturnedToReview"
-        @failed="refreshSuggestion()"
-      />
+      <template v-if="isCaseAnalyzer && suggestion.pendingCourtDecision">
+        <CourtDecisionCreationRecovery
+          v-if="suggestion.pendingCourtDecision.kind === 'create'"
+          :key="`${suggestion.pendingCourtDecision.operationId}-${suggestion.pendingCourtDecision.recordId}`"
+          :pending="suggestion.pendingCourtDecision"
+          :suggestion-id="suggestionId"
+          @resolved="handleUpdated"
+          @returned="handleReturnedToReview"
+          @failed="refreshSuggestion()"
+        />
+        <CourtDecisionRecovery
+          v-else
+          :key="suggestion.pendingCourtDecision.operationId"
+          :pending="suggestion.pendingCourtDecision"
+          :suggestion-id="suggestionId"
+          @resolved="handleUpdated"
+          @returned="handleReturnedToReview"
+          @failed="refreshSuggestion()"
+        />
+      </template>
       <CourtDecisionReviewPanel
         v-else-if="isCaseAnalyzer && isActionable && !publishingObstacle"
         v-model:updating="updating"
@@ -354,6 +365,7 @@ import { getStatusBadgeColor, getStatusLabel } from "@/utils/moderationStatus";
 import { formatDateLong } from "@/utils/format";
 import CourtDecisionReviewPanel from "@/components/moderation/CourtDecisionReviewPanel.vue";
 import CourtDecisionRecovery from "@/components/moderation/CourtDecisionRecovery.vue";
+import CourtDecisionCreationRecovery from "@/components/moderation/CourtDecisionCreationRecovery.vue";
 import DetailRow from "@/components/ui/DetailRow.vue";
 import {
   getBasePathForCollection,
@@ -457,6 +469,8 @@ const filteredPayload = computed(() => {
     "draft_id",
     "notes",
     "edit_entity_id",
+    "pending_court_decision",
+    "reconciled_court_decisions",
   ]);
 
   const filtered: Record<string, unknown> = {};

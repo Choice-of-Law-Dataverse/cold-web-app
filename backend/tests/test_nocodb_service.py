@@ -191,6 +191,10 @@ def test_update_row_sends_the_record_id_in_the_body(mocker: MockerFixture) -> No
     )
 
 
+def _create_record(service: NocoDBService) -> None:
+    service.create_row(COURT_DECISIONS_TABLE_ID, {"Abstract": "New"})
+
+
 def _write_text(service: NocoDBService) -> None:
     service.update_row(COURT_DECISIONS_TABLE_ID, 7, {"Abstract": "New"})
 
@@ -206,7 +210,16 @@ def _reply(status_code: int, body: bytes = b"{}") -> requests.Response:
     return response
 
 
-@pytest.mark.parametrize("write", [_write_text, _write_link])
+def test_creation_requires_a_readable_record(mocker: MockerFixture) -> None:
+    service = NocoDBService("https://nocodb.example", "token")
+    service.session = mocker.Mock()
+    service.session.post.return_value = _reply(200, b"null")
+    with pytest.raises(WriteOutcomeUnknownError):
+        _create_record(service)
+    service.session.post.assert_called_once()
+
+
+@pytest.mark.parametrize("write", [_create_record, _write_text, _write_link])
 @pytest.mark.parametrize(
     ("outcome", "error"),
     [
