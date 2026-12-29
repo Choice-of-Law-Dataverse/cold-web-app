@@ -1344,6 +1344,8 @@ export interface components {
       instance?: string | null;
       /** @description The choice-of-law issue addressed by the court. */
       choiceOfLawIssue?: string | null;
+      /** @description True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them. */
+      unreviewedAiSummary?: boolean | null;
       /** @description URL to the official source PDF. */
       officialSourcePdf?: string | null;
       /** @description Alpha-3 code of the jurisdiction. */
@@ -1441,6 +1443,7 @@ export interface components {
       caseRank?: string | null;
       englishTranslation?: string | null;
       choiceOfLawIssue?: string | null;
+      unreviewedAiSummary?: boolean | null;
       courtSPosition?: string | null;
       translatedExcerpt?: string | null;
       relevantFacts?: string | null;
@@ -1488,6 +1491,8 @@ export interface components {
       instance?: string | null;
       /** @description The choice-of-law issue addressed by the court. */
       choiceOfLawIssue?: string | null;
+      /** @description True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them. */
+      unreviewedAiSummary?: boolean | null;
       /** @description URL to the official source PDF. */
       officialSourcePdf?: string | null;
       /** @description Alpha-3 code of the jurisdiction. */

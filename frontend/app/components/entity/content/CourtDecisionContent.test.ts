@@ -42,6 +42,7 @@ function mountCase(
         PdfLink: true,
         RelatedQuestions: true,
         SourceExternalLink: true,
+        UAlert: { props: ["title"], template: "<p>{{ title }}</p>" },
         USwitch: true,
       },
     },
@@ -101,6 +102,19 @@ describe("CourtDecisionContent", () => {
     expect(wrapper.text()).toContain("CoLD has no summary of this case yet.");
     expect(wrapper.text()).not.toContain("Court's Position");
     expect(mountCase().text()).not.toContain("has no summary");
+  });
+
+  it("says so on the page and in the side panel when AI wrote the summary and nobody reviewed it", () => {
+    const note = "AI-generated summary, not reviewed by a person";
+
+    expect(mountCase({ unreviewedAiSummary: true }).text()).toContain(note);
+    expect(mountCase({ unreviewedAiSummary: true }, true).text()).toContain(
+      note,
+    );
+    expect(mountCase({ unreviewedAiSummary: false }).text()).not.toContain(
+      note,
+    );
+    expect(mountCase().text()).not.toContain(note);
   });
 
   it("asks for the answers of the deciding country", () => {

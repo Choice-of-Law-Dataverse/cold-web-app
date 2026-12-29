@@ -36,6 +36,9 @@
           {{ answer }}
         </p>
         <p v-if="text" class="result__text">{{ text }}</p>
+        <p v-if="text && isUnreviewedAiText" class="result__ai-note">
+          Written by AI, not reviewed by a person
+        </p>
       </div>
 
       <div class="result__aside">
@@ -147,6 +150,11 @@ const text = computed(
       .map((key) => fieldText(data.value, key))
       .find(Boolean) ?? "",
 );
+
+const isUnreviewedAiText = computed(() => {
+  const key = searchCard.value?.unreviewedAiText;
+  return !!key && searchResultField(data.value, key) === true;
+});
 
 const isOpenAccess = computed(() => {
   const value = searchResultField(data.value, "openAccess");
@@ -291,6 +299,12 @@ function open(event: MouseEvent) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+
+.result__ai-note {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--color-cold-night) 70%, white);
 }
 
 .result__answer + .result__text {

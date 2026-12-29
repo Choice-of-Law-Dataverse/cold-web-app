@@ -17,9 +17,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx2
-from jev_eval import fetch_corpus
 
 from app.case_analyzer.utils.pdf_handler import extract_text_from_pdf
+from scripts.jev_eval import fetch_corpus
 
 MAX_PDF_BYTES = 50 * 1024 * 1024
 
