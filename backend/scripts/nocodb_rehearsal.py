@@ -14,7 +14,7 @@ from sqlalchemy.engine.reflection import Inspector
 
 DEFAULT_SCHEMA = "p1q5x3pj29vkrdr"
 DEFAULT_DATA_VIEWS_SCHEMA = "data_views"
-EXPECTED_DATA_VIEW_OBJECTS = 69
+EXPECTED_DATA_VIEW_OBJECTS = 73
 
 LINK_TABLES = {
     "_nc_m2m_Jurisdictions_Court_Decisions": {

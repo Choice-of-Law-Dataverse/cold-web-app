@@ -36,7 +36,7 @@ from app.services.azure_storage import (
 from app.services.case_analysis_store import (
     AnalysisSubmittedError,
     CaseAnalysisStore,
-    PendingDecisionUpdateError,
+    PendingDecisionWriteError,
     require_open,
 )
 from app.services.suggestions import SuggestionNotFoundError
@@ -489,7 +489,7 @@ def submit_for_approval(
             raise HTTPException(status_code=404, detail="Draft not found") from e
         except AnalysisSubmittedError as e:
             return _submitted_response(e)
-        except PendingDecisionUpdateError as e:
+        except PendingDecisionWriteError as e:
             raise HTTPException(status_code=409, detail="The draft is already being moderated.") from e
         except Exception as e:
             logger.exception("Failed to submit draft %d: %s", body.draft_id, str(e))

@@ -67,7 +67,7 @@ Across the two workflows, the harness:
 4. starts NocoDB `2026.08.2` against the same restored database;
 5. captures both containers' migration logs and version responses;
 6. refreshes all materialized views before every structural snapshot;
-7. verifies all 69 `data_views` objects, non-empty view results, base-table row counts,
+7. verifies the number of `data_views` objects, non-empty view results, base-table row counts,
    `COLUMN_MAPPINGS`, junction-table keys, and uppercase jurisdiction filters;
 8. exercises `MainDBWriter` insert/link behavior and, when `NOCODB_API_TOKEN` is set, the NocoDB
    REST read/create/link/read path; and
@@ -101,10 +101,15 @@ TARGET_NOCO_VERSION=2026.09.0 pnpm run rehearse:nocodb run
 
 The harness intentionally does not perform these actions:
 
-- Ask a developer to run
-  `cd backend && MIGRATIONS_SQL_CONN_STRING=postgresql://... make migrate-views` with the local
-  connection and confirm the Alembic views head applies cleanly. Repository policy reserves
-  migrations for the developer.
+- Ask a developer to apply the Alembic views head to the local copy and confirm that it applies
+  cleanly. Repository policy reserves migrations for the developer.
+
+  ```bash
+  cd backend
+  uv run alembic -c alembic_views/alembic.ini \
+    -x sql-url=postgresql://postgres:local-rehearsal-only@127.0.0.1:5433/cold upgrade head
+  ```
+
 - Run `cd backend && make check` with the local connection configured.
 - Have an editor inspect the local NocoDB UI at <http://127.0.0.1:8080>.
 - Upgrade the production Container App. Do that only after the PostgreSQL resizing work has landed

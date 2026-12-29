@@ -77,6 +77,22 @@ describe("SearchResultCard", () => {
     expect(decision.get(".result__text").text()).toBe(choiceOfLawIssue);
   });
 
+  it("marks a text that AI wrote and nobody reviewed", () => {
+    const marked = mountCard({ ...DECISION, unreviewedAiSummary: true });
+    expect(marked.get(".result__ai-note").text()).toBe(
+      "Written by AI, not reviewed by a person",
+    );
+
+    const unmarked = [
+      DECISION,
+      { ...DECISION, unreviewedAiSummary: false },
+      { ...DECISION, unreviewedAiSummary: true, choiceOfLawIssue: null },
+    ];
+    for (const result of unmarked) {
+      expect(mountCard(result).find(".result__ai-note").exists()).toBe(false);
+    }
+  });
+
   it("sets a court decision like the record it opens", () => {
     const wrapper = mountCard(DECISION);
 

@@ -1,5 +1,5 @@
-from datetime import date
-from typing import Any, Self
+from datetime import date, datetime
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -301,10 +301,30 @@ class CourtDecisionFieldChange(BaseModel):
 class PendingCourtDecisionUpdate(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
+    kind: Literal["update"] = "update"
     operation_id: str
     record_id: int
     cold_id: str
     changes: list[CourtDecisionFieldChange]
+
+
+class PendingCourtDecisionCreation(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    kind: Literal["create"]
+    operation_id: str
+    started_at: datetime
+    fields: dict[str, str] = Field(description="Selected values at the time of creation.")
+    record_id: int | None = Field(description="NocoDB record ID if the insert was confirmed.")
+
+
+class ReconcileCreationRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    operation_id: str = Field(min_length=1)
+    record_id: int | None = Field(
+        gt=0, strict=True, description="Verified NocoDB record ID. Send null only after checking that NocoDB has no new record."
+    )
 
 
 class ReconcileCourtDecisionRequest(BaseModel):

@@ -6,13 +6,17 @@ from pydantic.alias_generators import to_camel
 
 from app.schemas.requests import FTSFilterOption
 from app.schemas.search_result import AnySearchResult
-from app.schemas.suggestions import NewCourtDecisionField, PendingCourtDecisionUpdate
+from app.schemas.suggestions import NewCourtDecisionField, PendingCourtDecisionCreation, PendingCourtDecisionUpdate
 
 
 class FullTextSearchResponse(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     query: str | None = Field(default=None, description="The search query string that was submitted.")
+    corrected_query: str | None = Field(
+        default=None,
+        description="The query that was searched instead, when a misspelled word was corrected.",
+    )
     filters: list[FTSFilterOption] | None = Field(default=None, description="Active filters applied to the search.")
     total_matches: int = Field(..., description="Total number of matching records across all pages.")
     page: int = Field(..., description="Current page number (1-indexed).")
@@ -64,7 +68,7 @@ class SuggestionDetailItem(BaseModel):
     )
 
     id: int
-    pending_court_decision: PendingCourtDecisionUpdate | None = None
+    pending_court_decision: PendingCourtDecisionUpdate | PendingCourtDecisionCreation | None = None
     submitted_pdf_name: str | None = Field(
         None, description="Name of the PDF a case analysis was made from, or null when it has none."
     )

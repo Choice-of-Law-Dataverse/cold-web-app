@@ -134,12 +134,14 @@ class NocoDBService:
         """
         logger.debug("Creating row in table %s with data: %s", table_id, data)
         url = self._records_url(table_id)
-        resp = self.session.post(url, headers=self.headers, json=data)
-        logger.debug("Create row response: %s %s", resp.status_code, resp.text[:200])
-        resp.raise_for_status()
-        result = resp.json()
-        logger.debug("Created row result: %s", result)
-        return result
+        with _confirmed_write():
+            resp = self.session.post(url, headers=self.headers, json=data)
+            logger.debug("Create row response: %s %s", resp.status_code, resp.text[:200])
+            resp.raise_for_status()
+            result = resp.json()
+            if not isinstance(result, dict):
+                raise WriteOutcomeUnknownError("NocoDB did not return the created record")
+            return result
 
     def update_row(self, table_id: str, record_id: int, data: dict[str, Any]) -> dict[str, Any]:
         """

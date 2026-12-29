@@ -53,18 +53,11 @@ import type {
 import type { HcchAnswerDetailResponse } from "./entities/hcch-answer";
 
 export interface SearchFilters {
-  jurisdiction?: string;
-  theme?: string;
-  type?: string;
-  sortBy?: "date" | "relevance";
+  jurisdiction: string[];
+  theme: string[];
+  type: string[];
+  sortBy: "date" | "relevance";
 }
-
-export interface FilterObjectOption {
-  label: string;
-  coldId?: string;
-}
-
-export type FilterOption = FilterObjectOption | string;
 
 export interface SearchParams {
   query: string;
@@ -141,6 +134,8 @@ export type TypedFilter<T extends TableName> = {
 export interface SearchResponse {
   results: AnySearchResult[];
   totalMatches: number;
+  /** The query that was searched instead, when a misspelled word was corrected. */
+  correctedQuery?: string;
 }
 
 /** Entity type the backend accepts for reader feedback. */

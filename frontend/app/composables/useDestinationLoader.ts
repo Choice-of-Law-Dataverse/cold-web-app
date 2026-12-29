@@ -7,10 +7,9 @@ import {
   type EntitySlug,
 } from "@/composables/useEntityList";
 import { entityListStateFromQuery } from "@/composables/useEntityListState";
-import {
-  searchFiltersFromQuery,
-  searchQueryOptions,
-} from "@/composables/useSearch";
+import { parseQuery } from "vue-router";
+import { searchParamsFromQuery } from "@/composables/useSearchFilters";
+import { searchQueryOptions } from "@/composables/useSearch";
 import { getEntityConfig } from "@/config/entityRegistry";
 
 const LONGEST_WAIT_MS = 2500;
@@ -26,14 +25,10 @@ export function useDestinationLoader() {
   const { client } = useApiClient();
 
   function loadData(url: URL): Promise<unknown> {
-    const query = Object.fromEntries(url.searchParams);
+    const query = parseQuery(url.search);
     if (url.pathname === "/search") {
       return queryClient.prefetchInfiniteQuery(
-        searchQueryOptions(client, {
-          filters: searchFiltersFromQuery(query),
-          pageSize: 10,
-          query: query.q ?? "",
-        }),
+        searchQueryOptions(client, searchParamsFromQuery(query)),
       );
     }
 

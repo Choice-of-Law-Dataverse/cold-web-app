@@ -15,7 +15,9 @@ export interface paths {
      * Full-text search across all CoLD datasets
      * @description Searches across all CoLD datasets: Answers, HCCH Answers, Court Decisions, Domestic/Regional/International Instruments and their Legal Provisions, Literature, Arbitral Awards, Arbitral Rules, Arbitral Provisions, Arbitral Institutions, Jurisdictions, and Questions.
      *
-     *     Results are ranked by relevance and returned in a paginated envelope. Use the repeatable query parameters `tables`, `jurisdictions`, and `themes` to narrow results. Pass each filter value as a separate parameter, e.g. `?tables=Answers&tables=Court+Decisions&jurisdictions=Switzerland`.
+     *     Results are ranked by relevance and returned in a paginated envelope. Accents, word endings, and common synonyms are ignored (`UK` finds the United Kingdom). A misspelled word is corrected, and `correctedQuery` then holds the query that was searched. Put words in double quotes to find that exact phrase. When few records contain every word, records that contain only the most distinctive ones are listed too, after the others when sorted by date.
+     *
+     *     Use the repeatable query parameters `tables`, `jurisdictions`, and `themes` to narrow results. Pass each filter value as a separate parameter, e.g. `?tables=Answers&tables=Court+Decisions&jurisdictions=Switzerland`.
      *
      *     Set `sort_by_date=true` to order results chronologically (newest first) instead of by relevance.
      */
@@ -516,7 +518,7 @@ export interface paths {
     put?: never;
     /**
      * Approve a suggestion
-     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
+     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; an interrupted case analysis insert requires verification before retrying. Requires editor or admin role.
      */
     post: operations["approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post"];
     delete?: never;
@@ -582,6 +584,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/suggestions/case-analyzer/{suggestion_id}/reconcile-creation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record the verified outcome of an interrupted creation */
+    post: operations["reconcile_creation_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_creation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
     parameters: {
       query?: never;
@@ -614,7 +633,7 @@ export interface paths {
     put?: never;
     /**
      * Create a court decision from chosen fields of a case analysis
-     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role.
+     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. If the insert is interrupted, check pendingCourtDecision on the analysis before retrying. Requires editor or admin role.
      */
     post: operations["create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post"];
     delete?: never;
@@ -1342,6 +1361,8 @@ export interface components {
       instance?: string | null;
       /** @description The choice-of-law issue addressed by the court. */
       choiceOfLawIssue?: string | null;
+      /** @description True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them. */
+      unreviewedAiSummary?: boolean | null;
       /** @description URL to the official source PDF. */
       officialSourcePdf?: string | null;
       /** @description Alpha-3 code of the jurisdiction. */
@@ -1439,6 +1460,7 @@ export interface components {
       caseRank?: string | null;
       englishTranslation?: string | null;
       choiceOfLawIssue?: string | null;
+      unreviewedAiSummary?: boolean | null;
       courtSPosition?: string | null;
       translatedExcerpt?: string | null;
       relevantFacts?: string | null;
@@ -1486,6 +1508,8 @@ export interface components {
       instance?: string | null;
       /** @description The choice-of-law issue addressed by the court. */
       choiceOfLawIssue?: string | null;
+      /** @description True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them. */
+      unreviewedAiSummary?: boolean | null;
       /** @description URL to the official source PDF. */
       officialSourcePdf?: string | null;
       /** @description Alpha-3 code of the jurisdiction. */
@@ -2045,6 +2069,8 @@ export interface components {
     FullTextSearchResponse: {
       /** @description The search query string that was submitted. */
       query?: string | null;
+      /** @description The query that was searched instead, when a misspelled word was corrected. */
+      correctedQuery?: string | null;
       /** @description Active filters applied to the search. */
       filters?: components["schemas"]["FTSFilterOption"][] | null;
       /** @description Total number of matching records across all pages. */
@@ -2805,8 +2831,27 @@ export interface components {
       /** @description Everything the analysis can publish. */
       fields: components["schemas"]["NewCourtDecisionField"][];
     };
+    /** PendingCourtDecisionCreation */
+    PendingCourtDecisionCreation: {
+      /** @constant */
+      kind: "create";
+      operationId: string;
+      /** Format: date-time */
+      startedAt: string;
+      /** @description Selected values at the time of creation. */
+      fields: {
+        [key: string]: string;
+      };
+      /** @description NocoDB record ID if the insert was confirmed. */
+      recordId: number | null;
+    };
     /** PendingCourtDecisionUpdate */
     PendingCourtDecisionUpdate: {
+      /**
+       * @default update
+       * @constant
+       */
+      kind: "update";
       operationId: string;
       recordId: number;
       coldId: string;
@@ -2927,6 +2972,12 @@ export interface components {
       operationId: string;
       /** @description Fields verified in NocoDB. Send an empty list if none were saved. */
       savedFields: string[];
+    };
+    /** ReconcileCreationRequest */
+    ReconcileCreationRequest: {
+      operationId: string;
+      /** @description Verified NocoDB record ID. Send null only after checking that NocoDB has no new record. */
+      recordId: number | null;
     };
     /** RecordBase */
     RecordBase: {
@@ -3342,7 +3393,9 @@ export interface components {
     SuggestionDetailItem: {
       id: number;
       pendingCourtDecision?:
-        components["schemas"]["PendingCourtDecisionUpdate"] | null;
+        | components["schemas"]["PendingCourtDecisionUpdate"]
+        | components["schemas"]["PendingCourtDecisionCreation"]
+        | null;
       /** @description Name of the PDF a case analysis was made from, or null when it has none. */
       submittedPdfName?: string | null;
       /** @description Everything a case analysis would publish, as the preview lists it. Null for other categories, and when `unpublishable_reason` says why it cannot be published. */
@@ -4657,6 +4710,44 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SameDateDecisionsResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reconcile_creation_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_creation_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReconcileCreationRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusMessage"];
         };
       };
       /** @description Validation Error */
