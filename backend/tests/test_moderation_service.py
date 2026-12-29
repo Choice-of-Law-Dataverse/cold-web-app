@@ -1,5 +1,6 @@
 """Tests for moderation decisions: one decision per suggestion, nothing recorded on failure."""
 
+import asyncio
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from inspect import iscoroutinefunction
@@ -7,10 +8,11 @@ from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 import sqlalchemy as sa
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -21,20 +23,26 @@ from app.routes.suggestions import (
     approve_suggestion,
     create_court_decision,
     delete_suggestion,
+    get_suggestion_detail,
     preview_court_decision,
+    reconcile_creation,
     reject_suggestion,
     router,
 )
-from app.schemas.suggestions import CourtDecisionCreateRequest
+from app.schemas.suggestions import CourtDecisionCreateRequest, ReconcileCreationRequest
 from app.services import suggestion_approval
-from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionUpdateError
+from app.services.case_analysis_store import AnalysisUnfinishedError, CaseAnalysisStore, PendingDecisionWriteError
 from app.services.moderation import (
     CASE_ANALYZER,
     CASE_ANALYZER_APPROVAL_NOTE,
     JURISDICTION_PAYLOAD_KEYS,
     RESERVED_PAYLOAD_FIELDS,
     THEME_PAYLOAD_KEYS,
+    CreatedRecordExistsError,
+    CreationRefusedError,
+    CreationVerificationError,
     ModerationService,
+    StaleReconciliationError,
     SuggestedEditError,
     UnknownCategoryError,
     category_for_slug,
@@ -53,6 +61,13 @@ MODERATOR = "editor@cold.global"
 LITERATURE = category_for_slug("literature")
 
 
+def _http_error(status: int, body: str = "") -> requests.HTTPError:
+    response = requests.Response()
+    response.status_code = status
+    response._content = body.encode()
+    return requests.HTTPError(response=response)
+
+
 class FakeNocoDB:
     def __init__(self, fail_create: bool = False) -> None:
         self.fail_create = fail_create
@@ -64,9 +79,18 @@ class FakeNocoDB:
 
     def create_row(self, table_id: str, data: dict[str, Any]) -> dict[str, Any]:
         if self.fail_create:
-            raise RuntimeError("NocoDB unavailable")
+            raise _http_error(422)
         self.created.append(data)
         return {"Id": 77}
+
+    def wake(self) -> None:
+        pass
+
+    def get_row(self, table_id: str, record_id: str, fields: list[str]) -> dict[str, Any]:
+        if record_id != "77" or not self.created:
+            raise _http_error(404, '{"error":"ERR_RECORD_NOT_FOUND"}')
+        row = {"Id": 77, **self.created[-1]}
+        return {title: row.get(title) for title in fields}
 
     def link_records(self, **kwargs: Any) -> None:
         self.links.append(kwargs)
@@ -117,13 +141,13 @@ class TestCaseAnalyzerDecisions:
             analysis.save_data({"pending_court_decision": {"operation_id": "test"}})
         assert _row(engine, table)["moderation_status"] == "completed"
         service = _moderation(analyses, FakeNocoDB())
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.approve(CASE_ANALYZER, 1, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             service.reject(CASE_ANALYZER, 1, MODERATOR)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             analyses.delete(1)
-        with pytest.raises(PendingDecisionUpdateError):
+        with pytest.raises(PendingDecisionWriteError):
             analyses.submit(1, {"abstract": "late edit"})
         assert _row(engine, table)["data"]["pending_court_decision"]["operation_id"] == "test"
 
@@ -183,10 +207,15 @@ class TestCaseAnalyzerDecisions:
         engine, table = case_analyzer_table
         _insert_analysis(engine, table, submitted_data=None, data={"abstract": "Legacy abstract."})
 
-        with pytest.raises(RuntimeError, match="NocoDB unavailable"):
-            _moderation(CaseAnalysisStore(table), FakeNocoDB(fail_create=True)).approve(CASE_ANALYZER, 1, MODERATOR)
+        nocodb = FakeNocoDB(fail_create=True)
+        service = _moderation(CaseAnalysisStore(table), nocodb)
+        with pytest.raises(CreationRefusedError):
+            service.approve(CASE_ANALYZER, 1, MODERATOR)
 
         assert _row(engine, table)["moderation_status"] == "pending"
+        assert "pending_court_decision" not in _row(engine, table)["data"]
+        nocodb.fail_create = False
+        assert service.approve(CASE_ANALYZER, 1, MODERATOR).record_id == 77
 
     def test_second_decision_is_refused(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
         engine, table = case_analyzer_table
@@ -241,7 +270,10 @@ class TestCaseAnalyzerDecisions:
         pending = {"operation_id": "test", "record_id": 77, "cold_id": "CD-CHE-1", "changes": []}
         _insert_analysis(engine, table, moderation_status=status, data={"pending_court_decision": pending})
 
-        _moderation(CaseAnalysisStore(table), FakeNocoDB()).reconcile_court_decision(1, "test", [], MODERATOR)
+        service = _moderation(CaseAnalysisStore(table), FakeNocoDB())
+        with pytest.raises(StaleReconciliationError):
+            service.reconcile_creation(1, "test", None, MODERATOR)
+        service.reconcile_court_decision(1, "test", [], MODERATOR)
 
         assert "pending_court_decision" not in _row(engine, table)["data"]
 
@@ -250,6 +282,194 @@ class TestCaseAnalyzerDecisions:
 
         with pytest.raises(SuggestionNotFoundError):
             _moderation(CaseAnalysisStore(table), FakeNocoDB()).reject(CASE_ANALYZER, 404, MODERATOR)
+
+
+class TestCreationRecovery:
+    def test_does_not_insert_if_the_review_cannot_be_recorded(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table)
+        nocodb = FakeNocoDB()
+        service = _moderation(CaseAnalysisStore(table), nocodb)
+        monkeypatch.setattr(Session, "commit", MagicMock(side_effect=RuntimeError("commit failed")))
+        with pytest.raises(RuntimeError, match="commit failed"):
+            service.approve(CASE_ANALYZER, 1, MODERATOR)
+        assert not nocodb.created
+        assert "pending_court_decision" not in _row(engine, table)["data"]
+
+    @pytest.mark.parametrize("body", [{}, {"recordId": 0}, {"recordId": True}, {"recordId": -1}])
+    def test_requires_a_positive_id_or_explicit_null(self, body: dict[str, Any]) -> None:
+        with pytest.raises(ValidationError):
+            ReconcileCreationRequest.model_validate({"operationId": "op", **body})
+
+    @pytest.mark.parametrize("known_id", [77, None])
+    def test_interrupted_commit_never_replays_the_insert(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], monkeypatch: pytest.MonkeyPatch, known_id: int | None
+    ) -> None:
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table)
+        nocodb = FakeNocoDB()
+        service = _moderation(CaseAnalysisStore(table), nocodb)
+        commit = Session.commit
+
+        def interrupt(session: Session) -> None:
+            if nocodb.links or (known_id is None and nocodb.created):
+                raise RuntimeError("commit failed")
+            commit(session)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Session, "commit", interrupt)
+            with pytest.raises(RuntimeError, match="commit failed"):
+                service.approve(CASE_ANALYZER, 1, MODERATOR)
+
+        pending = _row(engine, table)["data"]["pending_court_decision"]
+        assert pending["record_id"] == known_id
+        assert pending["fields"]["Jurisdictions"] == "Switzerland"
+        with pytest.raises(PendingDecisionWriteError):
+            service.approve(CASE_ANALYZER, 1, MODERATOR)
+        if known_id is not None:
+            with pytest.raises(StaleReconciliationError):
+                service.reconcile_creation(1, pending["operation_id"], 123, MODERATOR)
+            with pytest.raises(CreatedRecordExistsError):
+                service.reconcile_creation(1, pending["operation_id"], None, MODERATOR)
+        service.reconcile_creation(1, pending["operation_id"], 77, MODERATOR)
+        assert len(nocodb.created) == 1
+        assert len(nocodb.links) == (1 if known_id else 0)
+        row = _row(engine, table)
+        assert row["moderation_status"] == "approved"
+        assert row["data"]["merged_record_id"] == 77
+        assert "pending_court_decision" not in row["data"]
+        assert row["data"]["reconciled_court_decisions"][0]["verified_record_id"] == 77
+
+    @pytest.mark.parametrize("receipt", [None, {}, {"Id": "unreadable"}, {"Id": 0}])
+    def test_unknown_creation_blocks_decisions_until_explicitly_verified(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], receipt: dict[str, Any] | None
+    ) -> None:
+        class LostReceipt(FakeNocoDB):
+            @override
+            def create_row(self, table_id: str, data: dict[str, Any]) -> dict[str, Any]:
+                self.created.append(data)
+                if receipt is None:
+                    raise WriteOutcomeUnknownError("Timed out")
+                return receipt
+
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table)
+        store = CaseAnalysisStore(table)
+        nocodb = LostReceipt()
+        service = _moderation(store, nocodb)
+        selection = FieldSelection(["Abstract"], service.preview_court_decision(1).version)
+        with pytest.raises(WriteOutcomeUnknownError):
+            service.create_court_decision(1, selection, MODERATOR)
+        user = {**EDITOR, "https://cold.global/roles": ["editor"]}
+        detail = asyncio.run(get_suggestion_detail("case-analyzer", 1, BackgroundTasks(), user, MagicMock(), store))
+        pending = detail.model_dump(by_alias=True)["pendingCourtDecision"]
+        assert pending["kind"] == "create"
+        assert pending["recordId"] is None
+        assert pending["fields"] == {"Abstract": "Abstract text."}
+        operation = pending["operationId"]
+        with pytest.raises(PendingDecisionWriteError):
+            service.create_court_decision(1, selection, MODERATOR)
+        with pytest.raises(PendingDecisionWriteError):
+            service.approve(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(PendingDecisionWriteError):
+            service.reject(CASE_ANALYZER, 1, MODERATOR)
+        with pytest.raises(PendingDecisionWriteError):
+            store.delete(1)
+        with pytest.raises(StaleReconciliationError):
+            service.reconcile_court_decision(1, operation, [], MODERATOR)
+        with pytest.raises(StaleReconciliationError):
+            service.reconcile_creation(1, "stale", None, MODERATOR)
+        with pytest.raises(CreationVerificationError):
+            service.reconcile_creation(1, operation, 999, MODERATOR)
+        assert len(nocodb.created) == 1
+        body = ReconcileCreationRequest(operation_id=operation, record_id=None)
+        assert reconcile_creation(1, body, user, service).status == "pending"
+        assert "pending_court_decision" not in _row(engine, table)["data"]
+        with pytest.raises(StaleReconciliationError):
+            service.reconcile_creation(1, operation, 77, MODERATOR)
+        service.reject(CASE_ANALYZER, 1, MODERATOR)
+        assert _row(engine, table)["moderation_status"] == "rejected"
+
+    def test_sends_nothing_while_nocodb_is_unavailable(self, case_analyzer_table: tuple[sa.Engine, sa.Table]) -> None:
+        class StoppedNocoDB(FakeNocoDB):
+            @override
+            def wake(self) -> None:
+                raise requests.ConnectionError("refused")
+
+        engine, table = case_analyzer_table
+        _insert_analysis(engine, table)
+        nocodb = StoppedNocoDB()
+        with pytest.raises(HTTPException, match="no court decision was created") as exc:
+            approve_suggestion("case-analyzer", 1, EDITOR, _moderation(CaseAnalysisStore(table), nocodb))
+        assert exc.value.status_code == 502
+        assert not nocodb.created
+        assert "pending_court_decision" not in _row(engine, table)["data"]
+
+    @pytest.mark.parametrize(
+        ("fields", "stored", "accepted"),
+        [
+            ({"Abstract": "Reviewed text."}, {"Abstract": "Another decision."}, False),
+            ({"Abstract": "Reviewed\ntext."}, {"Abstract": "Reviewed text. "}, True),
+            ({"Abstract": "Reviewed.", "Quote": "Art. 1"}, {"Abstract": "Corrected.", "Quote": "Art. 1"}, True),
+            ({"Abstract": "Reviewed.", "Date": "2020"}, {"Abstract": "Another decision.", "Date": "2020"}, False),
+            ({"Date": "2020"}, {"Date": "2020"}, True),
+            ({"Date": "2020"}, {"Date": None}, False),
+            (
+                {"Court's Position (Obiter Dicta)": "An aside."},
+                {"Court's Position": "Obiter Dicta: An aside."},
+                True,
+            ),
+            ({"Jurisdictions": "Switzerland"}, {}, True),
+        ],
+    )
+    def test_an_entered_record_must_hold_the_reviewed_text(
+        self,
+        case_analyzer_table: tuple[sa.Engine, sa.Table],
+        fields: dict[str, str],
+        stored: dict[str, Any],
+        accepted: bool,
+    ) -> None:
+        engine, table = case_analyzer_table
+        pending = {"kind": "create", "operation_id": "op", "fields": fields, "record_id": None}
+        _insert_analysis(engine, table, data={"pending_court_decision": pending})
+        nocodb = FakeNocoDB()
+        nocodb.created.append(stored)
+        service = _moderation(CaseAnalysisStore(table), nocodb)
+        if accepted:
+            service.reconcile_creation(1, "op", 77, MODERATOR)
+        else:
+            with pytest.raises(CreationVerificationError):
+                service.reconcile_creation(1, "op", 77, MODERATOR)
+        assert _row(engine, table)["moderation_status"] == ("approved" if accepted else "pending")
+
+    @pytest.mark.parametrize(
+        ("answer", "returned"),
+        [
+            (_http_error(404, '{"error":"ERR_RECORD_NOT_FOUND"}'), True),
+            (_http_error(404, "Container App stopped"), False),
+            (_http_error(503), False),
+            (requests.ConnectionError("refused"), False),
+        ],
+    )
+    def test_a_saved_record_must_be_gone_before_the_analysis_returns(
+        self, case_analyzer_table: tuple[sa.Engine, sa.Table], answer: Exception, returned: bool
+    ) -> None:
+        engine, table = case_analyzer_table
+        pending = {"kind": "create", "operation_id": "op", "fields": {"Abstract": "Text."}, "record_id": 77}
+        _insert_analysis(engine, table, data={"pending_court_decision": pending})
+        nocodb = MagicMock()
+        nocodb.get_row.side_effect = answer
+        service = _moderation(CaseAnalysisStore(table), nocodb)
+        if returned:
+            service.reconcile_creation(1, "op", None, MODERATOR)
+        else:
+            with pytest.raises(CreationVerificationError):
+                service.reconcile_creation(1, "op", None, MODERATOR)
+        row = _row(engine, table)
+        assert row["moderation_status"] == "pending"
+        assert ("pending_court_decision" in row["data"]) is not returned
 
 
 class TestCreateFromChosenFields:
@@ -437,7 +657,7 @@ class TestCreateFromChosenFields:
         body = CourtDecisionCreateRequest(fields=["Abstract"], version=preview.version)
         assert create_court_decision(1, body, EDITOR, moderation).status == "success"
 
-    @pytest.mark.parametrize("endpoint", [preview_court_decision, create_court_decision])
+    @pytest.mark.parametrize("endpoint", [preview_court_decision, create_court_decision, reconcile_creation])
     def test_requires_a_moderator(self, endpoint: Callable[..., Any]) -> None:
         route = next(r for r in router.routes if isinstance(r, APIRoute) and r.endpoint is endpoint)
 
@@ -840,7 +1060,7 @@ class TestDecisionRoutes:
         ("error", "status_code"),
         [
             (SuggestionNotFoundError("missing"), 404),
-            (PendingDecisionUpdateError(), 409),
+            (PendingDecisionWriteError(), 409),
             (RuntimeError("boom"), 500),
         ],
     )

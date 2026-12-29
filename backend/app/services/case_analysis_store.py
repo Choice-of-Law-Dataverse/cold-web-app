@@ -44,11 +44,11 @@ class AnalysisUnfinishedError(Exception):
         self.status = status
 
 
-class PendingDecisionUpdateError(Exception):
-    """An interrupted update must be reconciled before another moderation decision."""
+class PendingDecisionWriteError(Exception):
+    """An interrupted write must be reconciled before another moderation decision."""
 
     def __init__(self) -> None:
-        super().__init__("Check the unfinished court decision update before continuing.")
+        super().__init__("Check the unfinished court decision write before continuing.")
 
 
 def require_open(status: str | None) -> None:
@@ -61,14 +61,14 @@ def require_open(status: str | None) -> None:
         raise AnalysisSubmittedError(status)
 
 
-def _require_no_pending_update(record: dict[str, Any]) -> None:
-    """Refuse an analysis while an interrupted update of a court decision awaits its outcome.
+def _require_no_pending_operation(record: dict[str, Any]) -> None:
+    """Refuse an analysis while an interrupted court decision write awaits its outcome.
 
     Raises:
-        PendingDecisionUpdateError: the outcome of the update is not recorded yet.
+        PendingDecisionWriteError: the outcome of the write is not recorded yet.
     """
     if record["data"].get("pending_court_decision"):
-        raise PendingDecisionUpdateError
+        raise PendingDecisionWriteError
 
 
 def _persistable_citation(value: Any) -> str | None:
@@ -274,10 +274,10 @@ class CaseAnalysisStore:
         Raises:
             SuggestionNotFoundError: the analysis does not exist.
             AnalysisSubmittedError: the analysis was submitted before.
-            PendingDecisionUpdateError: an interrupted update of a court decision awaits its outcome.
+            PendingDecisionWriteError: an interrupted court decision write awaits its outcome.
         """
         with self._change_open(analysis_id) as (session, record):
-            _require_no_pending_update(record)
+            _require_no_pending_operation(record)
             self._update(
                 session,
                 analysis_id,
@@ -287,11 +287,11 @@ class CaseAnalysisStore:
             )
 
     @contextmanager
-    def lock_for_decision(self, analysis_id: int, *, resume_update: bool = False) -> Generator[LockedAnalysis]:
+    def lock_for_decision(self, analysis_id: int, *, resume_operation: bool = False) -> Generator[LockedAnalysis]:
         """Lock an undecided analysis for the duration of one moderation decision.
 
         Moderators decide on submitted and finished analyses, and on older ones without a status.
-        `resume_update` continues an update that already passed this check.
+        `resume_operation` continues a write that already passed this check.
 
         A concurrent decision waits for the lock, then sees the recorded decision and raises
         `SuggestionAlreadyModeratedError`. What the block does to the yielded analysis is
@@ -300,14 +300,14 @@ class CaseAnalysisStore:
         Raises:
             SuggestionNotFoundError: the analysis does not exist.
             SuggestionAlreadyModeratedError: the analysis already carries a decision.
-            PendingDecisionUpdateError: an interrupted update awaits its outcome and `resume_update` is not set.
-            AnalysisUnfinishedError: the analysis is not finished and `resume_update` is not set.
+            PendingDecisionWriteError: an interrupted write awaits its outcome and `resume_operation` is not set.
+            AnalysisUnfinishedError: the analysis is not finished and `resume_operation` is not set.
         """
         with self._change(analysis_id) as (session, record):
             if record["moderation_status"] in TERMINAL_STATUSES:
                 raise SuggestionAlreadyModeratedError(record["moderation_status"])
-            if not resume_update:
-                _require_no_pending_update(record)
+            if not resume_operation:
+                _require_no_pending_operation(record)
                 if record["moderation_status"] and record["moderation_status"] not in DECIDABLE_STATUSES:
                     raise AnalysisUnfinishedError(record["moderation_status"])
             yield LockedAnalysis(session, self._table, record)
@@ -317,10 +317,10 @@ class CaseAnalysisStore:
 
         Raises:
             SuggestionNotFoundError: the analysis does not exist.
-            PendingDecisionUpdateError: an interrupted update of a court decision awaits its outcome.
+            PendingDecisionWriteError: an interrupted court decision write awaits its outcome.
         """
         with self._change(analysis_id) as (session, record):
-            _require_no_pending_update(record)
+            _require_no_pending_operation(record)
             session.execute(sa.delete(self._table).where(self._table.c.id == analysis_id))
 
     @contextmanager

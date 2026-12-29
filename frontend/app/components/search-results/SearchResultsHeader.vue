@@ -13,7 +13,7 @@
 
       <div class="entity-filters__control">
         <USelectMenu
-          v-model="themeValues"
+          :model-value="filters.theme"
           multiple
           :items="themeOptions"
           placeholder="Theme"
@@ -24,6 +24,7 @@
               'max-h-(--reka-combobox-content-available-height) w-max min-w-(--reka-combobox-trigger-width)',
             item: 'data-highlighted:bg-transparent',
           }"
+          @update:model-value="updateFilters({ theme: $event })"
         >
           <template #item-label="{ item }">
             <SchipTheme is-static>{{ item }}</SchipTheme>
@@ -33,7 +34,7 @@
 
       <div class="entity-filters__control">
         <USelectMenu
-          v-model="typeValues"
+          :model-value="filters.type"
           multiple
           :items="typeOptions"
           placeholder="Type"
@@ -44,6 +45,7 @@
               'max-h-(--reka-combobox-content-available-height) w-max min-w-(--reka-combobox-trigger-width)',
             item: 'data-highlighted:bg-transparent',
           }"
+          @update:model-value="updateFilters({ type: $event })"
         >
           <template #item-label="{ item }">
             <SchipType is-static :color-class="getLabelColorClass(item)">
@@ -116,8 +118,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, nextTick } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { useSearchFilters } from "@/composables/useSearchFilters";
+import { hasSearchFilters } from "@/composables/useSearchFilters";
 import importedThemeOptions from "@/assets/themeOptions.json";
 import importedTypeOptions from "@/assets/typeOptions.json";
 import JurisdictionSelectMenu from "@/components/jurisdiction/JurisdictionSelectMenu.vue";
@@ -129,11 +130,7 @@ import {
 } from "@/composables/useJurisdictions";
 import { useScreenAnnouncer } from "@/composables/useScreenAnnouncer";
 import { getLabelColorClass } from "@/config/entityRegistry";
-import type {
-  FilterObjectOption,
-  FilterOption,
-  SearchFilters as SearchFiltersType,
-} from "@/types/api";
+import type { SearchFilters as SearchFiltersType } from "@/types/api";
 import type { JurisdictionOption } from "@/types/analyzer";
 
 const ICON_CLEAR = "i-material-symbols:close";
@@ -156,19 +153,8 @@ const emit = defineEmits<{
   "update:filters": [filters: SearchFiltersType];
 }>();
 
-const route = useRoute();
-const router = useRouter();
-
-const {
-  currentJurisdictionFilter,
-  currentThemeFilter,
-  currentTypeFilter,
-  selectValue,
-  hasActiveFilters,
-  buildFilterObject,
-  resetFilters: resetFilterValues,
-  syncFiltersFromQuery,
-} = useSearchFilters(route.query);
+const hasActiveFilters = computed(() => hasSearchFilters(props.filters));
+const selectValue = computed(() => props.filters.sortBy);
 
 const selectWidth = ref("auto");
 const measureRef = ref<HTMLElement | null>(null);
@@ -187,45 +173,26 @@ const { data: jurisdictions } = useJurisdictions();
 const { findJurisdictionByName } = useJurisdictionLookup();
 const { announce } = useScreenAnnouncer();
 
-const optionLabel = (item: FilterOption): string =>
-  typeof item === "object" && item !== null ? item.label : String(item);
-
-const jurisdictionOption = computed<JurisdictionOption | undefined>(() => {
-  const first = currentJurisdictionFilter.value[0];
-  if (!first) return undefined;
-  const label = optionLabel(first);
-  return findJurisdictionByName(label);
+const jurisdictionOption = computed(() => {
+  const first = props.filters.jurisdiction[0];
+  return first ? findJurisdictionByName(first) : undefined;
 });
 
-function onJurisdictionChange(jurisdiction: JurisdictionOption | undefined) {
-  if (!jurisdiction) {
-    currentJurisdictionFilter.value = [];
-    return;
-  }
-  const next: FilterObjectOption = {
-    label: jurisdiction.label,
-    coldId: jurisdiction.coldId,
-  };
-  currentJurisdictionFilter.value = [next];
+function updateFilters(changes: Partial<SearchFiltersType>) {
+  emit("update:filters", { ...props.filters, ...changes });
 }
 
-const themeValues = computed<string[]>({
-  get() {
-    return currentThemeFilter.value.map(optionLabel);
-  },
-  set(values) {
-    currentThemeFilter.value = values;
-  },
-});
+function onJurisdictionChange(jurisdiction: JurisdictionOption | undefined) {
+  updateFilters({ jurisdiction: jurisdiction ? [jurisdiction.label] : [] });
+}
 
-const typeValues = computed<string[]>({
-  get() {
-    return currentTypeFilter.value.map(optionLabel);
-  },
-  set(values) {
-    currentTypeFilter.value = values;
-  },
-});
+function resetFilters() {
+  updateFilters({ jurisdiction: [], theme: [], type: [] });
+}
+
+function handleSortChange(value: string) {
+  updateFilters({ sortBy: value === "date" ? "date" : "relevance" });
+}
 
 watch(
   () => [props.totalMatches, props.loading],
@@ -236,33 +203,6 @@ watch(
   },
 );
 
-const updateFilters = async (filters: SearchFiltersType) => {
-  emit("update:filters", filters);
-  await router.push({
-    path: route.path,
-    query: { ...filters },
-  });
-};
-
-const handleSortChange = async (val: string) => {
-  const sortValue = (val || "relevance") as SearchFiltersType["sortBy"];
-  selectValue.value = sortValue ?? "relevance";
-  await updateFilters({ ...props.filters, sortBy: sortValue });
-  updateSelectWidth();
-};
-
-const resetFilters = async () => {
-  resetFilterValues();
-  const sortBy = String(
-    route.query.sortBy || "relevance",
-  ) as SearchFiltersType["sortBy"];
-  emit("update:filters", { sortBy });
-  await router.push({
-    path: route.path,
-    query: { sortBy },
-  });
-};
-
 const updateSelectWidth = () => {
   void nextTick(() => {
     if (measureRef.value) {
@@ -271,29 +211,8 @@ const updateSelectWidth = () => {
   });
 };
 
-watch(
-  [currentJurisdictionFilter, currentThemeFilter, currentTypeFilter],
-  async ([jurisdiction, theme, type]) => {
-    await updateFilters(
-      buildFilterObject(jurisdiction, theme, type, selectValue.value),
-    );
-  },
-  { deep: true },
-);
-
-watch(
-  () => route.query,
-  () => {
-    syncFiltersFromQuery(route.query);
-    updateSelectWidth();
-  },
-  { immediate: true },
-);
-
-onMounted(() => {
-  syncFiltersFromQuery(route.query);
-  updateSelectWidth();
-});
+watch([selectValue, measureRef], updateSelectWidth);
+onMounted(updateSelectWidth);
 </script>
 
 <style scoped>

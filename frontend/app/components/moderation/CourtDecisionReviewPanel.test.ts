@@ -439,7 +439,12 @@ describe("CourtDecisionRecovery", () => {
       const wrapper = mount(CourtDecisionRecovery, {
         props: {
           suggestionId: 1,
-          pending: { ...COMPARISON, operationId: "op", recordId: 12 },
+          pending: {
+            ...COMPARISON,
+            kind: "update",
+            operationId: "op",
+            recordId: 12,
+          },
         },
         global: {
           stubs: {

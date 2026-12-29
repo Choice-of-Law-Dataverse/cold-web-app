@@ -146,6 +146,19 @@ export function useModerationApi() {
     return data;
   };
 
+  const reconcileCreation = async (
+    id: number,
+    body: components["schemas"]["ReconcileCreationRequest"],
+  ) => {
+    const { data, error } = await client.POST(
+      "/suggestions/case-analyzer/{suggestion_id}/reconcile-creation",
+      { params: { path: { suggestion_id: id } }, body },
+    );
+    if (error || !data)
+      throw toApiError(error, "Failed to record the outcome of creation");
+    return data;
+  };
+
   const reconcileCourtDecision = async (
     id: number,
     body: components["schemas"]["ReconcileCourtDecisionRequest"],
@@ -215,6 +228,7 @@ export function useModerationApi() {
     compareWithCourtDecision,
     findCourtDecisions,
     findSameDateDecisions,
+    reconcileCreation,
     reconcileCourtDecision,
     updateCourtDecision,
     rejectSuggestion,

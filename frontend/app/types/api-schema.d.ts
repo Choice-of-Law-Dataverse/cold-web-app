@@ -516,7 +516,7 @@ export interface paths {
     put?: never;
     /**
      * Approve a suggestion
-     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.
+     * @description Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; an interrupted case analysis insert requires verification before retrying. Requires editor or admin role.
      */
     post: operations["approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post"];
     delete?: never;
@@ -582,6 +582,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/suggestions/case-analyzer/{suggestion_id}/reconcile-creation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record the verified outcome of an interrupted creation */
+    post: operations["reconcile_creation_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_creation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
     parameters: {
       query?: never;
@@ -614,7 +631,7 @@ export interface paths {
     put?: never;
     /**
      * Create a court decision from chosen fields of a case analysis
-     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role.
+     * @description Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. If the insert is interrupted, check pendingCourtDecision on the analysis before retrying. Requires editor or admin role.
      */
     post: operations["create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post"];
     delete?: never;
@@ -2810,8 +2827,27 @@ export interface components {
       /** @description Everything the analysis can publish. */
       fields: components["schemas"]["NewCourtDecisionField"][];
     };
+    /** PendingCourtDecisionCreation */
+    PendingCourtDecisionCreation: {
+      /** @constant */
+      kind: "create";
+      operationId: string;
+      /** Format: date-time */
+      startedAt: string;
+      /** @description Selected values at the time of creation. */
+      fields: {
+        [key: string]: string;
+      };
+      /** @description NocoDB record ID if the insert was confirmed. */
+      recordId: number | null;
+    };
     /** PendingCourtDecisionUpdate */
     PendingCourtDecisionUpdate: {
+      /**
+       * @default update
+       * @constant
+       */
+      kind: "update";
       operationId: string;
       recordId: number;
       coldId: string;
@@ -2932,6 +2968,12 @@ export interface components {
       operationId: string;
       /** @description Fields verified in NocoDB. Send an empty list if none were saved. */
       savedFields: string[];
+    };
+    /** ReconcileCreationRequest */
+    ReconcileCreationRequest: {
+      operationId: string;
+      /** @description Verified NocoDB record ID. Send null only after checking that NocoDB has no new record. */
+      recordId: number | null;
     };
     /** RecordBase */
     RecordBase: {
@@ -3347,7 +3389,9 @@ export interface components {
     SuggestionDetailItem: {
       id: number;
       pendingCourtDecision?:
-        components["schemas"]["PendingCourtDecisionUpdate"] | null;
+        | components["schemas"]["PendingCourtDecisionUpdate"]
+        | components["schemas"]["PendingCourtDecisionCreation"]
+        | null;
       /** @description Name of the PDF a case analysis was made from, or null when it has none. */
       submittedPdfName?: string | null;
       /** @description Everything a case analysis would publish, as the preview lists it. Null for other categories, and when `unpublishable_reason` says why it cannot be published. */
@@ -4662,6 +4706,44 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SameDateDecisionsResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reconcile_creation_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_creation_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-API-Key"?: string;
+        authorization?: string;
+      };
+      path: {
+        suggestion_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReconcileCreationRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusMessage"];
         };
       };
       /** @description Validation Error */

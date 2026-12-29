@@ -11,7 +11,7 @@
       "name": "CC BY 4.0",
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
-    "version": "1.6.1"
+    "version": "1.7.0"
   },
   "paths": {
     "/search/": {
@@ -1978,7 +1978,7 @@
       "post": {
         "tags": ["Suggestions"],
         "summary": "Approve a suggestion",
-        "description": "Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; a failed approval leaves the suggestion pending. Requires editor or admin role.",
+        "description": "Mark a suggestion as approved and insert its data into the main CoLD database. For case-analyzer suggestions, this runs the full approval pipeline. For other categories, the payload is written directly to the target table and linked to the jurisdictions and existing themes it names. Returns status `partial` and names what was not saved, if anything, or what may be missing after approving a case analysis. Returns 404 when the suggestion does not exist and 409 when it was already approved or rejected, when it is an unfinished case analysis, or when it edits an existing record, which has to be changed in NocoDB; an interrupted case analysis insert requires verification before retrying. Requires editor or admin role.",
         "operationId": "approve_suggestion_api_v1_suggestions__category___suggestion_id__approve_post",
         "parameters": [
           {
@@ -2243,6 +2243,74 @@
         }
       }
     },
+    "/suggestions/case-analyzer/{suggestion_id}/reconcile-creation": {
+      "post": {
+        "tags": ["Suggestions"],
+        "summary": "Record the verified outcome of an interrupted creation",
+        "operationId": "reconcile_creation_api_v1_suggestions_case_analyzer__suggestion_id__reconcile_creation_post",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileCreationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/suggestions/case-analyzer/{suggestion_id}/reconcile": {
       "post": {
         "tags": ["Suggestions"],
@@ -2372,7 +2440,7 @@
       "post": {
         "tags": ["Suggestions"],
         "summary": "Create a court decision from chosen fields of a case analysis",
-        "description": "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. Requires editor or admin role.",
+        "description": "Creates a court decision with only the chosen fields of a case analysis and marks the suggestion as approved. Returns status `partial` when the decision was created but its jurisdiction or PDF may be missing. Returns 404 when the suggestion does not exist, and 409 when it was already approved or rejected, the analysis is unfinished or it changed since the preview. If the insert is interrupted, check pendingCourtDecision on the analysis before retrying. Requires editor or admin role.",
         "operationId": "create_court_decision_api_v1_suggestions_case_analyzer__suggestion_id__court_decisions_post",
         "parameters": [
           {
@@ -13328,8 +13396,49 @@
         "required": ["version", "fields"],
         "title": "NewCourtDecisionResponse"
       },
+      "PendingCourtDecisionCreation": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "create"
+          },
+          "operationId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Selected values at the time of creation."
+          },
+          "recordId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NocoDB record ID if the insert was confirmed."
+          }
+        },
+        "type": "object",
+        "required": ["kind", "operationId", "startedAt", "fields", "recordId"],
+        "title": "PendingCourtDecisionCreation"
+      },
       "PendingCourtDecisionUpdate": {
         "properties": {
+          "kind": {
+            "type": "string",
+            "const": "update",
+            "default": "update"
+          },
           "operationId": {
             "type": "string"
           },
@@ -13918,6 +14027,29 @@
         "type": "object",
         "required": ["operationId", "savedFields"],
         "title": "ReconcileCourtDecisionRequest"
+      },
+      "ReconcileCreationRequest": {
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recordId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Verified NocoDB record ID. Send null only after checking that NocoDB has no new record."
+          }
+        },
+        "type": "object",
+        "required": ["operationId", "recordId"],
+        "title": "ReconcileCreationRequest"
       },
       "RecordBase": {
         "properties": {
@@ -15797,6 +15929,9 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PendingCourtDecisionUpdate"
+              },
+              {
+                "$ref": "#/components/schemas/PendingCourtDecisionCreation"
               },
               {
                 "type": "null"

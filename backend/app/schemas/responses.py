@@ -6,7 +6,7 @@ from pydantic.alias_generators import to_camel
 
 from app.schemas.requests import FTSFilterOption
 from app.schemas.search_result import AnySearchResult
-from app.schemas.suggestions import NewCourtDecisionField, PendingCourtDecisionUpdate
+from app.schemas.suggestions import NewCourtDecisionField, PendingCourtDecisionCreation, PendingCourtDecisionUpdate
 
 
 class FullTextSearchResponse(BaseModel):
@@ -64,7 +64,7 @@ class SuggestionDetailItem(BaseModel):
     )
 
     id: int
-    pending_court_decision: PendingCourtDecisionUpdate | None = None
+    pending_court_decision: PendingCourtDecisionUpdate | PendingCourtDecisionCreation | None = None
     submitted_pdf_name: str | None = Field(
         None, description="Name of the PDF a case analysis was made from, or null when it has none."
     )

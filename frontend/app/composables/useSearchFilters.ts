@@ -1,106 +1,57 @@
-import { ref, computed } from "vue";
-import type {
-  FilterOption,
-  FilterObjectOption,
-  SearchFilters,
-} from "@/types/api";
+import { computed } from "vue";
 import type { LocationQuery } from "vue-router";
+import { useRoute, useRouter } from "#imports";
+import type { SearchFilters, SearchParams } from "@/types/api";
 
-function isObjectOption(value: unknown): value is FilterObjectOption {
-  return typeof value === "object" && value !== null && "label" in value;
+/** Older links joined selections with a bare comma. A comma followed by a space belongs to a name. */
+function selections(value: LocationQuery[string] | undefined): string[] {
+  if (Array.isArray(value))
+    return value.filter((item): item is string => !!item);
+  return value?.split(/,(?!\s)/).filter(Boolean) ?? [];
 }
 
-export function useSearchFilters(initialFilters: LocationQuery = {}) {
-  const currentJurisdictionFilter = ref<FilterOption[]>([]);
-  const currentThemeFilter = ref<FilterOption[]>([]);
-  const currentTypeFilter = ref<FilterOption[]>([]);
-  const selectValue = ref(String(initialFilters.sortBy || "relevance"));
+export function searchParamsFromQuery(query: LocationQuery): SearchParams {
+  return {
+    query: String(query.q ?? ""),
+    filters: {
+      jurisdiction: selections(query.jurisdiction),
+      theme: selections(query.theme),
+      type: selections(query.type),
+      sortBy: query.sortBy === "date" ? "date" : "relevance",
+    },
+  };
+}
 
-  const hasActiveFilters = computed(
-    () =>
-      currentJurisdictionFilter.value.length > 0 ||
-      currentThemeFilter.value.length > 0 ||
-      currentTypeFilter.value.length > 0,
+export function hasSearchFilters(filters: SearchFilters) {
+  return Boolean(
+    filters.jurisdiction.length || filters.theme.length || filters.type.length,
   );
+}
 
-  const parseQueryParam = (param: string | undefined): string[] =>
-    param ? param.split(",").filter(Boolean) : [];
-
-  const buildFilterObject = (
-    jurisdiction: FilterOption[],
-    theme: FilterOption[],
-    type: FilterOption[],
-    sort: string,
-  ): SearchFilters => ({
-    jurisdiction:
-      jurisdiction.length > 0
-        ? jurisdiction
-            .filter(
-              (item) =>
-                item !== "All Jurisdictions" &&
-                (isObjectOption(item)
-                  ? item.label !== "All Jurisdictions"
-                  : true),
-            )
-            .map((item) => (isObjectOption(item) ? item.label : item))
-            .join(",")
-        : undefined,
-    theme:
-      theme.length > 0
-        ? theme
-            .map((item) => (isObjectOption(item) ? item.label : item))
-            .join(",")
-        : undefined,
-    type:
-      type.length > 0
-        ? type
-            .map((item) => (isObjectOption(item) ? item.label : item))
-            .join(",")
-        : undefined,
-    sortBy: (sort || "relevance") as SearchFilters["sortBy"],
+/**
+ * The search an address asks for, and its filters to change it with. The route comes from Nuxt, which
+ * keeps it on the search page while the next page loads; the one from vue-router has already moved on.
+ */
+export function useSearchFilters() {
+  const route = useRoute();
+  const router = useRouter();
+  const params = computed(() => searchParamsFromQuery(route.query));
+  const filters = computed({
+    get: () => params.value.filters,
+    set: ({ jurisdiction, theme, type, sortBy }: SearchFilters) => {
+      void router.push({
+        path: route.path,
+        hash: route.hash,
+        query: {
+          ...route.query,
+          jurisdiction: jurisdiction.length ? jurisdiction : undefined,
+          theme: theme.length ? theme : undefined,
+          type: type.length ? type : undefined,
+          sortBy: sortBy === "date" ? sortBy : undefined,
+        },
+      });
+    },
   });
 
-  const resetFilters = () => {
-    currentJurisdictionFilter.value = [];
-    currentThemeFilter.value = [];
-    currentTypeFilter.value = [];
-  };
-
-  const syncFiltersFromQuery = (query: LocationQuery) => {
-    const { sortBy, jurisdiction, theme, type } = query;
-
-    if (sortBy && String(sortBy) !== selectValue.value) {
-      selectValue.value = String(sortBy);
-    }
-
-    const newJurisdiction = parseQueryParam(
-      jurisdiction ? String(jurisdiction) : undefined,
-    );
-    const newTheme = parseQueryParam(theme ? String(theme) : undefined);
-    const newType = parseQueryParam(type ? String(type) : undefined);
-
-    if (
-      JSON.stringify(newJurisdiction) !==
-      JSON.stringify(currentJurisdictionFilter.value)
-    ) {
-      currentJurisdictionFilter.value = newJurisdiction;
-    }
-    if (JSON.stringify(newTheme) !== JSON.stringify(currentThemeFilter.value)) {
-      currentThemeFilter.value = newTheme;
-    }
-    if (JSON.stringify(newType) !== JSON.stringify(currentTypeFilter.value)) {
-      currentTypeFilter.value = newType;
-    }
-  };
-
-  return {
-    currentJurisdictionFilter,
-    currentThemeFilter,
-    currentTypeFilter,
-    selectValue,
-    hasActiveFilters,
-    buildFilterObject,
-    resetFilters,
-    syncFiltersFromQuery,
-  };
+  return { params, filters };
 }
