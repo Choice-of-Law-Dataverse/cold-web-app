@@ -223,11 +223,10 @@ describe("case analysis moderation page", () => {
     expect(api.createCourtDecision).not.toHaveBeenCalled();
   });
 
-  it("does not offer a retry or another ID for a confirmed insert", async () => {
+  it("does not ask for another ID or create again after a confirmed insert", async () => {
     api.getSuggestionDetail.mockResolvedValue(interruptedCreation(77));
     const { wrapper, click } = await mountPage();
     expect(wrapper.text()).toContain("Check record 77");
-    expect(wrapper.find('input[type="radio"]').exists()).toBe(false);
     expect(wrapper.find('input[inputmode="numeric"]').exists()).toBe(false);
     await wrapper.get('input[type="checkbox"]').setValue(true);
     api.reconcileCreation.mockRejectedValue(new Error("Already resolved"));
@@ -238,6 +237,41 @@ describe("case analysis moderation page", () => {
     });
     expect(wrapper.text()).toContain("Already resolved");
     expect(api.createCourtDecision).not.toHaveBeenCalled();
+  });
+
+  it("returns to review once the record of a confirmed insert was deleted", async () => {
+    api.getSuggestionDetail.mockResolvedValue(interruptedCreation(77));
+    const { wrapper, click } = await mountPage();
+    const verified = wrapper.get<HTMLInputElement>('input[type="checkbox"]');
+    await verified.setValue(true);
+    await wrapper.get('input[value="absent"]').setValue();
+    expect(verified.element.checked).toBe(false);
+    await verified.setValue(true);
+    api.reconcileCreation.mockResolvedValue({
+      status: "pending",
+      message: "No new record",
+    });
+    api.getSuggestionDetail.mockResolvedValue(ANALYSIS);
+    await click("Record Deleted");
+    expect(api.reconcileCreation).toHaveBeenCalledWith(1, {
+      operationId: "creation",
+      recordId: null,
+    });
+    expect(wrapper.text()).toContain("None of these");
+  });
+
+  it("does not show recovery data as fields of an older analysis", async () => {
+    api.getSuggestionDetail.mockResolvedValue({
+      ...interruptedCreation(77),
+      payload: {
+        abstract: "Older abstract",
+        pending_court_decision: { operation_id: "creation" },
+        reconciled_court_decisions: [{ operation_id: "earlier" }],
+      },
+    });
+    const { wrapper } = await mountPage();
+    expect(wrapper.html()).toContain("Older abstract");
+    expect(wrapper.html()).not.toContain("operation_id");
   });
 
   it("returns to an unlocked review after an interrupted update", async () => {

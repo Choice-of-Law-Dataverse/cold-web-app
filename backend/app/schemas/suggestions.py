@@ -323,7 +323,7 @@ class ReconcileCreationRequest(BaseModel):
 
     operation_id: str = Field(min_length=1)
     record_id: int | None = Field(
-        gt=0, strict=True, description="Verified NocoDB record ID. Send null only after checking that no record was created."
+        gt=0, strict=True, description="Verified NocoDB record ID. Send null only after checking that NocoDB has no new record."
     )
 
 

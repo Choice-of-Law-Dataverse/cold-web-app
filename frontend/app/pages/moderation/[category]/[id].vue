@@ -469,6 +469,8 @@ const filteredPayload = computed(() => {
     "draft_id",
     "notes",
     "edit_entity_id",
+    "pending_court_decision",
+    "reconciled_court_decisions",
   ]);
 
   const filtered: Record<string, unknown> = {};

@@ -4,6 +4,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+import requests
+
 from app.services.azure_storage import download_blob_with_managed_identity
 from app.services.moderation_writer import SavedRecord
 from app.services.nocodb import (
@@ -14,6 +16,9 @@ from app.services.nocodb import (
     WriteOutcomeUnknownError,
 )
 from app.services.proposed_court_decision import (
+    DATE_FIELD,
+    INTERNAL_NOTES_FIELD,
+    JUDGMENT_DATE_FIELD,
     JURISDICTIONS_FIELD,
     PDF_FIELD,
     ProposedCourtDecision,
@@ -129,6 +134,42 @@ def insert_court_decision(nocodb: NocoDBService, decision: ProposedCourtDecision
     if not record_id.isascii() or not record_id.isdigit() or int(record_id) <= 0:
         raise WriteOutcomeUnknownError("NocoDB did not confirm the new court decision's record ID")
     return int(record_id)
+
+
+def holds_created_text(nocodb: NocoDBService, record_id: int, fields: dict[str, str]) -> bool:
+    """Return whether a court decision holds text that an insert of `fields` would have saved.
+
+    One matching text is enough, since the record may have been corrected since. Dates and internal
+    notes can be the same in unrelated decisions, so they count only when nothing else was inserted.
+    A record created without any text cannot be compared, and only has to exist.
+
+    Raises:
+        requests.RequestException: the record does not exist or could not be read.
+    """
+    inserted = merge_opinions({title: text for title, text in fields.items() if title not in (JURISDICTIONS_FIELD, PDF_FIELD)})
+    shared = (DATE_FIELD, JUDGMENT_DATE_FIELD, INTERNAL_NOTES_FIELD)
+    texts = {title: text for title, text in inserted.items() if title not in shared} or inserted
+    row = nocodb.get_row(COURT_DECISIONS_TABLE_ID, str(record_id), ["Id", *texts])
+    if str(row.get("Id") or row.get("id")) != str(record_id):
+        return False
+    return not texts or any(str(row.get(title) or "").split() == text.split() for title, text in texts.items())
+
+
+def court_decision_exists(nocodb: NocoDBService, record_id: int) -> bool:
+    """Return whether NocoDB has the court decision.
+
+    Only its own "record not found" counts as absent: a proxy also answers 404 while NocoDB is stopped.
+
+    Raises:
+        requests.RequestException: NocoDB could not tell.
+    """
+    try:
+        nocodb.get_row(COURT_DECISIONS_TABLE_ID, str(record_id), ["Id"])
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404 and "RECORD_NOT_FOUND" in e.response.text:
+            return False
+        raise
+    return True
 
 
 def add_jurisdiction_and_pdf(nocodb_service: NocoDBService, decision: ProposedCourtDecision, merged_id: int) -> SavedRecord:

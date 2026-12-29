@@ -25,7 +25,7 @@ from app.services.court_decision_update import (
     find_same_date_decisions,
 )
 from app.services.moderation_writer import MainDBWriter, SavedRecord, submitted_names
-from app.services.nocodb import COURT_DECISIONS_TABLE_ID, NocoDBService
+from app.services.nocodb import NocoDBService
 from app.services.proposed_court_decision import (
     DATE_FIELD,
     JURISDICTIONS_FIELD,
@@ -35,7 +35,13 @@ from app.services.proposed_court_decision import (
     propose_court_decision,
     submitted_pdf,
 )
-from app.services.suggestion_approval import add_jurisdiction_and_pdf, insert_court_decision, normalize_domestic_instruments
+from app.services.suggestion_approval import (
+    add_jurisdiction_and_pdf,
+    court_decision_exists,
+    holds_created_text,
+    insert_court_decision,
+    normalize_domestic_instruments,
+)
 from app.services.suggestions import SuggestionNotFoundError, SuggestionService
 
 logger = logging.getLogger(__name__)
@@ -136,6 +142,13 @@ class StaleReconciliationError(Exception):
         super().__init__("This interrupted operation was already resolved or replaced. Reload the analysis.")
 
 
+class NocoDBUnavailableError(Exception):
+    """NocoDB did not answer before a new court decision was sent to it."""
+
+    def __init__(self) -> None:
+        super().__init__("NocoDB is not available, so no court decision was created. Try again in a moment")
+
+
 class CreationRefusedError(Exception):
     """NocoDB explicitly declined a new court decision."""
 
@@ -148,6 +161,13 @@ class CreationVerificationError(Exception):
 
     def __init__(self) -> None:
         super().__init__("Could not confirm this court decision in NocoDB. Check the record ID and try again")
+
+
+class CreatedRecordExistsError(Exception):
+    """A new court decision was reported as absent, but NocoDB still has it."""
+
+    def __init__(self, record_id: int) -> None:
+        super().__init__(f"Record {record_id} still exists in NocoDB. Approve it, or delete it there first")
 
 
 class SubmittedPdfMissingError(LookupError):
@@ -284,14 +304,17 @@ class ModerationService:
     def create_court_decision(self, suggestion_id: int, selection: FieldSelection | None, moderator: str) -> SavedRecord:
         """Create a court decision with chosen fields of an undecided case analysis and mark it approved.
 
-        The general approval endpoint publishes all fields. Save the record ID before adding
-        the jurisdiction and PDF so even a failed final commit leaves a record to check.
+        The general approval endpoint publishes all fields. The insert is never retried, so NocoDB
+        has to answer first: one lost to a slow start would lock the analysis until it is checked.
+        Save the record ID before adding the jurisdiction and PDF so even a failed final commit
+        leaves a record to check.
 
         Raises:
             SuggestionNotFoundError: the suggestion does not exist.
             SuggestionAlreadyModeratedError: the suggestion already has a decision.
             AnalysisUnfinishedError: the case analysis is not finished.
             AnalysisChangedError: the analysis changed since the moderator chose the fields.
+            NocoDBUnavailableError: NocoDB does not answer, and nothing was sent to it.
         """
         operation_id = str(uuid4())
         with self._analyses.lock_for_decision(suggestion_id) as analysis:
@@ -299,6 +322,10 @@ class ModerationService:
             if selection is not None:
                 decision = decision.select(selection)
             nocodb = self._nocodb_factory()
+            try:
+                nocodb.wake()
+            except requests.RequestException as exc:
+                raise NocoDBUnavailableError from exc
             pending = {
                 "kind": "create",
                 "operation_id": operation_id,
@@ -339,17 +366,28 @@ class ModerationService:
         return created
 
     def reconcile_creation(self, suggestion_id: int, operation_id: str, record_id: int | None, moderator: str) -> None:
-        """Record a moderator's check without repeating the insert, link or upload."""
+        """Record a moderator's check without repeating the insert, link or upload.
+
+        NocoDB has to agree: an entered record must hold the reviewed text, and a record whose ID was
+        saved must be gone before the analysis returns to review.
+
+        Raises:
+            StaleReconciliationError: `operation_id` or `record_id` does not belong to the interrupted creation.
+            CreationVerificationError: NocoDB does not confirm the entered record.
+            CreatedRecordExistsError: the record reported as absent is still in NocoDB.
+        """
         with self._resume_operation(suggestion_id, operation_id, "create") as (analysis, data, pending):
-            if pending["record_id"] is not None and record_id != pending["record_id"]:
+            created_id = pending["record_id"]
+            if created_id is not None and record_id not in (None, created_id):
                 raise StaleReconciliationError
-            if record_id is not None and pending["record_id"] is None:
-                try:
-                    row = self._nocodb_factory().get_row(COURT_DECISIONS_TABLE_ID, str(record_id), ["Id"])
-                except requests.RequestException as exc:
-                    raise CreationVerificationError from exc
-                if str(row.get("Id") or row.get("id")) != str(record_id):
-                    raise CreationVerificationError
+            try:
+                if created_id is None and record_id is not None:
+                    if not holds_created_text(self._nocodb_factory(), record_id, pending["fields"]):
+                        raise CreationVerificationError
+                elif created_id is not None and record_id is None and court_decision_exists(self._nocodb_factory(), created_id):
+                    raise CreatedRecordExistsError(created_id)
+            except requests.RequestException as exc:
+                raise CreationVerificationError from exc
             data.setdefault("reconciled_court_decisions", []).append(
                 {**pending, "verified_by": moderator, "verified_record_id": record_id}
             )

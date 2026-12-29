@@ -5,15 +5,16 @@
       The request to create a court decision started on
       {{ new Date(pending.startedAt).toLocaleString() }}.
       <template v-if="pending.recordId !== null">
-        Check record {{ pending.recordId }} in NocoDB.
+        Check record {{ pending.recordId }} in NocoDB. If it is wrong, delete it
+        there before returning to review.
       </template>
       <template v-else>
         NocoDB did not confirm a record ID. Check recent entries in Court
         Decisions in NocoDB against the selected values below. If you are unsure
         whether the record was created, leave this review open.
       </template>
-      Add any missing fields, jurisdiction or PDF directly in NocoDB. Confirming
-      here only records the outcome.
+      Add any missing fields, jurisdiction, or PDF directly in NocoDB.
+      Confirming here only records the outcome.
     </p>
     <dl class="my-4 space-y-3">
       <div v-for="(value, field) in pending.fields" :key="field">
@@ -21,17 +22,20 @@
         <dd class="text-sm break-words whitespace-pre-wrap">{{ value }}</dd>
       </div>
     </dl>
-    <fieldset
-      v-if="pending.recordId === null"
-      :disabled="saving"
-      class="space-y-3"
-    >
+    <fieldset :disabled="saving" class="space-y-3">
       <legend class="mb-2 font-semibold">What did you find in NocoDB?</legend>
       <label class="block">
         <input v-model="outcome" type="radio" value="created" />
-        I found the new record.
+        {{
+          pending.recordId === null
+            ? "I found the new record."
+            : `Record ${pending.recordId} is the new record.`
+        }}
       </label>
-      <label v-if="outcome === 'created'" class="block">
+      <label
+        v-if="outcome === 'created' && pending.recordId === null"
+        class="block"
+      >
         NocoDB record ID
         <input
           v-model="enteredId"
@@ -42,7 +46,11 @@
       </label>
       <label class="block">
         <input v-model="outcome" type="radio" value="absent" />
-        I verified that no record was created.
+        {{
+          pending.recordId === null
+            ? "I verified that no record was created."
+            : `Record ${pending.recordId} is no longer in NocoDB.`
+        }}
       </label>
     </fieldset>
     <label class="mt-4 block">
@@ -61,9 +69,11 @@
       @click="resolve"
     >
       {{
-        outcome === "absent"
-          ? "No Record Created — Return to Review"
-          : "Approve Verified Record"
+        outcome !== "absent"
+          ? "Approve Verified Record"
+          : pending.recordId === null
+            ? "No Record Created — Return to Review"
+            : "Record Deleted — Return to Review"
       }}
     </UButton>
   </section>
@@ -95,9 +105,9 @@ const error = ref("");
 useLogoWait(saving);
 
 const recordId = computed(() => {
+  if (outcome.value !== "created") return null;
   if (props.pending.recordId !== null) return props.pending.recordId;
-  if (outcome.value !== "created" || !/^[1-9]\d*$/.test(enteredId.value))
-    return null;
+  if (!/^[1-9]\d*$/.test(enteredId.value)) return null;
   const id = Number(enteredId.value);
   return Number.isSafeInteger(id) ? id : null;
 });

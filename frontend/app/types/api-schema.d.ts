@@ -2967,7 +2967,7 @@ export interface components {
     /** ReconcileCreationRequest */
     ReconcileCreationRequest: {
       operationId: string;
-      /** @description Verified NocoDB record ID. Send null only after checking that no record was created. */
+      /** @description Verified NocoDB record ID. Send null only after checking that NocoDB has no new record. */
       recordId: number | null;
     };
     /** RecordBase */

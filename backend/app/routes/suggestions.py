@@ -39,10 +39,12 @@ from app.services.email_notifications import send_new_suggestion_notification
 from app.services.moderation import (
     CASE_ANALYZER,
     MODERATION_CATEGORIES,
+    CreatedRecordExistsError,
     CreationRefusedError,
     CreationVerificationError,
     ModerationCategory,
     ModerationService,
+    NocoDBUnavailableError,
     StaleReconciliationError,
     SubmittedPdfMissingError,
     SuggestedEditError,
@@ -231,8 +233,9 @@ def _category_or_404(slug: str) -> ModerationCategory:
 def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[None]:
     """Map a moderation decision's failures to HTTP errors.
 
-    404 (missing), 409 (already decided, unfinished analysis, suggested edit, record changed or CoLD ID shared),
-    422 (the analysis cannot be published as text), 502 (NocoDB saved nothing or did not confirm the change) or 500.
+    404 (missing), 409 (already decided, unfinished analysis, suggested edit, record changed or still there, or
+    CoLD ID shared), 422 (the analysis cannot be published as text), 502 (NocoDB is unavailable, saved nothing or
+    did not confirm the change) or 500.
     """
     try:
         yield
@@ -259,7 +262,15 @@ def _decision_errors(action: str, slug: str, suggestion_id: int) -> Generator[No
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Review it again before approving.") from e
     except CourtDecisionAmbiguousError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}. Correct them in NocoDB first.") from e
-    except (CourtDecisionNotWrittenError, CreationRefusedError, CreationVerificationError, WriteOutcomeUnknownError) as e:
+    except CreatedRecordExistsError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{e}.") from e
+    except (
+        CourtDecisionNotWrittenError,
+        CreationRefusedError,
+        CreationVerificationError,
+        NocoDBUnavailableError,
+        WriteOutcomeUnknownError,
+    ) as e:
         logger.exception("Failed to %s suggestion category=%s id=%d", action, slug, suggestion_id)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"{e}.") from e
     except StructuredDataError as e:
@@ -521,7 +532,7 @@ def reconcile_creation(
             suggestion_id, body.operation_id, body.record_id, extract_user_identity(user) or "unknown"
         )
     if body.record_id is None:
-        return StatusMessage(status="pending", message="No record was created. The analysis is ready for review again.")
+        return StatusMessage(status="pending", message="No new record is in NocoDB. The analysis is ready for review again.")
     return StatusMessage(status="success", message=f"Creation of record {body.record_id} verified. The analysis is approved.")
 
 
