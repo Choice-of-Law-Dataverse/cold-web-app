@@ -51,7 +51,7 @@ describe("public pages render server-side", () => {
     const html = await $fetch<string>("/learn/technical-documentation");
 
     expect(html).toContain('id="search"');
-    expect(html).toContain("PostgreSQL full-text search");
+    expect(html).toContain("CoLD search is a full-text search");
   });
 });
 

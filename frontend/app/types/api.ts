@@ -134,6 +134,8 @@ export type TypedFilter<T extends TableName> = {
 export interface SearchResponse {
   results: AnySearchResult[];
   totalMatches: number;
+  /** The query that was searched instead, when a misspelled word was corrected. */
+  correctedQuery?: string;
 }
 
 /** Entity type the backend accepts for reader feedback. */

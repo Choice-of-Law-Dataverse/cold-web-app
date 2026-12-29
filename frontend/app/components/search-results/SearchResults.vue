@@ -7,6 +7,14 @@
     @update:filters="emit('update:filters', $event)"
   />
 
+  <p
+    v-if="props.correctedQuery && allResults.length"
+    class="mt-2 break-words"
+    role="status"
+  >
+    Showing results for <strong>{{ props.correctedQuery }}</strong>
+  </p>
+
   <SearchResultsGrid
     :results="allResults"
     :loading="props.loading"
@@ -32,6 +40,7 @@ const props = withDefaults(
     data?: SearchData;
     filters: SearchFilters;
     totalMatches?: number;
+    correctedQuery?: string;
     loading?: boolean;
     canLoadMore?: boolean;
     hasQuery?: boolean;
@@ -39,6 +48,7 @@ const props = withDefaults(
   {
     data: () => ({ tables: [] }),
     totalMatches: 0,
+    correctedQuery: undefined,
     loading: false,
     canLoadMore: false,
     hasQuery: false,

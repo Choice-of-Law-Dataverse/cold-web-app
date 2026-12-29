@@ -41,6 +41,7 @@ const fetchSearchResults = async (
   return {
     results: data.results,
     totalMatches: data.totalMatches || 0,
+    correctedQuery: data.correctedQuery ?? undefined,
   };
 };
 

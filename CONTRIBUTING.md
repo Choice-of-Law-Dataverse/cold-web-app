@@ -221,9 +221,9 @@ the release PR. Do not edit them in a feature branch.
 ## Database Changes
 
 Production is the only shared database. The disposable local sample supports jurisdiction
-testing and contains only the tables and views needed for that workflow. Do not write or run
-migrations, and do not run destructive operations against it. If your change needs a schema
-change, describe it in the pull request and leave the migration to a maintainer.
+testing and contains only the tables and views needed for that workflow. Do not run destructive
+operations against production. If your change needs a schema change, write the migration and
+describe it in the pull request, but never apply, revert, or stamp it; a maintainer does.
 
 ## Reporting Issues
 

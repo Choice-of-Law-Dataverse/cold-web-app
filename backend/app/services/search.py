@@ -1,5 +1,7 @@
+import json
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from pydantic.alias_generators import to_snake
@@ -8,12 +10,31 @@ from sqlalchemy.exc import ProgrammingError
 from app.config import config
 from app.services.database import Database
 from app.services.filter_builder import build_filter_clause
+from app.services.search_query import KNOWN_WORDS_SQL, RANKED_SEARCH_SQL, SIMILAR_WORDS_SQL, parse_query
 
 _SAFE_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_.]*$")
 _SAFE_COLUMN = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 _UNDEFINED_COLUMN_SQLSTATE = "42703"
 
 logger = logging.getLogger(__name__)
+
+
+class _IndexedVocabulary:
+    """The words of the searchable records, looked up in the database once per query."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+        self._by_length: dict[tuple[int, int], dict[str, int]] = {}
+
+    def known(self, words: Sequence[str]) -> dict[str, tuple[bool, bool]]:
+        rows = self._db.execute_query(KNOWN_WORDS_SQL, {"words": list(words)})
+        return {row["word"]: (row["known"], row["starts_a_word"]) for row in rows}
+
+    def of_length(self, shortest: int, longest: int) -> dict[str, int]:
+        if (shortest, longest) not in self._by_length:
+            rows = self._db.execute_query(SIMILAR_WORDS_SQL, {"shortest": shortest, "longest": longest})
+            self._by_length[shortest, longest] = {row["word"]: row["records"] for row in rows}
+        return self._by_length[shortest, longest]
 
 
 class SearchService:
@@ -288,11 +309,54 @@ class SearchService:
         sort_by_date: bool = False,
         response_type: str = "parsed",
     ) -> dict[str, Any]:
-        if filters is None:
-            filters = []
+        """Rank the records that match the search term, or list all records when there is none."""
+        filters = filters or []
+        corrected_query = None
+        if search_string and search_string.strip():
+            rows, total_matches, corrected_query = self._ranked_search(search_string, filters, page, page_size, sort_by_date)
+        else:
+            rows, total_matches = self._list_records(filters, page, page_size, sort_by_date)
+        return {
+            "query": search_string,
+            "corrected_query": corrected_query,
+            "filters": filters,
+            "total_matches": total_matches,
+            "page": page,
+            "page_size": page_size,
+            "results": self._search_results(rows, response_type),
+        }
+
+    def _ranked_search(
+        self, search_string: str, filters: list[Any], page: int, page_size: int, sort_by_date: bool
+    ) -> tuple[list[dict[str, Any]], int, str | None]:
+        """The matching rows of one page, the number of matches on all pages and the corrected query, if any."""
+        parsed = parse_query(search_string, _IndexedVocabulary(self.db))
+        if not parsed.terms:
+            return [], 0, None
+        tables, jurisdictions, themes = self._extract_filters(filters)
+        rows = self.db.execute_query(
+            RANKED_SEARCH_SQL,
+            {
+                "terms": json.dumps(parsed.parameters()),
+                "name": parsed.name,
+                "tables": tables or None,
+                "jurisdictions": jurisdictions or None,
+                "themes": themes or None,
+                "sort_by_date": sort_by_date,
+                "skip": (page - 1) * page_size,
+                "page_size": page_size,
+            },
+        )
+        total_matches = rows[0]["total_matches"] if rows else 0
+        return [row for row in rows if row["source_table"]], total_matches, parsed.corrected_query
+
+    def _list_records(
+        self, filters: list[Any], page: int, page_size: int, sort_by_date: bool
+    ) -> tuple[list[dict[str, Any]], int]:
+        """One page of all records that pass the filters, and the number of records on all pages."""
         tables, jurisdictions, themes = self._extract_filters(filters)
         params = {
-            "search_term": search_string,
+            "search_term": None,
             "filter_tables": tables or None,
             "filter_jurisdictions": jurisdictions or None,
             "filter_themes": themes or None,
@@ -327,6 +391,10 @@ class SearchService:
         logger.debug("search_all_v2 returned %d rows (total_matches=%d)", len(rows), total_matches)
         if not rows and total_matches > 0:
             logger.warning("search SQL:\n%s\nparams: %s", sql, params)
+        return rows, total_matches
+
+    @staticmethod
+    def _search_results(rows: list[dict[str, Any]], response_type: str) -> list[dict[str, Any]]:
         parsed_results = []
         raw_results = []
         for row in rows:
@@ -360,33 +428,10 @@ class SearchService:
                 )
 
         if response_type == "raw":
-            return {
-                "query": search_string,
-                "filters": filters,
-                "total_matches": total_matches,
-                "page": page,
-                "page_size": page_size,
-                "results": raw_results,
-            }
+            return raw_results
         if response_type == "both":
-            combined = [{"parsed": p, "raw": r} for p, r in zip(parsed_results, raw_results, strict=False)]
-            return {
-                "query": search_string,
-                "filters": filters,
-                "total_matches": total_matches,
-                "page": page,
-                "page_size": page_size,
-                "results": combined,
-            }
-
-        return {
-            "query": search_string,
-            "filters": filters,
-            "total_matches": total_matches,
-            "page": page,
-            "page_size": page_size,
-            "results": parsed_results,
-        }
+            return [{"parsed": p, "raw": r} for p, r in zip(parsed_results, raw_results, strict=True)]
+        return parsed_results
 
     def get_specialists_by_jurisdiction(self, jurisdiction_alpha_code: str) -> list[dict[str, Any]]:
         schema = config.NOCODB_POSTGRES_SCHEMA

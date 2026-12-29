@@ -6,8 +6,10 @@ gotchas.
 
 IMPORTANT: Only a production database exists — there is no dev or staging environment.
 
-- Never run or create database migrations; leave them to the developer.
-- Never perform destructive database operations.
+- Write a migration when a change needs one, but never apply, revert or stamp it; the developer does.
+- Never connect to the production database or perform destructive operations on it.
+- Test SQL on the disposable local copy that the developer restores with `scripts/nocodb-rehearsal/`.
+  Reach it only with `docker exec -i cold-nocodb-rehearsal-postgres-1 psql -U postgres -d cold`.
 
 ## Reading Live Data
 

@@ -13,6 +13,10 @@ class FullTextSearchResponse(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     query: str | None = Field(default=None, description="The search query string that was submitted.")
+    corrected_query: str | None = Field(
+        default=None,
+        description="The query that was searched instead, when a misspelled word was corrected.",
+    )
     filters: list[FTSFilterOption] | None = Field(default=None, description="Active filters applied to the search.")
     total_matches: int = Field(..., description="Total number of matching records across all pages.")
     page: int = Field(..., description="Current page number (1-indexed).")
