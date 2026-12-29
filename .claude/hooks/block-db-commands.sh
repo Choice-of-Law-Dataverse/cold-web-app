@@ -6,8 +6,18 @@ block() {
   exit 2
 }
 
-if grep -qE '(^|[^[:alnum:]_-])(psql|pgcli|pg_dump|pg_restore|dropdb|createdb)([^[:alnum:]_-]|$)' <<<"$command"; then
-  block "direct database clients are not allowed"
+rehearsal_client='docker exec( -i)? cold-nocodb-rehearsal-postgres-1 psql -U postgres -d cold'
+other_connection='postgres(ql)?://|\\c(onnect)?([^[:alnum:]_]|$)|host(addr)?=|PGHOST|PGSERVICE|dblink|(^|[[:space:]])(-h|-d|-p|--host|--dbname|--port)([^[:alnum:]_-]|$)'
+remaining=$(sed -E "s/(^|[^[:alnum:]_-])${rehearsal_client}([[:space:]]|$)/\1 /g" <<<"$command")
+uses_rehearsal=false
+[[ "$remaining" != "$command" ]] && uses_rehearsal=true
+
+if grep -qE '(^|[^[:alnum:]_-])(psql|pgcli|pg_dump|pg_restore|dropdb|createdb)([^[:alnum:]_-]|$)' <<<"$remaining"; then
+  block "database clients are only allowed on the local rehearsal copy, as 'docker exec -i cold-nocodb-rehearsal-postgres-1 psql -U postgres -d cold'"
+fi
+
+if $uses_rehearsal && grep -qE -- "$other_connection" <<<"$remaining"; then
+  block "a command on the rehearsal copy must not name another connection"
 fi
 
 if grep -qE '(^|[^[:alnum:]_-])alembic([[:space:]][^;&|]*)?[[:space:]](upgrade|downgrade|stamp)([^[:alnum:]_-]|$)' <<<"$command"; then
@@ -49,7 +59,7 @@ read_only_search() {
   done < <(command_segments)
 }
 
-if ! read_only_search &&
+if ! $uses_rehearsal && ! read_only_search &&
   grep -qiE '(drop|alter)[[:space:]]+(table|view|materialized[[:space:]]+view|schema|database|function|index|type|sequence|extension|role)|truncate[[:space:]]+(table[[:space:]]+)?[[:alnum:]_."]+|delete[[:space:]]+from|insert[[:space:]]+into|update[[:space:]]+[[:alnum:]_."]+[[:space:]]+set([^[:alnum:]_]|$)' <<<"$command"; then
   block "SQL that writes to the database is not allowed"
 fi
