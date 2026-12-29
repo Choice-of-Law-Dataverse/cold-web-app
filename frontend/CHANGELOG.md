@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.15.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.14.0...frontend-v1.15.0) (2026-12-29)
+
+
+### Features
+
+* **case-analyzer:** fill missing court decision summaries with AI and label them as unreviewed ([#618](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/618)) ([7193351](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/71933512824cda3ae70b8f9153609f4068b50fc4))
+* **search:** rank results by relevance and understand typos and synonyms ([#620](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/620)) ([e3a8547](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/e3a8547f49eb82633f4688849698dfec0a2579ff))
+
+
+### Bug Fixes
+
+* prevent duplicate court decisions and keep jurisdiction names whole in search ([#617](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/617)) ([d3fa6b4](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/d3fa6b44332854e613360b7b6517e7ccd2428818))
+
 ## [1.14.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/frontend-v1.13.0...frontend-v1.14.0) (2026-12-28)
 
 
