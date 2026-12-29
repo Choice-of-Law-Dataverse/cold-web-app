@@ -7,7 +7,11 @@ const result = { sourceTable: "Literature", id: "L-1" } as AnySearchResult;
 
 function mountResults(correctedQuery?: string, tables = [result]) {
   return mount(SearchResults, {
-    props: { data: { tables }, filters: {}, correctedQuery },
+    props: {
+      data: { tables },
+      filters: { jurisdiction: [], theme: [], type: [], sortBy: "relevance" },
+      correctedQuery,
+    },
     global: { stubs: { SearchResultsHeader: true, SearchResultsGrid: true } },
   });
 }
