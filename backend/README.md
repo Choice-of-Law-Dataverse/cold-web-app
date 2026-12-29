@@ -61,15 +61,19 @@ Full functionality requires a database connection (see Environment Variables bel
 
 ## Database Migrations
 
+Migrations use their own database role, which the application never receives. The `make` targets
+read its connection strings only from exported variables, never from `.env`, so keep them out of
+that file. [Database roles](../scripts/db-roles/README.md) describes every role and how to set it up.
+
 ### Suggestions Schema
 
-Alembic manages the suggestions schema:
+Alembic manages the suggestions schema. Export `SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING`, then run:
 
 ```bash
 make migrate_suggestions
 ```
 
-To point Alembic at a different DSN, export `ALEMBIC_SQL_CONN_STRING` or pass an override:
+To run Alembic directly, export `ALEMBIC_SQL_CONN_STRING` or pass an override:
 
 ```bash
 ALEMBIC_SQL_CONN_STRING="postgresql://..." uv run alembic upgrade head
@@ -78,7 +82,7 @@ uv run alembic upgrade head -x sql-url="postgresql://..."
 
 ### SQL Views (alembic_views)
 
-A separate Alembic environment in `alembic_views/` manages SQL views and functions used for search, full-table listings, and detail endpoints. These views flatten and join NocoDB tables into query-friendly structures.
+A separate Alembic environment in `alembic_views/` manages SQL views and functions used for search, full-table listings, and detail endpoints. These views flatten and join NocoDB tables into query-friendly structures. Export `MIGRATIONS_SQL_CONN_STRING`, then run:
 
 ```bash
 make migrate-views
@@ -143,8 +147,10 @@ make coverage     # Run tests with coverage (95% threshold)
 Create a `.env` file with required variables (see `.env.blueprint` for the full list):
 
 ```bash
-# Required for full functionality
-SQL_CONN_STRING="your-database-connection-string"
+# Main database: the read-only role for queries, and the role that adds approved suggestions
+SQL_CONN_STRING="postgresql://cold_read:pass@host:5432/main"
+MODERATION_SQL_CONN_STRING="postgresql://cold_moderation:pass@host:5432/main"
+
 OPENAI_API_KEY="your-openai-key"
 
 # Authentication (Auth0)
@@ -154,8 +160,8 @@ AUTH0_AUDIENCE="your-auth0-audience"
 # API validation
 API_KEY="your-frontend-api-key"
 
-# Suggestions database (required for migrations)
-SUGGESTIONS_SQL_CONN_STRING="postgresql://user:pass@host:5432/suggestions"
+# Suggestions database
+SUGGESTIONS_SQL_CONN_STRING="postgresql://cold_suggestions:pass@host:5432/suggestions"
 ```
 
 ## API Documentation

@@ -101,9 +101,10 @@ TARGET_NOCO_VERSION=2026.09.0 pnpm run rehearse:nocodb run
 
 The harness intentionally does not perform these actions:
 
-- Ask a developer to run `cd backend && SQL_CONN_STRING=postgresql://... make migrate-views` and
-  confirm the Alembic views head applies cleanly. Repository policy reserves migrations for the
-  developer.
+- Ask a developer to run
+  `cd backend && MIGRATIONS_SQL_CONN_STRING=postgresql://... make migrate-views` with the local
+  connection and confirm the Alembic views head applies cleanly. Repository policy reserves
+  migrations for the developer.
 - Run `cd backend && make check` with the local connection configured.
 - Have an editor inspect the local NocoDB UI at <http://127.0.0.1:8080>.
 - Upgrade the production Container App. Do that only after the PostgreSQL resizing work has landed

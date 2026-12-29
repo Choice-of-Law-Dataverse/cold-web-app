@@ -6,7 +6,7 @@ import pytest
 from requests.adapters import HTTPAdapter
 from sqlalchemy.pool import QueuePool
 
-from app.services.db_manager import DatabaseManager, SuggestionsDBManager
+from app.services.db_manager import DatabaseManager, ModerationDBManager, SuggestionsDBManager
 from app.services.http_session_manager import HTTPSessionManager
 
 
@@ -50,6 +50,21 @@ class TestDatabaseManager:
 
         with pytest.raises(ValueError, match="Connection string is required"):
             manager.initialize(connection_string="")
+
+    @pytest.mark.parametrize(
+        ("manager_class", "read_only"),
+        [(DatabaseManager, True), (ModerationDBManager, False), (SuggestionsDBManager, False)],
+    )
+    def test_only_api_queries_run_in_read_only_transactions(
+        self, manager_class: type[DatabaseManager | ModerationDBManager | SuggestionsDBManager], read_only: bool
+    ):
+        manager = manager_class()
+        manager.dispose()
+        manager.initialize("postgresql://user:pass@localhost:5432/unused")
+
+        assert manager.get_engine().get_execution_options().get("postgresql_readonly", False) is read_only
+
+        manager.dispose()
 
     def test_get_engine_before_initialization(self):
         """Test that get_engine raises error if not initialized."""

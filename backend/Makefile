@@ -60,45 +60,41 @@ test: ## Run tests
 
 .PHONY: migrate_suggestions
 migrate_suggestions: ## Apply Alembic migrations to the suggestions database
-	@set -a; [ -f .env ] && . ./.env; set +a; \
-	if [ -z "$$SUGGESTIONS_SQL_CONN_STRING" ]; then \
-		echo "$(RED)SUGGESTIONS_SQL_CONN_STRING must be set (export it or add it to .env)$(RESET)"; \
+	@if [ -z "$$SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING" ]; then \
+		echo "$(RED)SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING must be exported (see scripts/db-roles/README.md)$(RESET)"; \
 		exit 1; \
 	fi; \
 	echo "$(GREEN)Applying suggestions migrations$(RESET)"; \
-	ALEMBIC_SQL_CONN_STRING="$$SUGGESTIONS_SQL_CONN_STRING" uv run alembic -c alembic_suggestions/alembic.ini upgrade head
+	ALEMBIC_SQL_CONN_STRING="$$SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING" uv run alembic -c alembic_suggestions/alembic.ini upgrade head
 
 .PHONY: revert_migration
 revert_migration: ## Revert the last Alembic migration (use STEPS=n to revert n migrations)
-	@set -a; [ -f .env ] && . ./.env; set +a; \
-	if [ -z "$$SUGGESTIONS_SQL_CONN_STRING" ]; then \
-		echo "$(RED)SUGGESTIONS_SQL_CONN_STRING must be set (export it or add it to .env)$(RESET)"; \
+	@if [ -z "$$SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING" ]; then \
+		echo "$(RED)SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING must be exported (see scripts/db-roles/README.md)$(RESET)"; \
 		exit 1; \
 	fi; \
 	STEPS=$${STEPS:-1}; \
 	echo "$(YELLOW)Reverting $$STEPS migration(s)$(RESET)"; \
-	ALEMBIC_SQL_CONN_STRING="$$SUGGESTIONS_SQL_CONN_STRING" uv run alembic -c alembic_suggestions/alembic.ini downgrade -$$STEPS
+	ALEMBIC_SQL_CONN_STRING="$$SUGGESTIONS_MIGRATIONS_SQL_CONN_STRING" uv run alembic -c alembic_suggestions/alembic.ini downgrade -$$STEPS
 
 .PHONY: migrate-views
 migrate-views: ## Apply Alembic migrations for materialized views (main DB)
-	@set -a; [ -f .env ] && . ./.env; set +a; \
-	if [ -z "$$SQL_CONN_STRING" ]; then \
-		echo "$(RED)SQL_CONN_STRING must be set (export it or add it to .env)$(RESET)"; \
+	@if [ -z "$$MIGRATIONS_SQL_CONN_STRING" ]; then \
+		echo "$(RED)MIGRATIONS_SQL_CONN_STRING must be exported (see scripts/db-roles/README.md)$(RESET)"; \
 		exit 1; \
 	fi; \
 	echo "$(GREEN)Applying materialized-view migrations$(RESET)"; \
-	uv run alembic -c alembic_views/alembic.ini upgrade head
+	ALEMBIC_SQL_CONN_STRING="$$MIGRATIONS_SQL_CONN_STRING" uv run alembic -c alembic_views/alembic.ini upgrade head
 
 .PHONY: revert-views
 revert-views: ## Revert the last materialized-view migration
-	@set -a; [ -f .env ] && . ./.env; set +a; \
-	if [ -z "$$SQL_CONN_STRING" ]; then \
-		echo "$(RED)SQL_CONN_STRING must be set (export it or add it to .env)$(RESET)"; \
+	@if [ -z "$$MIGRATIONS_SQL_CONN_STRING" ]; then \
+		echo "$(RED)MIGRATIONS_SQL_CONN_STRING must be exported (see scripts/db-roles/README.md)$(RESET)"; \
 		exit 1; \
 	fi; \
 	STEPS=$${STEPS:-1}; \
 	echo "$(YELLOW)Reverting $$STEPS view migration(s)$(RESET)"; \
-	uv run alembic -c alembic_views/alembic.ini downgrade -$$STEPS
+	ALEMBIC_SQL_CONN_STRING="$$MIGRATIONS_SQL_CONN_STRING" uv run alembic -c alembic_views/alembic.ini downgrade -$$STEPS
 
 .PHONY: coverage ## Run tests with coverage report
 coverage:
