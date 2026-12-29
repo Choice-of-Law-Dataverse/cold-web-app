@@ -1,6 +1,6 @@
 """Vocabulary that lets a search find records worded differently from the query.
 
-Every entry is written the way a reader would type it; `search_index` normalizes case, accents and
+Every entry is written the way a reader would type it; `search_query` normalizes case, accents and
 punctuation before comparing. Add to these tables when a search misses records for want of a synonym,
 then run `python -m evals.search` to check that nothing else got worse.
 """

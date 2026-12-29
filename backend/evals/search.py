@@ -1,6 +1,7 @@
 """Compare CoLD's search ranking in this checkout with the search that is live.
 
-Builds the index from every published record, then asks the same questions of it and of the public API:
+Asks the same questions of this checkout's search, running on the local rehearsal copy of the database, and of the
+public API:
 
 - known items: a record's title, misspelled title, citation, or party and jurisdiction should find that record;
 - topics: a researcher's question should return records whose curated fields match what it asks for.
@@ -10,7 +11,8 @@ Cases are split by a hash into `dev`, for tuning weights and synonyms, and a hel
     uv run python -m evals.search --split test
     uv run python -m evals.search --split dev --show-misses
 
-Records and live answers are cached in `analyzer-eval/search/`; pass `--refresh` to fetch them again.
+Restore the copy with `scripts/nocodb-rehearsal/` and apply the view migrations to it first. Published records and
+live answers are cached in `analyzer-eval/search/`; pass `--refresh` to fetch them again.
 """
 
 import argparse
@@ -28,8 +30,10 @@ from typing import Any
 
 import httpx2
 
-from app.services.search_index import PROVISION_TABLES, SearchIndex, SearchRecord, provision_texts, tokenize
+from app.services.search import SearchService
+from app.services.search_query import tokenize
 from app.services.search_terms import STOP_WORDS
+from evals.rehearsal import RehearsalDatabase
 
 API = "https://api.cold.global/api/v1"
 CACHE_DIR = Path("analyzer-eval/search")
@@ -67,10 +71,6 @@ class Score:
     empty: bool
 
 
-def _snake(name: str) -> str:
-    return re.sub(r"(?<=[a-z0-9])([A-Z])|(?<=[A-Z])([A-Z])(?=[a-z])", r"_\1\2", name).lower().replace("alpha3_", "alpha_3_")
-
-
 def _get(client: httpx2.Client, path: str, params: dict[str, Any]) -> Any:
     response = client.get(f"{API}{path}", params=params, timeout=120)
     response.raise_for_status()
@@ -80,7 +80,7 @@ def _get(client: httpx2.Client, path: str, params: dict[str, Any]) -> Any:
 def _fetch_records(client: httpx2.Client) -> dict[str, list[Record]]:
     """Every published record, with the jurisdictions and themes that search attaches to it."""
     corpus: dict[str, list[Record]] = {}
-    for table in (*TABLES, *PROVISION_TABLES, "Jurisdictions"):
+    for table in TABLES:
         corpus[table] = _get(client, "/search/full_table", {"table": table})
     for table in TABLES[1:]:
         by_id = {record["id"]: record for record in corpus[table]}
@@ -100,25 +100,6 @@ def _cached(name: str, refresh: bool, build: Callable[[], Any]) -> Any:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(build()))
     return json.loads(path.read_text())
-
-
-def build_index(corpus: dict[str, list[Record]]) -> SearchIndex:
-    excluded = {j["alpha3Code"] for j in corpus["Jurisdictions"] if j.get("irrelevant") not in (None, False, "False")}
-    provisions = provision_texts(
-        {_snake(key): value for key, value in record.items()} for table in PROVISION_TABLES for record in corpus[table]
-    )
-    return SearchIndex(
-        SearchRecord(
-            source_table=table,
-            record_id=number,
-            complete_record={_snake(key): value for key, value in record.items() if value is not None},
-            result_date=record.get("resultDate"),
-            provisions=provisions.get(str(record.get("coldId")), ""),
-        )
-        for table in TABLES
-        for number, record in enumerate(corpus[table], start=1)
-        if table != "Answers" or record.get("jurisdictionsAlpha3Code") not in excluded
-    )
 
 
 def _hash(text: str) -> int:
@@ -285,18 +266,19 @@ def main() -> None:
     if args.split != "all":
         cases = [case for case in cases if (_hash(case.query) % 2 == 0) == (args.split == "dev")]
 
-    started = time.perf_counter()
-    index = build_index(corpus)
-    print(f"Indexed {len(index)} records in {time.perf_counter() - started:.1f}s")
-
-    originals = {(table, number): r for table in TABLES for number, r in enumerate(corpus[table], start=1)}
+    published = {(table, record["id"]): record for table in TABLES for record in corpus[table]}
+    service = SearchService()
+    service.db = RehearsalDatabase()
     durations: list[float] = []
     rows: list[tuple[Case, Score, Score, list[Record]]] = []
     for case in cases:
         started = time.perf_counter()
-        page = index.search(case.query, page_size=TOP)
+        hits = service.full_text_search(case.query, page_size=TOP)["results"]
         durations.append(time.perf_counter() - started)
-        results = [originals[hit.source_table, hit.record_id] for hit in page.hits]
+        results = [
+            published.get((hit["source_table"], hit["id"]), {"id": hit["id"], "sourceTable": hit["source_table"]})
+            for hit in hits
+        ]
         rows.append((case, _score(case, live[case.query]), _score(case, results), results))
 
     durations.sort()

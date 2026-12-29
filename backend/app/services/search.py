@@ -1,5 +1,7 @@
+import json
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from pydantic.alias_generators import to_snake
@@ -8,15 +10,31 @@ from sqlalchemy.exc import ProgrammingError
 from app.config import config
 from app.services.database import Database
 from app.services.filter_builder import build_filter_clause
-from app.services.search_index import PROVISION_TABLES, SearchRecord, provision_texts
-from app.services.search_index_store import search_index_store
+from app.services.search_query import KNOWN_WORDS_SQL, RANKED_SEARCH_SQL, SIMILAR_WORDS_SQL, parse_query
 
 _SAFE_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_.]*$")
 _SAFE_COLUMN = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 _UNDEFINED_COLUMN_SQLSTATE = "42703"
-_ALL_RECORDS = 1_000_000
 
 logger = logging.getLogger(__name__)
+
+
+class _IndexedVocabulary:
+    """The words of the searchable records, looked up in the database once per query."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+        self._by_length: dict[tuple[int, int], dict[str, int]] = {}
+
+    def known(self, words: Sequence[str]) -> dict[str, tuple[bool, bool]]:
+        rows = self._db.execute_query(KNOWN_WORDS_SQL, {"words": list(words)})
+        return {row["word"]: (row["known"], row["starts_a_word"]) for row in rows}
+
+    def of_length(self, shortest: int, longest: int) -> dict[str, int]:
+        if (shortest, longest) not in self._by_length:
+            rows = self._db.execute_query(SIMILAR_WORDS_SQL, {"shortest": shortest, "longest": longest})
+            self._by_length[shortest, longest] = {row["word"]: row["records"] for row in rows}
+        return self._by_length[shortest, longest]
 
 
 class SearchService:
@@ -291,26 +309,13 @@ class SearchService:
         sort_by_date: bool = False,
         response_type: str = "parsed",
     ) -> dict[str, Any]:
-        """Search the in-memory index, or the database while there is no index or no search term."""
+        """Rank the records that match the search term, or list all records when there is none."""
         filters = filters or []
-        index = search_index_store.current
         corrected_query = None
-        if index is not None and search_string and search_string.strip():
-            tables, jurisdictions, themes = self._extract_filters(filters)
-            found = index.search(search_string, tables, jurisdictions, themes, page, page_size, sort_by_date)
-            rows = [
-                {
-                    "source_table": hit.source_table,
-                    "id": hit.record_id,
-                    "complete_record": hit.complete_record,
-                    "rank": hit.rank,
-                    "result_date": hit.result_date,
-                }
-                for hit in found.hits
-            ]
-            total_matches, corrected_query = found.total_matches, found.corrected_query
+        if search_string and search_string.strip():
+            rows, total_matches, corrected_query = self._ranked_search(search_string, filters, page, page_size, sort_by_date)
         else:
-            rows, total_matches = self._search_database(search_string, filters, page, page_size, sort_by_date)
+            rows, total_matches = self._list_records(filters, page, page_size, sort_by_date)
         return {
             "query": search_string,
             "corrected_query": corrected_query,
@@ -321,32 +326,37 @@ class SearchService:
             "results": self._search_results(rows, response_type),
         }
 
-    def searchable_records(self) -> list[SearchRecord]:
-        """Every record that search covers, with the text of its legal provisions."""
-        rows, _ = self._search_database(None, [], page=1, page_size=_ALL_RECORDS, sort_by_date=False)
-        provisions = provision_texts(record for table in PROVISION_TABLES for record in self.full_table(table))
-        records = []
-        for row in rows:
-            complete = row["complete_record"] or {}
-            result_date = row["result_date"]
-            records.append(
-                SearchRecord(
-                    source_table=row["source_table"],
-                    record_id=row["id"],
-                    complete_record=complete,
-                    result_date=str(result_date) if result_date else None,
-                    provisions=provisions.get(str(complete.get("cold_id")), ""),
-                )
-            )
-        return records
+    def _ranked_search(
+        self, search_string: str, filters: list[Any], page: int, page_size: int, sort_by_date: bool
+    ) -> tuple[list[dict[str, Any]], int, str | None]:
+        """The matching rows of one page, the number of matches on all pages and the corrected query, if any."""
+        parsed = parse_query(search_string, _IndexedVocabulary(self.db))
+        if not parsed.terms:
+            return [], 0, None
+        tables, jurisdictions, themes = self._extract_filters(filters)
+        rows = self.db.execute_query(
+            RANKED_SEARCH_SQL,
+            {
+                "terms": json.dumps(parsed.parameters()),
+                "name": parsed.name,
+                "tables": tables or None,
+                "jurisdictions": jurisdictions or None,
+                "themes": themes or None,
+                "sort_by_date": sort_by_date,
+                "skip": (page - 1) * page_size,
+                "page_size": page_size,
+            },
+        )
+        total_matches = rows[0]["total_matches"] if rows else 0
+        return [row for row in rows if row["source_table"]], total_matches, parsed.corrected_query
 
-    def _search_database(
-        self, search_string: str | None, filters: list[Any], page: int, page_size: int, sort_by_date: bool
+    def _list_records(
+        self, filters: list[Any], page: int, page_size: int, sort_by_date: bool
     ) -> tuple[list[dict[str, Any]], int]:
-        """The matching rows of one page, and the number of matches on all pages."""
+        """One page of all records that pass the filters, and the number of records on all pages."""
         tables, jurisdictions, themes = self._extract_filters(filters)
         params = {
-            "search_term": search_string,
+            "search_term": None,
             "filter_tables": tables or None,
             "filter_jurisdictions": jurisdictions or None,
             "filter_themes": themes or None,

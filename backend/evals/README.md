@@ -114,7 +114,8 @@ Obiter dicta and dissenting opinions have no curated values and are not scored.
 
 # Search eval
 
-Compares the search index of this checkout with the live API, on published records only:
+Compares the search of this checkout, running on the local copy of the database that
+`scripts/nocodb-rehearsal/` restores, with the live API:
 
 ```bash
 uv run python -m evals.search --split dev --show-misses

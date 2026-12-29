@@ -140,7 +140,7 @@ CoLD search is a full-text search over every published record. Visitors can ente
 
 An exact title, citation or CoLD ID, such as `CD-CHE-1020`, puts its record first.
 
-Searchable text is assembled from the identifiers and the most useful display and relationship fields for each supported record type. Depending on the dataset, this can include titles, citations, translations, provisions, questionnaire text and answers, abstracts, jurisdictions, legal families, themes, and linked records. An instrument is also found by the text of its legal provisions. The API keeps this index in memory and reloads it from the database every 15 minutes, so a newly published record can take a little longer to appear in search than on its own page. The OpenAPI response models describe the fields returned to clients.
+Searchable text is assembled from the identifiers and the most useful display and relationship fields for each supported record type. Depending on the dataset, this can include titles, citations, translations, provisions, questionnaire text and answers, abstracts, jurisdictions, legal families, themes, and linked records. An instrument is also found by the text of its legal provisions. These search documents are maintained in database views that are refreshed every 15 minutes, so a newly published record can take a little longer to appear in search than on its own page. The OpenAPI response models describe the fields returned to clients.
 
 The search endpoint supports:
 
