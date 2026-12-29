@@ -139,6 +139,8 @@ export interface CourtDecisionLike {
   instance?: string | null;
   abstract?: string | null;
   choiceOfLawIssue?: string | null;
+  /** Leaves the summary out, because search engines would show it without the note that AI wrote it */
+  unreviewedAiSummary?: boolean | null;
   relations?: { jurisdictions?: { name?: string | null }[] };
 }
 
@@ -155,7 +157,9 @@ export function buildCourtDecisionNode(
     name: text(data.caseTitle ?? data.caseCitation, 200),
     headline: text(data.caseTitle ?? data.caseCitation, 200),
     url: toAbsoluteUrl(siteUrl, path),
-    abstract: text(data.abstract ?? data.choiceOfLawIssue),
+    abstract: data.unreviewedAiSummary
+      ? undefined
+      : text(data.abstract ?? data.choiceOfLawIssue),
     datePublished: data.publicationDateIso ?? data.dateOfJudgment ?? undefined,
     citation: text(data.caseCitation, 300),
     genre: "Court decision",

@@ -65,6 +65,18 @@ describe("buildBreadcrumbList", () => {
 });
 
 describe("buildCourtDecisionNode", () => {
+  it("leaves out a summary that AI wrote and nobody reviewed", () => {
+    const node = buildCourtDecisionNode(SITE, "/court-decision/CD-ISR-524", {
+      caseTitle: "Klausner v Berkovitz",
+      abstract: "Generated abstract",
+      choiceOfLawIssue: "Generated issue",
+      unreviewedAiSummary: true,
+    });
+
+    expect(node.name).toBe("Klausner v Berkovitz");
+    expect(node).not.toHaveProperty("abstract");
+  });
+
   it("emits a Report with citation, date and jurisdiction", () => {
     const node = buildCourtDecisionNode(SITE, "/court-decision/CD-ISR-524", {
       caseTitle: "Klausner v Berkovitz",

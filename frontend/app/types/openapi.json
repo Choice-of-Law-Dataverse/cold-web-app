@@ -5959,6 +5959,17 @@
             ],
             "description": "The choice-of-law issue addressed by the court."
           },
+          "unreviewedAiSummary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them."
+          },
           "officialSourcePdf": {
             "anyOf": [
               {
@@ -6506,6 +6517,16 @@
               }
             ]
           },
+          "unreviewedAiSummary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "courtSPosition": {
             "anyOf": [
               {
@@ -6867,6 +6888,17 @@
               }
             ],
             "description": "The choice-of-law issue addressed by the court."
+          },
+          "unreviewedAiSummary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when AI wrote the abstract, facts, provisions, issue, position and quote, and no person has reviewed them."
           },
           "officialSourcePdf": {
             "anyOf": [

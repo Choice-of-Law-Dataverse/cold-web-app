@@ -105,6 +105,7 @@ class CourtDecisionRecord(RecordBase):
     case_rank: str | None = None
     english_translation: str | None = None
     choice_of_law_issue: str | None = None
+    unreviewed_ai_summary: bool | None = None
     court_s_position: str | None = None
     translated_excerpt: str | None = None
     relevant_facts: str | None = None
