@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.8.0...backend-v1.9.0) (2027-01-01)
+
+
+### Features
+
+* **db:** give queries, approvals, suggestions and migrations separate roles ([#621](https://github.com/Choice-of-Law-Dataverse/cold-web-app/issues/621)) ([85671c8](https://github.com/Choice-of-Law-Dataverse/cold-web-app/commit/85671c87454bcab3a79efbbe384de4667285d8db))
+
 ## [1.8.0](https://github.com/Choice-of-Law-Dataverse/cold-web-app/compare/backend-v1.7.0...backend-v1.8.0) (2026-12-29)
 
 
