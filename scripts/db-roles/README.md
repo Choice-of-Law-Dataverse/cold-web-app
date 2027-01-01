@@ -27,6 +27,9 @@ Only a developer runs these steps, because there is no staging database. Run the
 repository root in one `bash` session, because later steps reuse its variables. `backend/.env` must
 still hold the administrator's connection strings.
 
+Paste one line at a time, except for commands continued with `\`. Several lines wait for a password, and
+would take the next pasted line as the answer.
+
 1. Create the roles and their permissions. Each file is one transaction that changes nothing if the
    resulting privileges are wrong, and each can be run again. The site keeps using the administrator
    until step 6.
