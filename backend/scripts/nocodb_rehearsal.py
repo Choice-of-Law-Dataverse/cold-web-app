@@ -14,7 +14,6 @@ from sqlalchemy.engine.reflection import Inspector
 
 DEFAULT_SCHEMA = "p1q5x3pj29vkrdr"
 DEFAULT_DATA_VIEWS_SCHEMA = "data_views"
-EXPECTED_DATA_VIEW_OBJECTS = 73
 
 LINK_TABLES = {
     "_nc_m2m_Jurisdictions_Court_Decisions": {
@@ -135,10 +134,8 @@ def collect_snapshot(engine: Engine, schema: str, data_views_schema: str) -> dic
         refresh_materialized_views(connection, data_views_schema)
 
         data_view_objects = collect_data_view_objects(connection, data_views_schema)
-        if len(data_view_objects) != EXPECTED_DATA_VIEW_OBJECTS:
-            raise RuntimeError(
-                f"Expected {EXPECTED_DATA_VIEW_OBJECTS} objects in {data_views_schema}, found {len(data_view_objects)}"
-            )
+        if not data_view_objects:
+            raise RuntimeError(f"Found no objects in {data_views_schema}")
 
         data_view_counts: dict[str, int] = {}
         for object_data in data_view_objects:

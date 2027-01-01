@@ -7,8 +7,8 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$SCRIPT_DIR/../.." && pwd)
 COMPOSE_FILE="$SCRIPT_DIR/compose.yaml"
 
-CURRENT_NOCO_VERSION=${CURRENT_NOCO_VERSION:-0.263.8}
-TARGET_NOCO_VERSION=${TARGET_NOCO_VERSION:-2026.08.2}
+CURRENT_NOCO_VERSION=${CURRENT_NOCO_VERSION:-2026.08.2}
+TARGET_NOCO_VERSION=${TARGET_NOCO_VERSION:-2026.12.0}
 POSTGRES_VERSION=${POSTGRES_VERSION:-16}
 POSTGRES_PORT=${POSTGRES_PORT:-5433}
 NOCODB_PORT=${NOCODB_PORT:-8080}
@@ -38,8 +38,8 @@ Commands:
 Environment:
   PROD_CONN                 Percent-encoded PostgreSQL URI; required only by dump
   NOCODB_API_TOKEN          Optional; enables REST read/write smoke tests
-  CURRENT_NOCO_VERSION      Default: 0.263.8
-  TARGET_NOCO_VERSION       Default: 2026.08.2
+  CURRENT_NOCO_VERSION      Default: 2026.08.2
+  TARGET_NOCO_VERSION       Default: 2026.12.0
   POSTGRES_VERSION          Default: 16
   DUMP_FILE                 Default: .context/nocodb-rehearsal/production.dump
   WORK_DIR                  Default: .context/nocodb-rehearsal

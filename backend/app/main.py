@@ -20,7 +20,7 @@ from app.routes import (
     submarine,
     suggestions as suggestions_router,
 )
-from app.services.db_manager import db_manager, suggestions_db_manager
+from app.services.db_manager import db_manager, moderation_db_manager, suggestions_db_manager
 from app.services.http_session_manager import http_session_manager
 
 APP_VERSION = package_version("backend")
@@ -48,6 +48,13 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
             suggestions_db_manager.initialize(suggestions_conn)
             logger.info("Suggestions database connection pool initialized")
 
+        moderation_conn = config.MODERATION_SQL_CONN_STRING or config.SQL_CONN_STRING
+        if moderation_conn:
+            if not config.MODERATION_SQL_CONN_STRING:
+                logger.warning("MODERATION_SQL_CONN_STRING not configured, approvals will use SQL_CONN_STRING")
+            moderation_db_manager.initialize(moderation_conn)
+            logger.info("Moderation database connection pool initialized")
+
         http_session_manager.initialize()
         logger.info("HTTP session manager initialized")
 
@@ -60,6 +67,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 
         db_manager.dispose()
         suggestions_db_manager.dispose()
+        moderation_db_manager.dispose()
 
         http_session_manager.close()
 

@@ -25,6 +25,7 @@ class _PooledDBManager:
     _label: str = "database"
     _default_pool_size: int = 5
     _default_max_overflow: int = 10
+    _read_only: bool = False
 
     def __new__(cls) -> _PooledDBManager:
         if cls._instance is None:
@@ -67,6 +68,7 @@ class _PooledDBManager:
             pool_recycle=pool_recycle,
             pool_pre_ping=pool_pre_ping,
             echo=echo,
+            execution_options={"postgresql_readonly": True} if self._read_only else {},
         )
 
         self._session_factory = sessionmaker(bind=self._engine, expire_on_commit=False)
@@ -96,10 +98,13 @@ class _PooledDBManager:
 
 
 class DatabaseManager(_PooledDBManager):
+    """Pool for API queries on the main database. PostgreSQL refuses writes in its transactions."""
+
     _instance: ClassVar[DatabaseManager | None] = None  # type: ignore[assignment]
     _label = "database"
     _default_pool_size = 5
     _default_max_overflow = 10
+    _read_only = True
 
 
 class SuggestionsDBManager(_PooledDBManager):
@@ -109,5 +114,15 @@ class SuggestionsDBManager(_PooledDBManager):
     _default_max_overflow = 5
 
 
+class ModerationDBManager(_PooledDBManager):
+    """Pool that adds approved suggestions to the main database."""
+
+    _instance: ClassVar[ModerationDBManager | None] = None  # type: ignore[assignment]
+    _label = "moderation"
+    _default_pool_size = 1
+    _default_max_overflow = 2
+
+
 db_manager = DatabaseManager()
 suggestions_db_manager = SuggestionsDBManager()
+moderation_db_manager = ModerationDBManager()

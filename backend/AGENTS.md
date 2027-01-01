@@ -40,6 +40,13 @@ changing any of them, compare the ranking with the live API on the local rehears
 only; it does **not** set `os.environ`. A library that reads its own environment variables (as
 Logfire does with `LOGFIRE_TOKEN`) must be passed the value from `config` explicitly.
 
+## Database Connections
+
+Each pool in `app/services/db_manager.py` signs in with its own role. `db_manager` is read-only: write
+to the main database only through `moderation_db_manager`, and to submissions through
+`suggestions_db_manager`. A write to a table that had none before also needs a grant in
+`scripts/db-roles/`, which only the developer runs.
+
 ## Common Issues
 
 - **Import errors**: run `uv sync`.

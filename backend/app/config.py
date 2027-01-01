@@ -12,6 +12,9 @@ class Config(BaseSettings):
     )
 
     SQL_CONN_STRING: str | None = None
+    """Main database, for API queries. Its role only needs to read."""
+    MODERATION_SQL_CONN_STRING: str | None = None
+    """Main database, for adding approved suggestions. Falls back to `SQL_CONN_STRING`."""
     OPENAI_API_KEY: str | None = None
     OPENROUTER_API_KEY: str | None = None
     """TypeSafe Jev via OpenRouter; the case analyzer's classification steps use it when set."""

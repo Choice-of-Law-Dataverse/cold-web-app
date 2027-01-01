@@ -18,8 +18,8 @@ class LandingPageService:
         SELECT j."Alpha_3_Code" AS code,
                CASE WHEN COUNT(*) FILTER (WHERE a."Answer" != 'No data') > 0 THEN 1 ELSE 0 END AS has_data
         FROM "{self.schema}"."_nc_m2m_Jurisdictions_Answers" m
-        JOIN "Answers" a ON a.id = m."Answers_id"
-        JOIN "Jurisdictions" j ON j.id = m."Jurisdictions_id"
+        JOIN "{self.schema}"."Answers" a ON a.id = m."Answers_id"
+        JOIN "{self.schema}"."Jurisdictions" j ON j.id = m."Jurisdictions_id"
         GROUP BY j."Alpha_3_Code"
         """  # noqa: S608
         return self.db.execute_query(query)

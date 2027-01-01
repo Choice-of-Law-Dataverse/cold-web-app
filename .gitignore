@@ -198,6 +198,7 @@ backend/*.csv
 .DS_Store
 
 # agents artifacts
+.context/
 .playwright-mcp
 .desloppify/
 .claude-octopus/

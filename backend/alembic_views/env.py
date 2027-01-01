@@ -19,7 +19,7 @@ def _get_connection_url() -> str:
     if overrides and "sql-url" in overrides:
         return overrides["sql-url"]
 
-    env_url = os.getenv("SQL_CONN_STRING")
+    env_url = os.getenv("ALEMBIC_SQL_CONN_STRING")
     if env_url:
         return env_url
 
@@ -28,7 +28,7 @@ def _get_connection_url() -> str:
         return fallback
 
     raise RuntimeError(
-        "alembic_views needs SQL_CONN_STRING or a -x sql-url override to know which database to target",
+        "alembic_views needs ALEMBIC_SQL_CONN_STRING or a -x sql-url override to know which database to target",
     )
 
 
