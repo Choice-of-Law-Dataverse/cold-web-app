@@ -97,10 +97,12 @@ would take the next pasted line as the answer.
    instrument or publication. Approvals write to production, so do not invent one. To go back:
 
    ```bash
+   az containerapp secret set --name cold-backend --resource-group cold --secrets \
+     sql-admin="$ADMIN_MAIN" sql-admin-suggestions="$ADMIN_SUGGESTIONS"
    az containerapp update --name cold-backend --resource-group cold --set-env-vars \
-     SQL_CONN_STRING="$ADMIN_MAIN" \
-     MODERATION_SQL_CONN_STRING="$ADMIN_MAIN" \
-     SUGGESTIONS_SQL_CONN_STRING="$ADMIN_SUGGESTIONS"
+     SQL_CONN_STRING=secretref:sql-admin \
+     MODERATION_SQL_CONN_STRING=secretref:sql-admin \
+     SUGGESTIONS_SQL_CONN_STRING=secretref:sql-admin-suggestions
    ```
 
 7. Give the pull request checks the read-only connection. Open pull requests need the new backend
